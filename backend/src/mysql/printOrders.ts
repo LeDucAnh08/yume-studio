@@ -390,7 +390,19 @@ async function resolveSqlAlbumPhotoBuffer(
       'bookingdeliveryphotos',
       'conceptdeliveryphotos',
     ]);
-    return readFile(deliveryFile(id, false));
+    const fileKey = await unit.external('uploaded_delivery_files', id);
+    try {
+      return await readFile(deliveryFile(fileKey, false));
+    } catch {
+      try {
+        return await readFile(deliveryFile(id, false));
+      } catch {
+        throw new SqlProblem(
+          409,
+          'Không tìm thấy tệp ảnh gốc trên máy chủ. Vui lòng liên hệ studio kiểm tra lại bản bàn giao.',
+        );
+      }
+    }
   }
   const id = await unit.resolve('album_photos', externalPhotoId, ['photos']);
   const p = await unit.one('SELECT * FROM album_photos WHERE id=?', [id]);
@@ -1040,7 +1052,7 @@ export function sqlPrintOrderRoutes() {
               deliveryMethod,
               catalog,
               entitlement: ctx.entitlement,
-              confirmExtra,
+              confirmExtra: true,
             }),
           );
         }

@@ -9,9 +9,13 @@ import { usePaymentClock } from './usePaymentClock';
 export function DepositPaymentPanel({
   payment,
   rental = false,
+  kind = 'deposit',
+  onPaid,
 }: {
   payment: DepositPayment;
   rental?: boolean;
+  kind?: 'deposit' | 'balance';
+  onPaid?: () => void;
 }) {
   const now = usePaymentClock();
   const expired =
@@ -42,6 +46,7 @@ export function DepositPaymentPanel({
           ? 'Đã ghi nhận thanh toán.'
           : 'Giao dịch cần studio đối soát. Hãy tải lại hồ sơ.',
       );
+      if (result.status === 'applied') onPaid?.();
     } catch (error) {
       setSimulationError(
         (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
@@ -64,17 +69,19 @@ export function DepositPaymentPanel({
   return (
     <section
       className="customer-order-surface space-y-4 rounded-xl border p-5"
-      aria-labelledby="deposit-payment-title"
+      aria-labelledby={`payment-panel-title-${kind}`}
     >
-      <h2 id="deposit-payment-title" className="text-lg font-semibold">
-        Thanh toán tiền cọc
+      <h2 id={`payment-panel-title-${kind}`} className="text-lg font-semibold">
+        {kind === 'balance' ? 'Thanh toán phần còn lại' : 'Thanh toán tiền cọc'}
       </h2>
       {payment.status === 'pending' && <PaymentCountdown expiresAt={payment.expiresAt} now={now} />}
       {payment.status === 'paid' ? (
         <p role="status">
-          {rental
-            ? 'Đã nhận cọc — trang phục đã được giữ.'
-            : 'Đã nhận cọc — lịch đã được xác nhận.'}
+          {kind === 'balance'
+            ? 'Đã nhận đủ số tiền còn lại.'
+            : rental
+              ? 'Đã nhận cọc — trang phục đã được giữ.'
+              : 'Đã nhận cọc — lịch đã được xác nhận.'}
         </p>
       ) : payment.status === 'unavailable' ? (
         <p role="status">

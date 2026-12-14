@@ -562,10 +562,22 @@ export default function ConceptOrderPage() {
         Date.parse(payment.expiresAt) > now,
     )
     .reduce((sum, payment) => sum + payment.amount, 0);
+  const remainingBalance = Math.max(0, order.snapshot.price - order.netReceived);
+  const balancePaid =
+    order.paymentRequests.some((p) => p.kind === 'balance' && p.status === 'paid') ||
+    remainingBalance === 0;
+  const needsBalancePayment =
+    order.isOwner && ['shot', 'completed'].includes(order.status) && !balancePaid;
+  const activeBalanceRequest = order.paymentRequests.find(
+    (p) => p.kind === 'balance' && p.status === 'pending' && Date.parse(p.expiresAt) > now,
+  );
   const profilePayments = (
     <>
       {(order.isOwner || order.canAccount) && (
-        <section className={customer ? 'customer-order-surface' : undefined}>
+        <section
+          id="concept-balance-payment"
+          className={customer ? 'customer-order-surface' : undefined}
+        >
           <h2 className={customer ? 'customer-section-title' : undefined}>Thanh toán</h2>
           {customer ? (
             <CustomerPriceBreakdown
@@ -576,6 +588,14 @@ export default function ConceptOrderPage() {
                   label: 'Đã thanh toán',
                   value: <CustomerPrice amount={order.netReceived} emphasis="total" />,
                 },
+                ...(remainingBalance > 0
+                  ? [
+                      {
+                        label: 'Còn thanh toán',
+                        value: <CustomerPrice amount={remainingBalance} />,
+                      },
+                    ]
+                  : []),
                 { label: 'Cần hoàn', value: <CustomerPrice amount={order.refundDue} /> },
                 ...(pendingTotal > 0
                   ? [
@@ -590,8 +610,19 @@ export default function ConceptOrderPage() {
           ) : (
             <p>
               Giá gói {money(order.snapshot.price)} · Đã ghi nhận {money(order.netReceived)}
+              {remainingBalance > 0 ? ` · Còn thiếu ${money(remainingBalance)}` : ''}
               {order.refundDue > 0 ? ` · Cần hoàn ${money(order.refundDue)}` : ''}
             </p>
+          )}
+          {needsBalancePayment && !activeBalanceRequest && (
+            <div className="mt-3 space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Thanh toán phần còn lại ({money(remainingBalance)}) để mở album ảnh bàn giao.
+              </p>
+              <Button disabled={busy} onClick={() => void command('balance-payment', {})}>
+                Tạo mã QR thanh toán phần còn lại
+              </Button>
+            </div>
           )}
           {order.isOwner && order.paymentRequests.some((p) => p.kind === 'deposit') && (
             <Button asChild>
@@ -652,19 +683,30 @@ export default function ConceptOrderPage() {
             {['shot', 'completed'].includes(order.status)
               ? order.status === 'completed'
                 ? 'Hồ sơ đã hoàn tất. Bạn có thể xem lại ảnh bàn giao.'
-                : 'Theo dõi album, chọn ảnh và gửi phản hồi với studio.'
+                : needsBalancePayment
+                  ? 'Buổi chụp đã hoàn tất. Thanh toán phần còn lại để mở album ảnh bàn giao.'
+                  : 'Theo dõi album, chọn ảnh và gửi phản hồi với studio.'
               : ['cancelled', 'expired'].includes(order.status)
                 ? 'Đơn đã kết thúc. Theo dõi thông tin thanh toán và hoàn tiền trong hồ sơ.'
                 : order.status === 'awaiting_deposit'
                   ? 'Hoàn tất tiền cọc trong hạn để xác nhận lịch chụp.'
                   : 'Lịch chụp đã được xác nhận. Studio chuẩn bị buổi chụp theo thông tin của bạn.'}
           </p>
-          {order.isOwner && ['shot', 'completed'].includes(order.status) && (
+          {needsBalancePayment ? (
             <Button asChild>
-              <Link to={`/account/concept-orders/${id}/delivery`} state={location.state}>
-                Xem ảnh bàn giao
-              </Link>
+              <a href="#concept-balance-payment">
+                Thanh toán phần còn lại ({money(remainingBalance)})
+              </a>
             </Button>
+          ) : (
+            order.isOwner &&
+            ['shot', 'completed'].includes(order.status) && (
+              <Button asChild>
+                <Link to={`/account/concept-orders/${id}/delivery`} state={location.state}>
+                  Xem ảnh bàn giao
+                </Link>
+              </Button>
+            )
           )}
           {profilePayments}
         </>

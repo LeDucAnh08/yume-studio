@@ -131,7 +131,7 @@ export default function PrintOrderWizardPage() {
           albumServiceType: sourceType,
           sourceOrderId,
           deliveryMethod,
-          confirmExtra: isAlbumMode ? confirmExtra : true,
+          confirmExtra: true,
           items: cart.map((row) => ({
             sourceKind: row.sourceKind,
             uploadFileId: row.uploadFileId,

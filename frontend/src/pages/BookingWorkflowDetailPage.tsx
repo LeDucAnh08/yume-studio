@@ -1040,12 +1040,43 @@ export default function BookingWorkflowDetailPage({
     </>
   );
 
+  const yearbookNeedsBalance =
+    isClient &&
+    booking.status === 'approved' &&
+    ['editing', 'delivered', 'revision_requested', 'accepted'].includes(workflow.lifecycle) &&
+    effectivePayment.totalDue > 0;
+  const activeBalancePayment =
+    workflow.balancePayment &&
+    workflow.balancePayment.status === 'pending' &&
+    Date.parse(workflow.balancePayment.expiresAt) > now
+      ? workflow.balancePayment
+      : null;
+
   const depositPanel = (
     <>
       {!isClient &&
         canSeeFinancials &&
         booking.status === 'approved' &&
         workflow.depositPayment && <DepositPaymentPanel payment={workflow.depositPayment} />}
+      {yearbookNeedsBalance &&
+        (activeBalancePayment ? (
+          <DepositPaymentPanel
+            payment={activeBalancePayment}
+            kind="balance"
+            onPaid={() => void load()}
+          />
+        ) : (
+          <section className="customer-order-surface space-y-3 rounded-xl border p-4">
+            <h2 className="customer-section-title">Thanh toán phần còn lại</h2>
+            <p className="text-sm text-muted-foreground">
+              Buổi chụp đã hoàn tất. Số tiền còn lại cần thanh toán:{' '}
+              <strong>{money(effectivePayment.totalDue)}</strong>.
+            </p>
+            <Button disabled={busy !== ''} onClick={() => void runAction('balance.request', {})}>
+              Tạo mã QR thanh toán phần còn lại
+            </Button>
+          </section>
+        ))}
       {paymentRefreshError && (
         <p role="status" className="customer-order-notice">
           {paymentRefreshError}

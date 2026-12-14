@@ -21,7 +21,9 @@ import {
   Send,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { paymentService } from '@/services/paymentService';
 import { printService, type AlbumPrintContext } from '@/services/printService';
+import { DeliveryAcceptanceSuccess } from '@/components/customer/DeliveryAcceptanceSuccess';
 import { useCustomerAppearance } from '@/components/customer/CustomerAppearance';
 import {
   OrderButton as Button,
@@ -576,6 +578,8 @@ export default function ConceptDeliveryPage() {
   const [selectedVersion, setSelectedVersion] = useState(0);
   const [generalFeedback, setGeneralFeedback] = useState('');
   const [printContext, setPrintContext] = useState<AlbumPrintContext | null>(null);
+  const [justAccepted, setJustAccepted] = useState(false);
+  const [acceptedAt, setAcceptedAt] = useState<string | null>(null);
   const retry = useRef<{ signature: string; key: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -635,7 +639,10 @@ export default function ConceptDeliveryPage() {
         setGeneralFeedback('');
         setNotice('Đã gửi phản hồi cho studio. Ekip sẽ kiểm tra và cập nhật bản chỉnh sửa.');
       } else if (operation === 'accept') {
+        setJustAccepted(true);
+        setAcceptedAt(new Date().toISOString());
         setNotice('Đã xác nhận ảnh đạt yêu cầu. Cảm ơn bạn!');
+        window.scrollTo?.({ top: 0, behavior: 'smooth' });
       } else if (operation === 'finalize') {
         setNotice('Đã chốt danh sách ảnh retouch.');
       } else {
@@ -837,12 +844,163 @@ export default function ConceptDeliveryPage() {
               {notice}
             </p>
           )}
+          {customer && order.isOwner && album?.status === 'completed' && (
+            <DeliveryAcceptanceSuccess
+              title={`${order.snapshot.conceptName} · ${order.snapshot.name}`}
+              version={latest || 1}
+              acceptedAt={acceptedAt || selectedDelivery?.at}
+              completed={order.status === 'completed'}
+              highlight={justAccepted}
+              backTo={back}
+              backState={location.state}
+              printTo={
+                conceptPrintReady && (!printContext || printContext.eligible)
+                  ? `/account/print/from-album/concept/${id}`
+                  : null
+              }
+              printLabel={
+                printContext?.entitlement &&
+                printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity > 0
+                  ? `Chọn ảnh để in (còn ${printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity} ảnh tặng)`
+                  : 'Chọn ảnh để in'
+              }
+              onViewAlbum={() => {
+                setJustAccepted(false);
+                document.getElementById('concept-delivery-content')?.scrollIntoView?.({
+                  behavior: 'smooth',
+                });
+              }}
+            />
+          )}
           <div id="concept-delivery-content" role="tabpanel" className="delivery-page__layout">
             <section className="delivery-page__album" aria-label="Album ảnh bàn giao">
               {!album ? (
-                <div className="delivery-page__panel">
-                  Album chưa được mở. Hoàn tất thanh toán phần còn lại hoặc chờ studio cập nhật ảnh.
-                </div>
+                (() => {
+                  const remaining = Math.max(0, order.snapshot.price - order.netReceived);
+                  const balancePaid =
+                    order.paymentRequests.some(
+                      (p) => p.kind === 'balance' && p.status === 'paid',
+                    ) || remaining === 0;
+                  const activeBalance = order.paymentRequests.find(
+                    (p) =>
+                      p.kind === 'balance' &&
+                      p.status === 'pending' &&
+                      Date.parse(p.expiresAt) > Date.now(),
+                  );
+                  if (
+                    order.isOwner &&
+                    ['shot', 'completed'].includes(order.status) &&
+                    !balancePaid
+                  ) {
+                    return (
+                      <div className="delivery-page__panel space-y-4">
+                        <h2 className="text-lg font-semibold">
+                          Thanh toán phần còn lại để mở album
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                          Buổi chụp đã hoàn tất. Số tiền còn lại cần thanh toán:{' '}
+                          <strong>{money(remaining)}</strong>. Sau khi hệ thống ghi nhận đủ tiền,
+                          album sẽ tự động mở khóa.
+                        </p>
+                        {activeBalance ? (
+                          <div className="space-y-3 rounded-xl border p-4">
+                            {activeBalance.qrUrl && (
+                              <img
+                                className="mx-auto max-w-[240px] rounded-lg border bg-white p-2"
+                                src={activeBalance.qrUrl}
+                                alt={`QR thanh toán ${money(activeBalance.amount)}`}
+                              />
+                            )}
+                            <div className="space-y-1 text-sm">
+                              <p>
+                                Ngân hàng: <strong>{activeBalance.bankName}</strong> · STK:{' '}
+                                <strong>{activeBalance.accountNumber}</strong>
+                              </p>
+                              <p>Chủ tài khoản: {activeBalance.accountName}</p>
+                              <p>
+                                Số tiền: <strong>{money(activeBalance.amount)}</strong>
+                              </p>
+                              <p>
+                                Nội dung chuyển khoản: <strong>{activeBalance.reference}</strong>
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Hạn thanh toán: {vnTime(activeBalance.expiresAt)}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => void load()}
+                              >
+                                Tôi đã chuyển khoản — kiểm tra lại
+                              </Button>
+                              {activeBalance.demoSimulation && (
+                                <Button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    setError('');
+                                    try {
+                                      await paymentService.simulateDeposit(
+                                        activeBalance.reference,
+                                        `concept_${activeBalance.id}`,
+                                      );
+                                      await load();
+                                      setNotice('Đã ghi nhận thanh toán. Album đã sẵn sàng.');
+                                    } catch (err) {
+                                      setError(conceptError(err));
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                >
+                                  Giả lập thanh toán
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <Button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setError('');
+                                try {
+                                  await conceptService.command(
+                                    id,
+                                    'balance-payment',
+                                    {
+                                      expectedVersion: order.version,
+                                    },
+                                    `balance_${id}_${order.version}_${Date.now()}`,
+                                  );
+                                  await load();
+                                } catch (err) {
+                                  setError(conceptError(err));
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              Tạo mã QR thanh toán phần còn lại ({money(remaining)})
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="delivery-page__panel">
+                      Album chưa được mở. Hoàn tất thanh toán phần còn lại hoặc chờ studio cập nhật
+                      ảnh.
+                    </div>
+                  );
+                })()
               ) : photoSection === 'selection' ? (
                 selectionPhotos.length ? (
                   <ConceptDriveGallery

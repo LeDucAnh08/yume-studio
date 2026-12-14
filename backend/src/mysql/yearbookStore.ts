@@ -460,6 +460,12 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
           }
         : null,
       depositPayment: requests.find((request: any) => request.kind === 'deposit') || null,
+      balancePayment:
+        requests.find(
+          (request: any) => request.kind === 'balance' && request.status === 'pending',
+        ) ||
+        requests.filter((request: any) => request.kind === 'balance').at(-1) ||
+        null,
       resources: row.workflow_created_at
         ? {
             scheduleId: schedule

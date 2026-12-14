@@ -38,6 +38,7 @@ export type BookingWorkflowAction =
   | 'change.withdraw'
   | 'member-link.open'
   | 'member-link.close'
+  | 'balance.request'
   | 'legacy.reconcile';
 
 export const bookingWorkflowLabels: Record<BookingWorkflowLifecycle, string> = {
@@ -293,6 +294,7 @@ export interface BookingWorkflowDto {
     paymentInstructions: PaymentInstructions | null;
     paymentReady: boolean;
     depositPayment?: DepositPayment | null;
+    balancePayment?: DepositPayment | null;
     events: Array<{ action: string; message: string; at: string }>;
     memberEntry: null | {
       opened: boolean;

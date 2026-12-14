@@ -341,7 +341,21 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     yearbook = await unit.one('SELECT * FROM yearbook_orders WHERE order_id=? FOR UPDATE', [
       orderId,
     ]);
-    if (
+    if (request.kind === 'balance') {
+      if (
+        !yearbook ||
+        yearbook.intake_status !== 'approved' ||
+        ![
+          'confirmed',
+          'shooting',
+          'editing',
+          'delivered',
+          'revision_requested',
+          'accepted',
+        ].includes(yearbook.lifecycle)
+      )
+        reason = reason || 'Đơn chưa sẵn sàng hoặc đã hoàn tất thanh toán phần còn lại.';
+    } else if (
       !yearbook ||
       yearbook.intake_status !== 'approved' ||
       !yearbook.agreement_snapshot ||
@@ -391,21 +405,41 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     );
     await saveConceptOrder(unit, concept);
   } else {
-    if (complete) await confirmYearbookOrder(unit, orderId);
-    await unit.execute(
-      'UPDATE orders SET version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?',
-      [orderId],
-    );
-    await unit.insert('order_events', {
-      order_id: orderId,
-      source: 'workflow',
-      action: 'payment.sepay',
-      message: complete
-        ? 'Đã nhận đủ tiền cọc — lịch đã được xác nhận.'
-        : `Đã nhận ${receipt.amount} đ tiền cọc qua SePay.`,
-      audience: 'client',
-      occurred_at: now,
-    });
+    if (request.kind === 'balance') {
+      if (complete && yearbook.lifecycle === 'accepted') {
+        await unit.update('yearbook_orders', 'order_id', orderId, { lifecycle: 'completed' });
+      }
+      await unit.execute(
+        'UPDATE orders SET version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?',
+        [orderId],
+      );
+      await unit.insert('order_events', {
+        order_id: orderId,
+        source: 'workflow',
+        action: 'payment.sepay',
+        message: complete
+          ? 'Đã nhận đủ số tiền còn lại qua SePay.'
+          : `Đã nhận ${receipt.amount} đ thanh toán phần còn lại qua SePay.`,
+        audience: 'client',
+        occurred_at: now,
+      });
+    } else {
+      if (complete) await confirmYearbookOrder(unit, orderId);
+      await unit.execute(
+        'UPDATE orders SET version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?',
+        [orderId],
+      );
+      await unit.insert('order_events', {
+        order_id: orderId,
+        source: 'workflow',
+        action: 'payment.sepay',
+        message: complete
+          ? 'Đã nhận đủ tiền cọc — lịch đã được xác nhận.'
+          : `Đã nhận ${receipt.amount} đ tiền cọc qua SePay.`,
+        audience: 'client',
+        occurred_at: now,
+      });
+    }
   }
 }
 export async function processSePayReceipt(value: string) {
