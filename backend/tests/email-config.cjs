@@ -108,3 +108,25 @@ test('real email with SePay Test requires explicit opt-in on the local developme
     Object.assign(process.env, saved);
   }
 });
+
+test('emailConfig is enabled by default and disabled only when EMAIL_ENABLED=false', () => {
+  const saved = { ...process.env };
+  try {
+    delete process.env.EMAIL_ENABLED;
+    Object.assign(process.env, {
+      EMAIL_MODE: 'resend',
+      EMAIL_FROM: 'Yume Demo <onboarding@resend.dev>',
+      EMAIL_PUBLIC_URL: 'https://studio.example',
+      RESEND_API_KEY: 'config-check-placeholder',
+      JWT_SECRET: 'email-config-check-only-secret',
+      SEPAY_ENABLED: 'false',
+      NODE_ENV: 'production',
+    });
+    assert.equal(emailConfig().mode, 'resend');
+    process.env.EMAIL_ENABLED = 'false';
+    assert.equal(emailConfig(), null);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+});

@@ -691,7 +691,7 @@ async function saveQuote(unit: SqlUnit, orderId: string, quote: any, current: bo
 export async function saveRental(unit: SqlUnit, order: any) {
   const id = order._sqlId;
   const previous =
-    process.env.EMAIL_ENABLED === 'true'
+    process.env.EMAIL_ENABLED !== 'false'
       ? await unit.one('SELECT status FROM rental_orders WHERE order_id=?', [id])
       : null;
   const priorChange =

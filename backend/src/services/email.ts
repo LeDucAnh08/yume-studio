@@ -22,7 +22,7 @@ export function normalizeEmail(value: unknown): string | null {
 }
 
 export function emailConfig() {
-  if (process.env.EMAIL_ENABLED !== 'true') return null;
+  if (process.env.EMAIL_ENABLED === 'false') return null;
   const mode = process.env.EMAIL_MODE;
   if (mode !== 'test' && mode !== 'resend') throw new Error('EMAIL_MODE must be test or resend');
   const url = new URL(process.env.EMAIL_PUBLIC_URL || '');

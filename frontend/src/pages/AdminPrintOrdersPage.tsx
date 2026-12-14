@@ -702,12 +702,12 @@ export default function AdminPrintOrdersPage() {
               </div>
             </div>
 
-            {detail.canManage && (
+            {(detail.canUpdateStatus ?? detail.canManage) && (
               <form
                 onSubmit={(e) => void handleUpdateStatus(e)}
                 className="space-y-3 rounded-lg border p-3 print:hidden"
               >
-                <h3 className="font-semibold">Cập nhật trạng thái & điều phối (Admin)</h3>
+                <h3 className="font-semibold">Cập nhật trạng thái & điều phối</h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <FormField label="Trạng thái mới" htmlFor="adm-print-status">
                     <Select

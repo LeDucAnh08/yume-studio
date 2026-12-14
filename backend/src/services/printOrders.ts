@@ -793,10 +793,11 @@ export async function getPrintOrderDetail(
   return {
     ...order,
     statusLabel: PRINT_STATUS_LABELS[order.status as PrintOrderStatus] || order.status,
-    allowedTransitions: isAdmin(actor)
+    allowedTransitions: isStaffViewer(actor)
       ? PRINT_STATUS_TRANSITIONS[order.status as PrintOrderStatus] || []
       : [],
     canManage: isAdmin(actor),
+    canUpdateStatus: isStaffViewer(actor),
     canSupport: isStaffViewer(actor),
     canCancel:
       (ownerId === String(actor._id) &&
@@ -903,8 +904,8 @@ export async function listPrintOrders(query: any, actor: any) {
 }
 
 export async function updatePrintOrderStatus(id: string, actor: any, body: any) {
-  if (!isAdmin(actor)) {
-    throw new WorkflowProblem(403, 'Chỉ admin được phép cập nhật trạng thái đơn in.');
+  if (!isStaffViewer(actor)) {
+    throw new WorkflowProblem(403, 'Chỉ admin hoặc sale được phép cập nhật trạng thái đơn in.');
   }
   if (!isValidObjectId(id)) throw new WorkflowProblem(404, 'Không tìm thấy đơn in.');
   const nextStatus = body?.status as PrintOrderStatus;

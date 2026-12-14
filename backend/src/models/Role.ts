@@ -5,7 +5,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 export type UserRole = 0 | 1 | 3 | 6;
 export const ACTIVE_ROLES: UserRole[] = [0, 1, 3, 6];
 export const ROLE_LABELS: Record<UserRole, string> = {
-  0: 'Superadmin',
+  0: 'Admin',
   1: 'Admin',
   3: 'Thợ chụp ảnh',
   6: 'Khách hàng',

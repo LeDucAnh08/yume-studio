@@ -541,8 +541,9 @@ async function sqlPrintOrderDto(unit: SqlUnit, order: Record<string, any>, a: Sq
     version: order.version,
     createdAt: order.created_at,
     updatedAt: order.updated_at,
-    allowedTransitions: isAdmin(a) ? PRINT_STATUS_TRANSITIONS[status] || [] : [],
+    allowedTransitions: isStaff(a) ? PRINT_STATUS_TRANSITIONS[status] || [] : [],
     canManage: isAdmin(a),
+    canUpdateStatus: isStaff(a),
     canSupport: isStaff(a),
     canCancel:
       (ownerMatch && ['awaiting_payment', 'paid', 'received'].includes(status)) ||
@@ -1576,7 +1577,7 @@ export function sqlPrintOrderRoutes() {
 
   router.patch(
     '/:id/status',
-    roles(0, 1),
+    roles(0, 1, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const body = req.body || {};
@@ -1585,7 +1586,7 @@ export function sqlPrintOrderRoutes() {
         throw new SqlProblem(400, 'Trạng thái đơn in không hợp lệ.');
       }
       const detail = await transaction(async (unit) => {
-        await lockActor(unit, a, [0, 1]);
+        await lockActor(unit, a, [0, 1, 7]);
         const id = await unit.resolve('print_orders', req.params.id, ['print_orders']);
         const order = await unit.one('SELECT * FROM print_orders WHERE id=? FOR UPDATE', [id]);
         if (!order) throw new SqlProblem(404, 'Không tìm thấy đơn in.');

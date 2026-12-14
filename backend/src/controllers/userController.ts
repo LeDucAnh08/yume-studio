@@ -9,10 +9,10 @@ import { isDuplicateKeyError, normalizeUsername, trimmedText } from '../utils/in
 const allRoles = ACTIVE_ROLES;
 
 const canManageUser = (actorRoles: number[], targetRoles: number[]): boolean =>
-  actorRoles.includes(0) || !targetRoles.includes(0);
+  actorRoles.includes(0) || actorRoles.includes(1) || !targetRoles.includes(0);
 
 const canAssignRoles = (actorRoles: number[], roles: UserRole[]): boolean =>
-  actorRoles.includes(0) || !roles.includes(0);
+  actorRoles.includes(0) || actorRoles.includes(1) || !roles.includes(0);
 
 const parseRoles = (value: unknown): UserRole[] | null => {
   if (!Array.isArray(value)) return null;

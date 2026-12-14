@@ -193,6 +193,7 @@ export interface PrintOrderDto {
   updatedAt: string;
   allowedTransitions: PrintOrderStatus[];
   canManage: boolean;
+  canUpdateStatus?: boolean;
   canSupport: boolean;
   canCancel: boolean;
   items: Array<

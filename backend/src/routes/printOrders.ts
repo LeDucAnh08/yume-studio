@@ -274,7 +274,7 @@ router.get(
 
 router.patch(
   '/:id/status',
-  requireRole(0, 1),
+  allowRoles(0, 1, 7),
   asyncHandler(async (req, res) => {
     try {
       const updated = await updatePrintOrderStatus(req.params.id, req.user!, req.body || {});
