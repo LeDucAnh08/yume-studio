@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Camera, Check, GraduationCap, Printer, Shirt } from 'lucide-react';
 import { portfolioImages } from '../assets/images/portfolio-images';
 import Logo from '../components/atoms/Logo';
 import PublicSiteLayout from '../components/Layout/PublicSiteLayout';
@@ -75,7 +75,83 @@ export default function PortfolioPage() {
     { num: counts.classes, label: 'Lớp đã đồng hành' },
     { num: counts.schools, label: 'Trường đối tác' },
     { num: '50K+', label: 'Khung hình đã chụp' },
-    { num: '5+', label: 'Năm kinh nghiệm' },
+    { num: '4 dịch vụ', label: 'Chụp · Concept · Đồ · In ảnh' },
+  ];
+  const services = [
+    {
+      to: '/booking/start?source=portfolio',
+      badge: 'Lớp 12 · Sinh viên',
+      title: '1. Chụp ảnh kỷ yếu trọn gói',
+      text: 'Đồng hành cùng cả lớp từ khâu tư vấn concept, chốt lịch chụp, phân công ekip đến quản lý danh sách học sinh, chọn ảnh và bàn giao album online.',
+      points: [
+        'Nhiều gói chụp & quay video kỷ yếu theo sĩ số lớp',
+        'Quản lý danh sách thành viên, số đo & phản hồi album trực tuyến',
+        'Kèm quyền lợi ưu đãi ảnh in tặng theo gói đã chốt',
+      ],
+      cta: 'Xem gói kỷ yếu',
+      icon: GraduationCap,
+    },
+    {
+      to: '/concepts',
+      badge: 'Cá nhân · Nhóm bạn',
+      title: '2. Chụp ảnh Concept',
+      text: 'Đặt buổi chụp theo từng phong cách có sẵn với khung giờ rõ ràng, thợ chụp riêng và quy trình duyệt ảnh tiện lợi.',
+      points: [
+        'Đặt trước tối thiểu 3 ngày, chọn khung giờ trống từ 09:00–19:00',
+        'Gộp chọn thêm trang phục đi kèm ngay trong đơn chụp',
+        'Xem ảnh gốc, chọn ảnh chỉnh sửa và nhận bàn giao theo phiên bản',
+      ],
+      cta: 'Khám phá concept',
+      icon: Camera,
+    },
+    {
+      to: '/costumes',
+      badge: 'Thuê lẻ · Thuê nhóm',
+      title: '3. Thuê trang phục & phụ kiện',
+      text: 'Kho áo dài, vest, đồng phục kỷ yếu, váy concept và phụ kiện đa dạng. Kiểm tra tồn kho thực tế theo đúng ngày nhận – trả và size cần thuê.',
+      points: [
+        'Lọc theo danh mục quần áo/phụ kiện và size còn trống theo ngày',
+        'Tự động giữ đồ & xác nhận đơn khi hoàn tất khoản cọc 30%',
+        'Theo dõi lịch nhận – trả đồ và hỗ trợ gia hạn ngày thuê online',
+      ],
+      cta: 'Xem kho trang phục',
+      icon: Shirt,
+    },
+    {
+      to: '/print-orders/new',
+      badge: 'Album Yume · Ảnh cá nhân',
+      title: '4. In ảnh & đóng khung',
+      text: 'Đặt in trực tiếp từ album đã chụp tại Yume hoặc tải ảnh của bạn lên. Tùy chọn kích thước, chất liệu giấy, khung, kính và theo dõi gia công – giao hàng.',
+      points: [
+        'Báo giá tức thì theo từng kích thước, chất liệu, khung và số lượng',
+        'Áp dụng tự động suất ảnh tặng nếu có từ đơn chụp kỷ yếu / concept',
+        'Nhận tại studio hoặc giao tận nơi có mã vận đơn theo dõi',
+      ],
+      cta: 'Đặt in ảnh',
+      icon: Printer,
+    },
+  ];
+  const processSteps = [
+    {
+      step: 'BƯỚC 01',
+      title: 'Đăng ký / Đăng nhập',
+      text: 'Tạo tài khoản miễn phí để mở khóa bảng giá, thư viện concept và kho trang phục theo ngày.',
+    },
+    {
+      step: 'BƯỚC 02',
+      title: 'Chọn dịch vụ & gửi yêu cầu',
+      text: 'Đặt chụp kỷ yếu, chọn slot concept, thuê đồ hoặc tạo đơn in ảnh với báo giá rõ ràng.',
+    },
+    {
+      step: 'BƯỚC 03',
+      title: 'Xác nhận & thanh toán QR',
+      text: 'Theo dõi trạng thái đơn, nhận thông báo email và thanh toán cọc qua chuyển khoản QR.',
+    },
+    {
+      step: 'BƯỚC 04',
+      title: 'Nhận ảnh & thành phẩm',
+      text: 'Duyệt ảnh gốc, yêu cầu chỉnh sửa và tải album chất lượng cao hoặc đặt in ngay trên đơn.',
+    },
   ];
   useEffect(() => {
     if (window.location.hash === '#about') document.getElementById('about')?.scrollIntoView?.();
@@ -86,16 +162,28 @@ export default function PortfolioPage() {
         <section id="top" className="customer-portfolio__band">
           <div className="customer-portfolio__container customer-portfolio__hero">
             <div className="customer-portfolio__hero-copy">
-              <p className="customer-portfolio__eyebrow">Studio chụp ảnh kỷ yếu chuyên nghiệp</p>
+              <p className="customer-portfolio__eyebrow">
+                Studio chụp ảnh, trang phục &amp; in ấn trọn gói
+              </p>
               <h1 className="customer-page-title customer-portfolio__title">
                 Lưu giữ thanh xuân
                 <br />
                 qua từng khung hình
               </h1>
               <p className="customer-portfolio__copy">
-                Chụp ảnh và video kỉ yếu cho lớp 12, sinh viên năm cuối. Yume ghi lại những nụ cười,
-                cái ôm và những ngày còn chung lớp.
+                Từ buổi chụp kỷ yếu cả lớp, bộ ảnh concept cá nhân &amp; nhóm, thuê trang phục –
+                phụ kiện đến in ảnh đóng khung. Mọi lịch trình, báo giá và bàn giao album đều được
+                quản lý minh bạch trên cùng một tài khoản.
               </p>
+              <div className="customer-portfolio__pills" aria-label="Các dịch vụ của Yume Studio">
+                {['Chụp kỷ yếu', 'Chụp concept', 'Thuê trang phục', 'In ảnh & khung'].map(
+                  (label) => (
+                    <span key={label} className="customer-portfolio__pill">
+                      {label}
+                    </span>
+                  ),
+                )}
+              </div>
               <div className="customer-portfolio__actions">
                 {isAuthenticated && clientPortalEnabled && (
                   <CustomerButton asChild>
@@ -194,42 +282,76 @@ export default function PortfolioPage() {
           </div>
         </section>
 
+        <section className="customer-portfolio__band customer-portfolio__band--soft">
+          <div className="customer-portfolio__container">
+            <div className="customer-portfolio__intro">
+              <p className="customer-portfolio__eyebrow">Dịch vụ tại Yume Studio</p>
+              <h2 className="customer-portfolio__heading">
+                Bốn dịch vụ chính cho mọi nhu cầu hình ảnh
+              </h2>
+              <p className="customer-portfolio__copy">
+                Tìm hiểu nhanh phạm vi từng dịch vụ. Đăng nhập tài khoản để xem bảng giá chi tiết,
+                kiểm tra lịch trống và đặt trực tuyến.
+              </p>
+            </div>
+            <div className="customer-portfolio__grid customer-portfolio__grid--services-2x2">
+              {services.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <CustomerSurface
+                    as="article"
+                    key={item.to}
+                    className="customer-portfolio__service-card"
+                  >
+                    <div>
+                      <div className="customer-portfolio__service-head">
+                        <span className="customer-portfolio__service-icon-box" aria-hidden="true">
+                          <Icon size={20} strokeWidth={1.75} />
+                        </span>
+                        <span className="customer-portfolio__service-badge">{item.badge}</span>
+                      </div>
+                      <h3 className="customer-portfolio__card-title">{item.title}</h3>
+                      <p className="customer-portfolio__card-copy">{item.text}</p>
+                      <ul className="customer-portfolio__service-list">
+                        {item.points.map((point) => (
+                          <li key={point}>
+                            <Check size={15} strokeWidth={1.75} aria-hidden="true" />
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="customer-portfolio__service-foot">
+                      <CustomerButton asChild variant="text">
+                        <Link to={isAuthenticated ? item.to : '/login'}>
+                          {isAuthenticated ? item.cta : 'Đăng nhập để xem chi tiết'}{' '}
+                          <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                        </Link>
+                      </CustomerButton>
+                    </div>
+                  </CustomerSurface>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         <section className="customer-portfolio__band">
           <div className="customer-portfolio__container">
             <div className="customer-portfolio__intro">
-              <h2 className="customer-portfolio__heading">Chuẩn bị ngày kỷ yếu cùng Yume</h2>
-              <p className="customer-portfolio__copy">
-                Khám phá dịch vụ, tìm phong cách cho lớp và chọn gói phù hợp.
-              </p>
+              <p className="customer-portfolio__eyebrow">Quy trình trải nghiệm</p>
+              <h2 className="customer-portfolio__heading">Đặt dịch vụ minh bạch chỉ trong 4 bước</h2>
             </div>
-            <div className="customer-portfolio__grid customer-portfolio__grid--services">
-              {[
-                {
-                  to: '/services',
-                  title: 'Dịch vụ trọn gói',
-                  text: 'Chụp ảnh, quay phim, hậu kỳ và quy trình thực hiện.',
-                },
-                {
-                  to: '/concepts',
-                  title: 'Concept cho lớp',
-                  text: 'Khám phá các phong cách kỷ yếu hiện có.',
-                },
-                {
-                  to: '/pricing',
-                  title: 'Gói chụp và bảng giá',
-                  text: 'Xem giá tham khảo và quyền lợi của từng gói.',
-                },
-              ].map((item) => (
-                <CustomerSurface as="article" key={item.to}>
+            <div className="customer-portfolio__grid customer-portfolio__grid--process">
+              {processSteps.map((item) => (
+                <CustomerSurface
+                  as="article"
+                  key={item.step}
+                  className="customer-portfolio__step-card"
+                >
+                  <p className="customer-portfolio__step-label">{item.step}</p>
                   <h3 className="customer-portfolio__card-title">{item.title}</h3>
                   <p className="customer-portfolio__card-copy">{item.text}</p>
-                  {isAuthenticated && (
-                    <CustomerButton asChild variant="text">
-                      <Link to={item.to}>
-                        Xem chi tiết <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-                      </Link>
-                    </CustomerButton>
-                  )}
                 </CustomerSurface>
               ))}
             </div>
@@ -267,13 +389,30 @@ export default function PortfolioPage() {
           </div>
         </section>
 
-        {isAuthenticated && (
+        {isAuthenticated ? (
           <section className="customer-portfolio__band">
             <div className="customer-portfolio__container customer-portfolio__intro">
               <h2 className="customer-portfolio__heading">Chia sẻ cảm nhận với Yume</h2>
               <CustomerButton asChild variant="secondary">
                 <Link to="/feedback">Gửi phản hồi</Link>
               </CustomerButton>
+            </div>
+          </section>
+        ) : (
+          <section className="customer-portfolio__band">
+            <div className="customer-portfolio__container customer-portfolio__intro">
+              <h2 className="customer-portfolio__heading">
+                Sẵn sàng khám phá gói chụp &amp; đặt lịch?
+              </h2>
+              <p className="customer-portfolio__copy">
+                Đăng nhập hoặc tạo tài khoản khách hàng để xem bảng giá chi tiết, kho trang phục
+                theo ngày và theo dõi toàn bộ đơn hàng của bạn tại Yume Studio.
+              </p>
+              <div className="customer-portfolio__actions customer-portfolio__actions--center">
+                <CustomerButton asChild>
+                  <Link to="/login">Đăng nhập để bắt đầu</Link>
+                </CustomerButton>
+              </div>
             </div>
           </section>
         )}
