@@ -1,0 +1,382 @@
+.photographer-page {
+  width: calc(100% - 80px);
+  max-width: 1216px;
+  margin: 0 auto;
+  padding: 28px 0 48px;
+  color: var(--customer-ink, #222);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.photographer-profile-cover {
+  margin-bottom: 28px;
+  border-radius: 10px;
+  aspect-ratio: 24/7;
+}
+.photographer-profile-cover img {
+  object-fit: cover;
+}
+.photographer-work-grid figcaption {
+  font-size: 13px;
+  margin-top: 8px;
+}
+.photographer-public-cta {
+  display: inline-flex;
+  margin-top: 30px;
+  padding: 12px 20px;
+  border-radius: 8px;
+  background: var(--customer-primary, #ff385c);
+  color: white;
+}
+.photographer-profile--compact .photographer-hero {
+  display: block;
+}
+.photographer-profile--compact .photographer-hero > .customer-image {
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  margin: -56px 18px 18px;
+  border: 3px solid var(--pp-panel, white);
+}
+.photographer-profile--compact .photographer-profile-cover {
+  aspect-ratio: 2.2;
+  margin-bottom: 20px;
+}
+.photographer-profile--compact .photographer-name {
+  font-size: 28px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.photographer-profile--compact .photographer-role {
+  padding: 0;
+  background: none;
+  color: inherit;
+  margin-bottom: 10px;
+}
+.photographer-profile--compact .photographer-eyebrow {
+  display: none;
+}
+.photographer-profile--compact .photographer-facts > div {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+.photographer-profile--compact .photographer-facts,
+.photographer-profile--compact .photographer-section:not(.photographer-gallery) {
+  display: none;
+}
+.photographer-profile--compact .photographer-prose p:first-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.photographer-profile--compact .photographer-prose p:not(:first-child) {
+  display: none;
+}
+.photographer-intro {
+  margin: 0 0 16px;
+  white-space: pre-line;
+}
+.photographer-profile--compact .photographer-intro {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.photographer-profile--compact
+  .photographer-identity:has(.photographer-intro)
+  > .photographer-prose {
+  display: none;
+}
+.photographer-profile--compact .photographer-working,
+.photographer-profile--compact .photographer-audience {
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+.photographer-profile--compact .photographer-working > div + div,
+.photographer-profile--compact .photographer-audience article + article {
+  padding-left: 0;
+  border: 0;
+}
+#photographer-portfolio-editor .photographer-profile--compact {
+  font-size: 14px;
+}
+#photographer-portfolio-editor
+  .photographer-profile--compact
+  :is(.photographer-facts > div, .photographer-section) {
+  border-color: var(--pp-line);
+}
+#photographer-portfolio-editor
+  .photographer-profile--compact
+  :is(.photographer-eyebrow, .photographer-section-intro) {
+  color: var(--pp-muted);
+}
+#photographer-portfolio-editor .photographer-profile--compact h2 {
+  font-size: 18px;
+  margin: 16px 0 12px;
+}
+#photographer-portfolio-editor .photographer-profile--compact .photographer-name {
+  font-size: 28px;
+  margin: 0 0 6px;
+}
+#photographer-portfolio-editor .photographer-profile--compact .photographer-prose p {
+  margin-bottom: 12px;
+}
+#photographer-portfolio-editor .photographer-profile--compact .photographer-section {
+  margin-top: 22px;
+  padding-top: 16px;
+}
+.photographer-back {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+.photographer-hero {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+.photographer-hero--text {
+  grid-template-columns: 1fr;
+}
+.photographer-hero > .customer-image {
+  border-radius: 14px;
+}
+.photographer-hero > .customer-image img {
+  object-position: center 25%;
+}
+.photographer-eyebrow {
+  margin: 0 0 6px;
+  color: #666;
+  font-size: 14px;
+}
+.photographer-identity h1 {
+  margin: 0 0 10px;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+.photographer-role {
+  display: inline-block;
+  margin: 0 0 16px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #fff0f3;
+  color: #ac1938;
+  font-size: 14px;
+}
+.photographer-identity h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.photographer-prose {
+  max-width: 65ch;
+  white-space: pre-line;
+}
+.photographer-prose p {
+  margin: 0 0 14px;
+}
+.photographer-facts {
+  margin: 18px 0 22px;
+}
+.photographer-facts > div {
+  display: grid;
+  grid-template-columns: 155px minmax(0, 1fr);
+  gap: 18px;
+  padding: 9px 0;
+  border-bottom: 1px solid #e3e3e3;
+}
+.photographer-facts dt {
+  font-weight: 600;
+}
+.photographer-facts dd {
+  margin: 0;
+}
+.photographer-select > button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  min-width: 290px;
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: var(--customer-primary, #ff385c);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.photographer-select > button:disabled {
+  cursor: not-allowed;
+  background: #eee;
+  color: #777;
+}
+.photographer-select > p {
+  margin: 8px 0 0;
+  color: #666;
+  font-size: 14px;
+}
+.photographer-select [role='alert'] {
+  color: #a61332;
+}
+.photographer-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.photographer-inline-actions a,
+.photographer-inline-actions button,
+.photographer-notice button {
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  padding: 10px 14px;
+  min-height: 44px;
+  background: white;
+  font-size: 14px;
+  cursor: pointer;
+}
+.photographer-section {
+  margin-top: 36px;
+  padding-top: 30px;
+  border-top: 1px solid #ddd;
+}
+.photographer-section h2 {
+  margin: 0 0 18px;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.photographer-section h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.photographer-section p {
+  margin: 0;
+}
+.photographer-working {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 40px;
+}
+.photographer-working > div + div {
+  padding-left: 40px;
+  border-left: 1px solid #ddd;
+}
+.photographer-working article + article {
+  margin-top: 16px;
+}
+.photographer-audience {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+}
+.photographer-audience article + article {
+  padding-left: 30px;
+  border-left: 1px solid #ddd;
+}
+.photographer-section .photographer-section-intro {
+  color: #666;
+  margin-bottom: 24px;
+}
+.photographer-work-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 18px;
+}
+.photographer-work-grid figure {
+  margin: 0;
+  min-width: 0;
+}
+.photographer-work-grid .customer-image {
+  border-radius: 10px;
+}
+.photographer-work-grid img {
+  object-fit: contain;
+  object-position: center;
+}
+.photographer-booking-recap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border-top: 1px solid #ddd;
+  padding-top: 22px;
+  margin-top: 32px;
+  font-size: 14px;
+}
+.photographer-notice {
+  padding: 24px 0;
+}
+.photographer-page :focus-visible {
+  outline: 3px solid #b51c40;
+  outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  .photographer-hero {
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 28px;
+  }
+  .photographer-facts > div {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .photographer-select > button {
+    min-width: 0;
+    width: 100%;
+  }
+  .photographer-hero--text {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .photographer-page {
+    width: calc(100% - 40px);
+    padding-top: 20px;
+  }
+  .photographer-hero,
+  .photographer-working,
+  .photographer-audience {
+    grid-template-columns: 1fr;
+  }
+  .photographer-hero > .customer-image {
+    width: 100%;
+    max-width: 340px;
+  }
+  .photographer-identity h1 {
+    font-size: 26px;
+  }
+  .photographer-section {
+    padding-top: 24px;
+    margin-top: 28px;
+  }
+  .photographer-section h2 {
+    font-size: 22px;
+  }
+  .photographer-working,
+  .photographer-audience {
+    gap: 24px;
+  }
+  .photographer-working > div + div,
+  .photographer-audience article + article {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .photographer-work-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+  .photographer-work-grid .customer-image {
+    aspect-ratio: 4 / 3;
+  }
+}

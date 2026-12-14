@@ -1,0 +1,364 @@
+.concept-manage {
+  color: hsl(var(--foreground));
+}
+.concept-manage-notice {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  font-size: 14px;
+}
+.concept-manage-notice.is-error {
+  color: var(--staff-danger-ink);
+  background: var(--staff-danger-bg);
+  border-color: var(--staff-danger-border);
+}
+.concept-manage-notice.is-success {
+  color: var(--staff-success-ink);
+  background: var(--staff-success-bg);
+  border-color: var(--staff-success-border);
+}
+
+/* Table */
+.concept-manage-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  border-radius: 9px;
+}
+.concept-manage-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.concept-manage-thumb {
+  width: 64px;
+  height: 48px;
+  border-radius: 7px;
+}
+.concept-manage-thumb svg {
+  width: 18px;
+  height: 18px;
+}
+.concept-manage-cell-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-width: 420px;
+}
+.concept-manage-cell-desc {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Editor modal */
+[data-ui='dialog-content'].concept-manage-modal,
+:root[data-app-surface='staff'] [data-ui='dialog-content'].concept-manage-modal {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 32px);
+  max-width: 1024px;
+  height: min(800px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+.concept-manage-modal > [data-ui='dialog-header'] {
+  flex-shrink: 0;
+}
+.concept-manage-modal .concept-manage-dialog,
+.concept-manage-modal .concept-manage-editor,
+.concept-manage-modal .concept-manage-fields,
+.concept-manage-modal .concept-manage-tab-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.concept-manage-modal .concept-manage-tabs {
+  flex-shrink: 0;
+}
+.concept-manage-modal .concept-manage-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.concept-manage-modal .concept-manage-actions {
+  position: static;
+  flex-shrink: 0;
+}
+.concept-manage-modal-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.concept-manage-editor input:not([type='checkbox']),
+.concept-manage-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid hsl(var(--input) / 55%);
+  border-radius: 7px;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  padding: 9px 11px;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.concept-manage-editor input:not([type='checkbox']) {
+  min-height: 38px;
+}
+.concept-manage-editor textarea {
+  resize: vertical;
+}
+.concept-manage-editor input::placeholder {
+  color: hsl(var(--muted-foreground));
+}
+.concept-manage-editor :is(input, textarea, button, a):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+.concept-manage-editor button:disabled {
+  cursor: not-allowed;
+}
+.concept-manage-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.concept-manage-tabs {
+  display: flex;
+  border-bottom: 1px solid hsl(var(--border));
+  gap: 10px;
+  overflow-x: auto;
+}
+.concept-manage-tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 10px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.concept-manage-tabs button[data-state='active'] {
+  color: var(--staff-link);
+  font-weight: 650;
+  border-bottom-color: hsl(var(--primary));
+}
+.concept-manage-panel {
+  padding: 22px 16px 8px 0;
+}
+.concept-manage-panel[data-state='inactive'] {
+  display: none;
+}
+.concept-manage-general {
+  display: grid;
+  grid-template-columns: minmax(0, 0.4fr) minmax(0, 0.6fr);
+  gap: 22px;
+}
+.concept-manage-cover > .concept-manage-image {
+  width: 100%;
+  aspect-ratio: 1.52;
+  margin-bottom: 10px;
+}
+.concept-manage-cover > button {
+  gap: 7px;
+}
+.concept-manage-cover > .concept-manage-field {
+  margin-top: 14px;
+}
+.concept-manage-services {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 16px;
+  margin-top: 8px;
+}
+.concept-manage-costume-types {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.concept-manage-costume-types legend {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.concept-manage-field {
+  display: block;
+  margin-bottom: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.concept-manage-field :is(input, textarea) {
+  margin-top: 6px;
+}
+.concept-manage-field small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+  font-weight: 400;
+}
+.concept-manage-required {
+  color: hsl(var(--destructive));
+}
+.concept-manage-visibility {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 0;
+  margin: 8px 0 16px;
+  border-block: 1px solid hsl(var(--border));
+}
+.concept-manage-visibility label {
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.concept-manage-visibility p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+  margin: 4px 0 0;
+}
+.concept-manage-visibility input {
+  appearance: none;
+  flex-shrink: 0;
+  width: 44px;
+  height: 25px;
+  padding: 3px;
+  margin: 0;
+  border: 1px solid hsl(var(--input));
+  border-radius: 20px;
+  background: hsl(var(--muted));
+  cursor: pointer;
+}
+.concept-manage-visibility input::before {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: hsl(var(--muted-foreground));
+  transition: transform 0.15s;
+}
+.concept-manage-visibility input:checked {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+.concept-manage-visibility input:checked::before {
+  background: white;
+  transform: translateX(19px);
+}
+.concept-manage-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.concept-manage-section-heading h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+}
+.concept-manage-section-heading p {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+.concept-manage-section-heading button {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.concept-manage-gallery-item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 36px;
+  align-items: start;
+  gap: 14px;
+  padding: 16px 0 0;
+  border-top: 1px solid hsl(var(--border));
+}
+.concept-manage-gallery-item > .concept-manage-image {
+  aspect-ratio: 1;
+}
+.concept-manage-empty {
+  padding: 20px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: hsl(var(--muted-foreground));
+}
+.concept-manage-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-top: 1px solid hsl(var(--border));
+  background: transparent;
+}
+.concept-manage-actions > span {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+.concept-manage-actions > div {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+.concept-manage-actions button {
+  min-width: 130px;
+}
+@media (max-width: 767px) {
+  .concept-manage-general {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .concept-manage-services {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .concept-manage-actions > div {
+    width: 100%;
+  }
+  .concept-manage-actions button {
+    flex: 1;
+    min-width: 0;
+  }
+  .concept-manage-gallery-item {
+    grid-template-columns: 64px minmax(0, 1fr) 32px;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .concept-manage-visibility input::before {
+    transition: none;
+  }
+}
