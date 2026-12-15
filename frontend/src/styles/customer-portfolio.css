@@ -532,6 +532,18 @@
   }
 }
 
+.customer-portfolio__intro .customer-portfolio__copy {
+  margin-inline: auto;
+}
+
+.customer-portfolio__eyebrow--accent {
+  color: var(--customer-primary);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
 .customer-portfolio__pills {
   display: flex;
   flex-wrap: wrap;
@@ -546,6 +558,12 @@
   background: var(--customer-surface-soft);
   color: var(--customer-ink);
   font: 500 12px/1.5 var(--customer-font);
+}
+
+.customer-portfolio__pill--accent {
+  border-color: var(--customer-accent-border);
+  background: var(--customer-accent-soft);
+  color: var(--customer-primary-active);
 }
 
 .customer-portfolio__service-card {
@@ -570,8 +588,8 @@
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: var(--customer-surface-soft);
-  color: var(--customer-ink);
+  background: var(--customer-accent-soft);
+  color: var(--customer-primary);
 }
 
 .customer-portfolio__service-badge {
@@ -599,12 +617,23 @@
 .customer-portfolio__service-list svg {
   flex: 0 0 15px;
   margin-top: 2px;
-  color: var(--customer-ink);
+  color: var(--customer-primary);
 }
 
 .customer-portfolio__service-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
   padding-top: var(--customer-space-12);
   border-top: 1px solid var(--customer-hairline-soft);
+}
+
+.customer-portfolio .customer-portfolio__service-link {
+  color: var(--customer-primary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .customer-portfolio__step-card {
@@ -614,7 +643,7 @@
 }
 
 .customer-portfolio__step-label {
-  color: var(--customer-muted);
+  color: var(--customer-primary);
   font: 700 12px/1.3 var(--customer-font);
   letter-spacing: 0.04em;
 }

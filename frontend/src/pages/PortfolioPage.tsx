@@ -89,6 +89,8 @@ export default function PortfolioPage() {
         'Kèm quyền lợi ưu đãi ảnh in tặng theo gói đã chốt',
       ],
       cta: 'Xem gói kỷ yếu',
+      guestHint: 'Xem gói & báo giá sau khi đăng nhập',
+      guestCta: 'Đăng nhập xem gói',
       icon: GraduationCap,
     },
     {
@@ -102,6 +104,8 @@ export default function PortfolioPage() {
         'Xem ảnh gốc, chọn ảnh chỉnh sửa và nhận bàn giao theo phiên bản',
       ],
       cta: 'Khám phá concept',
+      guestHint: 'Khám phá thư viện concept',
+      guestCta: 'Đăng nhập xem concept',
       icon: Camera,
     },
     {
@@ -115,6 +119,8 @@ export default function PortfolioPage() {
         'Theo dõi lịch nhận – trả đồ và hỗ trợ gia hạn ngày thuê online',
       ],
       cta: 'Xem kho trang phục',
+      guestHint: 'Xem kho đồ & giá thuê theo ngày',
+      guestCta: 'Đăng nhập xem kho đồ',
       icon: Shirt,
     },
     {
@@ -128,6 +134,8 @@ export default function PortfolioPage() {
         'Nhận tại studio hoặc giao tận nơi có mã vận đơn theo dõi',
       ],
       cta: 'Đặt in ảnh',
+      guestHint: 'Tạo đơn in & tính giá tự động',
+      guestCta: 'Đăng nhập đặt in ảnh',
       icon: Printer,
     },
   ];
@@ -177,8 +185,11 @@ export default function PortfolioPage() {
               </p>
               <div className="customer-portfolio__pills" aria-label="Các dịch vụ của Yume Studio">
                 {['Chụp kỷ yếu', 'Chụp concept', 'Thuê trang phục', 'In ảnh & khung'].map(
-                  (label) => (
-                    <span key={label} className="customer-portfolio__pill">
+                  (label, index) => (
+                    <span
+                      key={label}
+                      className={`customer-portfolio__pill${index === 0 ? ' customer-portfolio__pill--accent' : ''}`}
+                    >
                       {label}
                     </span>
                   ),
@@ -196,9 +207,20 @@ export default function PortfolioPage() {
                     <Link to="/costumes">Tra cứu trang phục</Link>
                   </CustomerButton>
                 ) : (
-                  <CustomerButton asChild>
-                    <Link to="/login">Đăng nhập</Link>
-                  </CustomerButton>
+                  <>
+                    <CustomerButton asChild>
+                      <Link to="/login">Đăng nhập để đặt lịch</Link>
+                    </CustomerButton>
+                    <CustomerButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() =>
+                        document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' })
+                      }
+                    >
+                      Xem 4 dịch vụ của Yume
+                    </CustomerButton>
+                  </>
                 )}
               </div>
             </div>
@@ -226,6 +248,91 @@ export default function PortfolioPage() {
                   <strong>{stat.num}</strong>
                   <span>{stat.label}</span>
                 </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="services" className="customer-portfolio__band customer-portfolio__band--soft">
+          <div className="customer-portfolio__container">
+            <div className="customer-portfolio__intro">
+              <p className="customer-portfolio__eyebrow customer-portfolio__eyebrow--accent">
+                Dịch vụ tại Yume Studio
+              </p>
+              <h2 className="customer-portfolio__heading">
+                Bốn dịch vụ chính cho mọi nhu cầu hình ảnh
+              </h2>
+              <p className="customer-portfolio__copy">
+                Tìm hiểu nhanh phạm vi từng dịch vụ. Đăng nhập tài khoản để xem bảng giá chi tiết,
+                kiểm tra lịch trống và đặt trực tuyến.
+              </p>
+            </div>
+            <div className="customer-portfolio__grid customer-portfolio__grid--services-2x2">
+              {services.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <CustomerSurface
+                    as="article"
+                    key={item.to}
+                    className="customer-portfolio__service-card"
+                  >
+                    <div>
+                      <div className="customer-portfolio__service-head">
+                        <span className="customer-portfolio__service-icon-box" aria-hidden="true">
+                          <Icon size={20} strokeWidth={1.75} />
+                        </span>
+                        <span className="customer-portfolio__service-badge">{item.badge}</span>
+                      </div>
+                      <h3 className="customer-portfolio__card-title">{item.title}</h3>
+                      <p className="customer-portfolio__card-copy">{item.text}</p>
+                      <ul className="customer-portfolio__service-list">
+                        {item.points.map((point) => (
+                          <li key={point}>
+                            <Check size={15} strokeWidth={2} aria-hidden="true" />
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="customer-portfolio__service-foot">
+                      <span className="customer-portfolio__caption">
+                        {isAuthenticated ? item.badge : item.guestHint}
+                      </span>
+                      <CustomerButton
+                        asChild
+                        variant="text"
+                        className="customer-portfolio__service-link"
+                      >
+                        <Link to={isAuthenticated ? item.to : '/login'}>
+                          {isAuthenticated ? item.cta : item.guestCta}{' '}
+                          <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                        </Link>
+                      </CustomerButton>
+                    </div>
+                  </CustomerSurface>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section id="process" className="customer-portfolio__band">
+          <div className="customer-portfolio__container">
+            <div className="customer-portfolio__intro">
+              <p className="customer-portfolio__eyebrow">Quy trình trải nghiệm</p>
+              <h2 className="customer-portfolio__heading">Đặt dịch vụ minh bạch chỉ trong 4 bước</h2>
+            </div>
+            <div className="customer-portfolio__grid customer-portfolio__grid--process">
+              {processSteps.map((item) => (
+                <CustomerSurface
+                  as="article"
+                  key={item.step}
+                  className="customer-portfolio__step-card"
+                >
+                  <p className="customer-portfolio__step-label">{item.step}</p>
+                  <h3 className="customer-portfolio__card-title">{item.title}</h3>
+                  <p className="customer-portfolio__card-copy">{item.text}</p>
+                </CustomerSurface>
               ))}
             </div>
           </div>
@@ -278,82 +385,6 @@ export default function PortfolioPage() {
                   <span>Hàng trăm lớp đã chọn</span>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="customer-portfolio__band customer-portfolio__band--soft">
-          <div className="customer-portfolio__container">
-            <div className="customer-portfolio__intro">
-              <p className="customer-portfolio__eyebrow">Dịch vụ tại Yume Studio</p>
-              <h2 className="customer-portfolio__heading">
-                Bốn dịch vụ chính cho mọi nhu cầu hình ảnh
-              </h2>
-              <p className="customer-portfolio__copy">
-                Tìm hiểu nhanh phạm vi từng dịch vụ. Đăng nhập tài khoản để xem bảng giá chi tiết,
-                kiểm tra lịch trống và đặt trực tuyến.
-              </p>
-            </div>
-            <div className="customer-portfolio__grid customer-portfolio__grid--services-2x2">
-              {services.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <CustomerSurface
-                    as="article"
-                    key={item.to}
-                    className="customer-portfolio__service-card"
-                  >
-                    <div>
-                      <div className="customer-portfolio__service-head">
-                        <span className="customer-portfolio__service-icon-box" aria-hidden="true">
-                          <Icon size={20} strokeWidth={1.75} />
-                        </span>
-                        <span className="customer-portfolio__service-badge">{item.badge}</span>
-                      </div>
-                      <h3 className="customer-portfolio__card-title">{item.title}</h3>
-                      <p className="customer-portfolio__card-copy">{item.text}</p>
-                      <ul className="customer-portfolio__service-list">
-                        {item.points.map((point) => (
-                          <li key={point}>
-                            <Check size={15} strokeWidth={1.75} aria-hidden="true" />
-                            <span>{point}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="customer-portfolio__service-foot">
-                      <CustomerButton asChild variant="text">
-                        <Link to={isAuthenticated ? item.to : '/login'}>
-                          {isAuthenticated ? item.cta : 'Đăng nhập để xem chi tiết'}{' '}
-                          <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-                        </Link>
-                      </CustomerButton>
-                    </div>
-                  </CustomerSurface>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="customer-portfolio__band">
-          <div className="customer-portfolio__container">
-            <div className="customer-portfolio__intro">
-              <p className="customer-portfolio__eyebrow">Quy trình trải nghiệm</p>
-              <h2 className="customer-portfolio__heading">Đặt dịch vụ minh bạch chỉ trong 4 bước</h2>
-            </div>
-            <div className="customer-portfolio__grid customer-portfolio__grid--process">
-              {processSteps.map((item) => (
-                <CustomerSurface
-                  as="article"
-                  key={item.step}
-                  className="customer-portfolio__step-card"
-                >
-                  <p className="customer-portfolio__step-label">{item.step}</p>
-                  <h3 className="customer-portfolio__card-title">{item.title}</h3>
-                  <p className="customer-portfolio__card-copy">{item.text}</p>
-                </CustomerSurface>
-              ))}
             </div>
           </div>
         </section>
