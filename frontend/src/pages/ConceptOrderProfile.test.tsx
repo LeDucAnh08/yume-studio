@@ -93,14 +93,20 @@ describe('customer concept order profile', () => {
     await waitFor(() => expect(conceptService.order).toHaveBeenCalledTimes(2));
   });
   it('keeps date selection and the reschedule command working with shared form controls', async () => {
-    const next = '2026-12-15T07:00:00Z';
+    const targetDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+    const yyyy = targetDate.getUTCFullYear();
+    const mm = String(targetDate.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(targetDate.getUTCDate()).padStart(2, '0');
+    const nextDay = `${yyyy}-${mm}-${dd}`;
+    const next = `${nextDay}T07:00:00Z`;
+    const nextEnd = `${nextDay}T08:00:00Z`;
     vi.mocked(conceptService.availability).mockResolvedValue({
-      day: '2026-12-15',
+      day: nextDay,
       available: true,
       slots: [
         {
           startAt: next,
-          endAt: '2026-12-15T08:00:00Z',
+          endAt: nextEnd,
           photographers: [{ _id: 'photo', name: 'Thợ chụp', portfolio: [] }],
         },
       ],
@@ -111,8 +117,10 @@ describe('customer concept order profile', () => {
       startAt: next,
     });
     open();
-    fireEvent.change(await screen.findByLabelText('Ngày mới'), { target: { value: '2026-12-15' } });
-    await waitFor(() => expect(screen.getByRole('option', { name: /15\/12/ })).toBeInTheDocument());
+    fireEvent.change(await screen.findByLabelText('Ngày mới'), { target: { value: nextDay } });
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: new RegExp(`${dd}\\/${mm}`) })).toBeInTheDocument(),
+    );
     fireEvent.change(screen.getByLabelText('Khung giờ mới'), { target: { value: next } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đổi lịch' }));
     await waitFor(() =>
