@@ -179,9 +179,9 @@ export default function PortfolioPage() {
                 qua từng khung hình
               </h1>
               <p className="customer-portfolio__copy">
-                Từ buổi chụp kỷ yếu cả lớp, bộ ảnh concept cá nhân &amp; nhóm, thuê trang phục –
-                phụ kiện đến in ảnh đóng khung. Mọi lịch trình, báo giá và bàn giao album đều được
-                quản lý minh bạch trên cùng một tài khoản.
+                Từ buổi chụp kỷ yếu cả lớp, bộ ảnh concept cá nhân &amp; nhóm, thuê trang phục – phụ
+                kiện đến in ảnh đóng khung. Mọi lịch trình, báo giá và bàn giao album đều được quản
+                lý minh bạch trên cùng một tài khoản.
               </p>
               <div className="customer-portfolio__pills" aria-label="Các dịch vụ của Yume Studio">
                 {['Chụp kỷ yếu', 'Chụp concept', 'Thuê trang phục', 'In ảnh & khung'].map(
@@ -320,7 +320,9 @@ export default function PortfolioPage() {
           <div className="customer-portfolio__container">
             <div className="customer-portfolio__intro">
               <p className="customer-portfolio__eyebrow">Quy trình trải nghiệm</p>
-              <h2 className="customer-portfolio__heading">Đặt dịch vụ minh bạch chỉ trong 4 bước</h2>
+              <h2 className="customer-portfolio__heading">
+                Đặt dịch vụ minh bạch chỉ trong 4 bước
+              </h2>
             </div>
             <div className="customer-portfolio__grid customer-portfolio__grid--process">
               {processSteps.map((item) => (

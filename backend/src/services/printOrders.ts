@@ -136,7 +136,9 @@ export async function getAlbumPrintContext(
     clientId = booking.client;
     packageId = booking.package;
     packageName = booking.packageName || booking.packageSnapshot?.name || 'Gói kỷ yếu';
-    const pkg = await Package.findById(booking.package).session(session || null).lean();
+    const pkg = await Package.findById(booking.package)
+      .session(session || null)
+      .lean();
     printGift = (booking.packageSnapshot as any)?.printGift || (pkg as any)?.printGift;
 
     const album = await BookingAlbum.findOne({ booking: booking._id }).session(session || null);
@@ -148,15 +150,14 @@ export async function getAlbumPrintContext(
       0,
     );
     const paidInFull = totalRequired > 0 && netPaid >= totalRequired;
-    const selectionDone = !album || !['draft', 'selecting', 'awaiting_extra'].includes(album.status);
+    const selectionDone =
+      !album || !['draft', 'selecting', 'awaiting_extra'].includes(album.status);
     const openRevisions = (workflow.progress?.revisionRequests || []).some(
       (r: any) => r.status === 'open',
     );
     const version = workflow.progress?.deliveryVersion || 0;
     const feedbackAndFinalDone =
-      ['accepted', 'completed'].includes(workflow.lifecycle) &&
-      !openRevisions &&
-      version > 0;
+      ['accepted', 'completed'].includes(workflow.lifecycle) && !openRevisions && version > 0;
     completedAt = workflow.feedback?.at || workflow.progress?.acceptedAt || null;
 
     if (!paidInFull) blockReason = 'Cần thanh toán đầy đủ trước khi chọn ảnh in.';
@@ -223,7 +224,9 @@ export async function getAlbumPrintContext(
     clientId = order.client;
     packageId = order.package;
     packageName = order.snapshot?.name || 'Gói concept';
-    const pkg = await ConceptDetail.findById(order.package).session(session || null).lean();
+    const pkg = await ConceptDetail.findById(order.package)
+      .session(session || null)
+      .lean();
     printGift = order.snapshot?.printGift || (pkg as any)?.printGift;
 
     const album = await ConceptAlbum.findOne({ order: order._id }).session(session || null);
@@ -236,7 +239,10 @@ export async function getAlbumPrintContext(
     const paidInFull = balancePaid && !hasPendingPayments;
     const version = album?.deliveryVersion || 0;
     const feedbackAndFinalDone = Boolean(
-      album && album.status === 'completed' && version > 0 && ['shot', 'completed'].includes(order.status),
+      album &&
+      album.status === 'completed' &&
+      version > 0 &&
+      ['shot', 'completed'].includes(order.status),
     );
     completedAt = (order as any).completedAt || (album as any)?.updatedAt || null;
 
@@ -690,7 +696,12 @@ export async function createPrintOrder(input: any, actor: any, rawKey: string) {
     });
 
     if (!isFreeOrder) {
-      const payment = createPrintPaymentRecord(order._id, targetClientId, quote.totalToPay, expiresAt!);
+      const payment = createPrintPaymentRecord(
+        order._id,
+        targetClientId,
+        quote.totalToPay,
+        expiresAt!,
+      );
       order.paymentReference = payment.reference;
       await payment.save({ session });
     }
@@ -764,10 +775,7 @@ export async function createPrintOrder(input: any, actor: any, rawKey: string) {
   });
 }
 
-export async function getPrintOrderDetail(
-  id: string,
-  actor: any,
-): Promise<Record<string, any>> {
+export async function getPrintOrderDetail(id: string, actor: any): Promise<Record<string, any>> {
   await expirePrintOrders();
   if (!isValidObjectId(id)) throw new WorkflowProblem(404, 'Không tìm thấy đơn in ảnh.');
   const order = await PrintOrder.findById(id)
@@ -806,12 +814,16 @@ export async function getPrintOrderDetail(
         ['awaiting_payment', 'paid', 'received', 'checking_file', 'issue'].includes(order.status)),
     items: items.map((item: any) => ({
       ...item,
-      thumbnailUrl: item.uploadFile ? `/api/print-orders/${order._id}/items/${item._id}/image?size=thumb` : '',
+      thumbnailUrl: item.uploadFile
+        ? `/api/print-orders/${order._id}/items/${item._id}/image?size=thumb`
+        : '',
       originalUrl: item.uploadFile ? `/api/print-orders/${order._id}/items/${item._id}/image` : '',
     })),
     statusHistory: history.map((h: any) => ({
       ...h,
-      oldStatusLabel: h.oldStatus ? PRINT_STATUS_LABELS[h.oldStatus as PrintOrderStatus] || h.oldStatus : '',
+      oldStatusLabel: h.oldStatus
+        ? PRINT_STATUS_LABELS[h.oldStatus as PrintOrderStatus] || h.oldStatus
+        : '',
       newStatusLabel: PRINT_STATUS_LABELS[h.newStatus as PrintOrderStatus] || h.newStatus,
     })),
     shipping,
@@ -829,11 +841,17 @@ export async function listPrintOrders(query: any, actor: any) {
     filter.client = actor._id;
   } else {
     if (query?.clientId && isValidObjectId(query.clientId)) filter.client = query.clientId;
-    if (query?.assignedTo && isValidObjectId(query.assignedTo)) filter.assignedTo = query.assignedTo;
+    if (query?.assignedTo && isValidObjectId(query.assignedTo))
+      filter.assignedTo = query.assignedTo;
   }
   if (query?.status && PRINT_ORDER_STATUSES.includes(query.status)) filter.status = query.status;
   if (query?.source && ['standalone', 'album'].includes(query.source)) filter.source = query.source;
-  if (query?.paymentStatus && ['unpaid', 'pending', 'paid', 'free', 'refunded', 'partial_refund'].includes(query.paymentStatus)) {
+  if (
+    query?.paymentStatus &&
+    ['unpaid', 'pending', 'paid', 'free', 'refunded', 'partial_refund'].includes(
+      query.paymentStatus,
+    )
+  ) {
     filter.paymentStatus = query.paymentStatus;
   }
   if (query?.from || query?.to) {
@@ -891,7 +909,8 @@ export async function listPrintOrders(query: any, actor: any) {
       ...r,
       statusLabel: PRINT_STATUS_LABELS[r.status as PrintOrderStatus] || r.status,
       shipping: shipMap.get(String(r._id)) || null,
-      paymentMethod: (payMap.get(String(r._id)) as any)?.method || (r.paymentStatus === 'free' ? 'free' : null),
+      paymentMethod:
+        (payMap.get(String(r._id)) as any)?.method || (r.paymentStatus === 'free' ? 'free' : null),
     }));
 
   return {
@@ -915,7 +934,8 @@ export async function updatePrintOrderStatus(id: string, actor: any, body: any) 
   const note = text(body?.note, 1000, false);
   const trackingCode = text(body?.trackingCode, 120, false);
   const carrier = text(body?.carrier, 120, false);
-  const studioNote = body?.studioNote !== undefined ? text(body.studioNote, 2000, false) : undefined;
+  const studioNote =
+    body?.studioNote !== undefined ? text(body.studioNote, 2000, false) : undefined;
   const assignedTo =
     body?.assignedTo !== undefined
       ? body.assignedTo === null || body.assignedTo === ''
@@ -939,10 +959,7 @@ export async function updatePrintOrderStatus(id: string, actor: any, body: any) 
   return withResourceTransaction(async (session) => {
     const order = await PrintOrder.findById(id).session(session);
     if (!order) throw new WorkflowProblem(404, 'Không tìm thấy đơn in.');
-    if (
-      body?.expectedVersion !== undefined &&
-      Number(body.expectedVersion) !== order.version
-    ) {
+    if (body?.expectedVersion !== undefined && Number(body.expectedVersion) !== order.version) {
       throw new WorkflowProblem(409, 'Đơn in vừa thay đổi. Vui lòng tải lại.');
     }
 
@@ -1029,9 +1046,13 @@ export async function cancelPrintOrderByActor(id: string, actor: any, reason: un
       throw new WorkflowProblem(403, 'Không có quyền hủy đơn in này.');
     }
     const allowedOwner = ['awaiting_payment', 'paid', 'received'].includes(order.status);
-    const allowedAdmin = ['awaiting_payment', 'paid', 'received', 'checking_file', 'issue'].includes(
-      order.status,
-    );
+    const allowedAdmin = [
+      'awaiting_payment',
+      'paid',
+      'received',
+      'checking_file',
+      'issue',
+    ].includes(order.status);
     if ((isOwner && !isAdmin(actor) && !allowedOwner) || (isAdmin(actor) && !allowedAdmin)) {
       throw new WorkflowProblem(409, 'Đơn đang trong quá trình in/gia công, không thể hủy.');
     }
@@ -1104,7 +1125,14 @@ export async function reconcileOrRefundPrintOrder(
       pendingPayment.paidAt = new Date();
       pendingPayment.actor = actor._id;
       pendingPayment.note = note;
-      await recordPrintIncomeTransaction(order, pendingPayment, session, 'manual', undefined, actor._id);
+      await recordPrintIncomeTransaction(
+        order,
+        pendingPayment,
+        session,
+        'manual',
+        undefined,
+        actor._id,
+      );
       await pendingPayment.save({ session });
 
       const oldStatus = order.status;
@@ -1143,7 +1171,10 @@ export async function reconcileOrRefundPrintOrder(
     const refundable = Math.max(0, paidTotal - refundedTotal);
     const amount = Number(body?.amount ?? refundable);
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > refundable) {
-      throw new WorkflowProblem(400, `Số tiền hoàn phải từ 1 đến ${refundable.toLocaleString('vi-VN')} đ.`);
+      throw new WorkflowProblem(
+        400,
+        `Số tiền hoàn phải từ 1 đến ${refundable.toLocaleString('vi-VN')} đ.`,
+      );
     }
 
     await createPrintRefundTransaction(order, amount, note, actor._id, session);

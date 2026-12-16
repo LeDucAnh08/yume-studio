@@ -298,13 +298,15 @@ export const printService = {
 
   getAlbumContext: (sourceType: 'yearbook' | 'concept', sourceOrderId: string) =>
     api
-      .get<ApiResponse<AlbumPrintContext>>(
-        `/print-orders/albums/${sourceType}/${encodeURIComponent(sourceOrderId)}/context`,
-      )
+      .get<
+        ApiResponse<AlbumPrintContext>
+      >(`/print-orders/albums/${sourceType}/${encodeURIComponent(sourceOrderId)}/context`)
       .then((r) => r.data.data),
 
   quote: (payload: Record<string, unknown>) =>
-    api.post<ApiResponse<PrintQuoteResult>>('/print-orders/quote', payload).then((r) => r.data.data),
+    api
+      .post<ApiResponse<PrintQuoteResult>>('/print-orders/quote', payload)
+      .then((r) => r.data.data),
 
   createOrder: (payload: Record<string, unknown>, idempotencyKey: string) =>
     api
@@ -327,7 +329,9 @@ export const printService = {
       .then((r) => r.data.data),
 
   getOrder: (id: string) =>
-    api.get<ApiResponse<PrintOrderDto>>(`/print-orders/${encodeURIComponent(id)}`).then((r) => r.data.data),
+    api
+      .get<ApiResponse<PrintOrderDto>>(`/print-orders/${encodeURIComponent(id)}`)
+      .then((r) => r.data.data),
 
   updateStatus: (id: string, body: Record<string, unknown>) =>
     api
