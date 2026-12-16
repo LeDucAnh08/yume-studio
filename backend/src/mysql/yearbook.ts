@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { enqueueServiceEmail } from './email';
 import {
   readSql,
+  runThrottledExpiry,
   transaction,
   integer,
   json,
@@ -551,7 +552,7 @@ export function yearbookRoutes() {
   bookings.use(requireClientPortal, sqlProtect);
   workflows.use(sqlProtect);
   const listWorkflow = handle(async (req, res) => {
-    await expireYearbookBookings();
+    await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
     const result = await readSql((unit) => yearbookFeed(unit, actor(req), req.query));
     sendResponse(res, 200, true, 'OK', result.data, result.pagination);
   });
@@ -605,7 +606,7 @@ export function yearbookRoutes() {
     '/',
     roles(0, 1, 6, 7),
     handle(async (req, res) => {
-      await expireYearbookBookings();
+      await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
       const user = actor(req),
         result = await readSql(async (unit) => {
           const feed = await yearbookFeed(unit, user, {
@@ -643,7 +644,7 @@ export function yearbookRoutes() {
     }),
   );
   const getWorkflow = handle(async (req, res) => {
-    await expireYearbookBookings();
+    await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
     sendResponse(
       res,
       200,

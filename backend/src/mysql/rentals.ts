@@ -1,7 +1,14 @@
 import { isOperator, saleRentalActions } from './salePolicy';
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
-import { readSql, transaction, SqlProblem, integer, type SqlUnit } from './database';
+import {
+  readSql,
+  runThrottledExpiry,
+  transaction,
+  SqlProblem,
+  integer,
+  type SqlUnit,
+} from './database';
 import { actor, handle, roles, type SqlActor } from './http';
 import { sqlProtect, lockActor } from './accounts';
 import { commandKey, claimCommand, digest, advanceVersion } from './commands';
@@ -802,7 +809,7 @@ export function rentalRoutes() {
         'Bộ lọc trạng thái không hợp lệ.',
         400,
       );
-      await expireRentalOrdersSql();
+      await runThrottledExpiry('rental-orders', () => expireRentalOrdersSql());
       await readSql(async (unit) => {
         const status = view ? rentalViewStatuses(view) : undefined,
           clauses = ["o.service_type='rental'"],
@@ -849,7 +856,7 @@ export function rentalRoutes() {
   router.get(
     '/:id',
     handle(async (req, res) => {
-      await expireRentalOrdersSql();
+      await runThrottledExpiry('rental-orders', () => expireRentalOrdersSql());
       const by = actor(req);
       sendResponse(
         res,

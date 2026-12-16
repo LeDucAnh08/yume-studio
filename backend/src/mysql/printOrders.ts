@@ -8,6 +8,7 @@ import {
   json,
   readJson,
   readSql,
+  runThrottledExpiry,
   SqlProblem,
   transaction,
   type SqlUnit,
@@ -1444,7 +1445,7 @@ export function sqlPrintOrderRoutes() {
     '/',
     roles(0, 1, 6, 7),
     handle(async (req, res) => {
-      await expireSqlPrintOrders();
+      await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
       const a = actor(req);
       const page = Math.max(1, Number(req.query.page || 1));
       const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
@@ -1532,7 +1533,7 @@ export function sqlPrintOrderRoutes() {
     '/:id',
     roles(0, 1, 6, 7),
     handle(async (req, res) => {
-      await expireSqlPrintOrders();
+      await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
       const a = actor(req);
       const detail = await readSql(async (unit) => {
         const id = await unit.resolve('print_orders', req.params.id, ['print_orders']);
