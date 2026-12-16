@@ -3,6 +3,7 @@ import { Router } from 'express';
 import {
   readSql,
   readJson,
+  runThrottledExpiry,
   transaction,
   SqlProblem,
   integer,
@@ -588,7 +589,7 @@ export function conceptOrderRoutes() {
   router.get(
     '/',
     handle(async (req, res) => {
-      await expireConceptOrdersSql();
+      await runThrottledExpiry('concept-orders', () => expireConceptOrdersSql());
       const by = actor(req),
         page = integer(req.query.page ?? 1, 'Trang', 1, 100000),
         limit = integer(req.query.limit ?? 20, 'Số dòng', 1, 100),
@@ -711,7 +712,7 @@ export function conceptOrderRoutes() {
   router.get(
     '/:id',
     handle(async (req, res) => {
-      await expireConceptOrdersSql();
+      await runThrottledExpiry('concept-orders', () => expireConceptOrdersSql());
       const by = actor(req);
       sendResponse(
         res,

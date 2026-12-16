@@ -222,11 +222,11 @@ export function sqlPool(): Pool {
     bigNumberStrings: true,
     decimalNumbers: false,
     multipleStatements: false,
-    connectionLimit: env.PROCESS_ROLE === 'worker' ? 3 : 5,
+    connectionLimit: env.PROCESS_ROLE === 'worker' ? 3 : 10,
     // mysql2 starts its idle reaper only when maxIdle < connectionLimit.
     // Retire unused proxy sockets before a later request reuses a stale one.
-    maxIdle: env.PROCESS_ROLE === 'worker' ? 1 : 2,
-    idleTimeout: 30000,
+    maxIdle: env.PROCESS_ROLE === 'worker' ? 2 : 6,
+    idleTimeout: 120000,
     waitForConnections: true,
     queueLimit: 50,
     connectTimeout: 10000,
@@ -235,10 +235,51 @@ export function sqlPool(): Pool {
   });
   return pool;
 }
+const utcSessionReady = new WeakSet<object>();
+async function ensureUtcSession(connection: PoolConnection) {
+  const raw = (connection as unknown as { connection?: object }).connection ?? connection;
+  if (utcSessionReady.has(raw)) return;
+  await sqlCommand(connection, () => connection.query("SET SESSION time_zone = '+00:00'"));
+  utcSessionReady.add(raw);
+}
+const expiryLastRun = new Map<string, number>();
+const expiryInFlight = new Map<string, Promise<unknown>>();
+export async function runThrottledExpiry(
+  key: string,
+  work: () => Promise<unknown>,
+  intervalMs = 30_000,
+): Promise<void> {
+  if (process.env.NODE_ENV === 'test') {
+    await work();
+    return;
+  }
+  const now = Date.now();
+  const last = expiryLastRun.get(key) || 0;
+  if (now - last < intervalMs) return;
+  const pending = expiryInFlight.get(key);
+  if (pending) {
+    await pending;
+    return;
+  }
+  const task = work()
+    .then(
+      () => {
+        expiryLastRun.set(key, Date.now());
+      },
+      (err) => {
+        throw err;
+      },
+    )
+    .finally(() => {
+      expiryInFlight.delete(key);
+    });
+  expiryInFlight.set(key, task);
+  await task;
+}
 export async function readSql<T>(work: (unit: SqlUnit) => Promise<T>): Promise<T> {
   const connection = await sqlPool().getConnection();
   try {
-    await sqlCommand(connection, () => connection.query("SET SESSION time_zone = '+00:00'"));
+    await ensureUtcSession(connection);
     return await work(new SqlUnit(connection));
   } finally {
     connection.release();
@@ -280,7 +321,7 @@ export async function transaction<T>(
     const connection = await sqlPool().getConnection();
     let committing = false;
     try {
-      await sqlCommand(connection, () => connection.query("SET SESSION time_zone = '+00:00'"));
+      await ensureUtcSession(connection);
       await sqlCommand(connection, () =>
         connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED'),
       );
@@ -359,5 +400,7 @@ export async function closeSql() {
   const current = pool;
   pool = undefined;
   identity = undefined;
+  expiryLastRun.clear();
+  expiryInFlight.clear();
   await current?.end();
 }
