@@ -58,7 +58,7 @@ const UsersPage = () => {
 
   const openEdit = (u: User) => {
     setEditing(u);
-    setSelectedRoles((u.roles ?? []).slice(0, 1));
+    setSelectedRoles((u.roles ?? []).slice(0, 1).map((r) => (r === 0 ? 1 : r)));
     reset({ username: u.username, name: u.name, isActive: u.isActive });
     setModalOpen(true);
   };
@@ -230,8 +230,8 @@ const UsersPage = () => {
           <div className="space-y-1.5">
             <Label>Vai trò</Label>
             <div className="rounded-lg border p-2 space-y-1">
-              {(Object.entries(ROLE_LABELS) as [string, string][]).map(([val, label]) => {
-                const r = Number(val) as UserRole;
+              {([1, 3, 6, 7] as UserRole[]).map((r) => {
+                const label = ROLE_LABELS[r];
                 return (
                   <label
                     key={r}

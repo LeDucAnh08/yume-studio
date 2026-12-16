@@ -426,7 +426,19 @@ export default function ConceptAlbumPanel({
         </details>
       )}
       {!album && (
-        <p>Album chưa được xuất bản. Khách cần thanh toán phần còn lại trước khi mở ảnh.</p>
+        <p>
+          {order.isOwner &&
+          ['shot', 'completed'].includes(order.status) &&
+          order.netReceived < order.snapshot.price ? (
+            <>
+              Album chưa mở. Vui lòng thanh toán phần còn lại (
+              <strong>{money(order.snapshot.price - order.netReceived)}</strong>) ở mục Thanh toán
+              để mở album ảnh.
+            </>
+          ) : (
+            'Album chưa được xuất bản. Khách cần thanh toán phần còn lại trước khi mở ảnh.'
+          )}
+        </p>
       )}
       {album && (
         <>

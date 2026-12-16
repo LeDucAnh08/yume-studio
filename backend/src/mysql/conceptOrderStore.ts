@@ -468,7 +468,7 @@ export async function conceptOrderDto(unit: SqlUnit, order: any, by: SqlActor) {
 }
 export async function saveConceptOrder(unit: SqlUnit, order: any) {
   const previous =
-    process.env.EMAIL_ENABLED === 'true'
+    process.env.EMAIL_ENABLED !== 'false'
       ? await unit.one('SELECT status,start_at,end_at FROM concept_orders WHERE order_id=?', [
           order._sqlId,
         ])

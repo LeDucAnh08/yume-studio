@@ -289,6 +289,19 @@ test('production history prevents gift release through issue and reset stages', 
     assert.equal(await used(ent), 2);
   }
 });
+test('sale can update print order processing status while financial actions stay admin-only', async () => {
+  const { id } = await giftOrder();
+  const detail = await call('/' + id, 'sale');
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.canUpdateStatus, true);
+  assert.equal(detail.body.data.canManage, false);
+  assert.ok(detail.body.data.allowedTransitions.includes('checking_file'));
+  const updated = await call('/' + id + '/status', 'sale', { status: 'checking_file' }, 'PATCH');
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.data.status, 'checking_file');
+  assert.equal((await call('/' + id + '/reconcile', 'sale', { note: 'blocked' })).status, 403);
+  assert.equal((await call('/' + id + '/refund', 'sale', { note: 'blocked' })).status, 403);
+});
 test('preproduction cancellation, retry and concurrent requests release exactly once', async () => {
   const { id, ent } = await giftOrder();
   const results = await Promise.all([

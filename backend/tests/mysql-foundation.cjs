@@ -109,7 +109,7 @@ test('SQL authentication preserves legacy JWT aliases and password hashes',async
   await db.transaction(unit=>unit.update('users','id',id,{is_active:0}));
   assert.equal((await call('/api/auth/me',{token:oldToken})).status,401);
 });
-test('roles are singular; admin cannot promote or edit superadmin',async()=>{
+test('roles are singular; admin can manage unified admin accounts',async()=>{
   const bcrypt=require('bcryptjs');const hash=await bcrypt.hash('test-password-123',12);
   const ids=await db.transaction(async unit=>{
     const add=(username,role_id)=>unit.insert('users',{username,password_hash:hash,role_id,is_active:1,created_at:new Date(),updated_at:new Date()});
@@ -118,9 +118,9 @@ test('roles are singular; admin cannot promote or edit superadmin',async()=>{
   const token=jwt.sign({id:ids.admin},process.env.JWT_SECRET);
   const body={username:'mysql.photo',password:'test-password-123',roles:[1,3],isActive:true};
   assert.equal((await call('/api/users',{token,body})).status,400);
-  assert.equal((await call('/api/users',{token,body:{...body,roles:[0]}})).status,403);
+  const createdAdmin=await call('/api/users',{token,body:{...body,username:'mysql.admin2',roles:[0]}});assert.equal(createdAdmin.status,201);assert.deepEqual(createdAdmin.body.data.roles,[0]);
   const created=await call('/api/users',{token,body:{...body,roles:[3]}});assert.equal(created.status,201);assert.deepEqual(created.body.data.roles,[3]);
-  assert.equal((await call('/api/users/'+ids.superadmin,{token,method:'PUT',body:{username:'mysql.root',roles:[1],isActive:true}})).status,403);
+  assert.equal((await call('/api/users/'+ids.superadmin,{token,method:'PUT',body:{username:'mysql.root',roles:[1],isActive:true}})).status,200);
   assert.equal((await call('/api/account-requests',{body:{username:'legacy.staff'}})).status,410);
   const managed=await call('/api/users/photographers/manage',{token});assert.equal(managed.status,200);assert.deepEqual(managed.body.data.find(user=>user.username==='mysql.photo').scheduleStats,{total:0,upcoming:0,completed:0});
 });

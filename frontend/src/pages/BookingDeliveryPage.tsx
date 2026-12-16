@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { DepositPaymentPanel } from '@/components/customer/DepositPaymentPanel';
+import { DeliveryAcceptanceSuccess } from '@/components/customer/DeliveryAcceptanceSuccess';
 import { printService, type AlbumPrintContext } from '@/services/printService';
 import { useCustomerAppearance } from '@/components/customer/CustomerAppearance';
 import {
@@ -60,6 +62,7 @@ export default function BookingDeliveryPage() {
   const [hasDrive, setHasDrive] = useState<boolean | null>(null);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [printContext, setPrintContext] = useState<AlbumPrintContext | null>(null);
+  const [justAccepted, setJustAccepted] = useState(false);
   const [deliveryPhotoIds, setDeliveryPhotoIds] = useState<string[]>([]);
   const [draft, setDraft] = useState({ note: '', version: 0 });
   const [rating, setRating] = useState(5),
@@ -190,7 +193,11 @@ export default function BookingDeliveryPage() {
       if (type === 'revision.request') {
         setDraft({ note: '', version: latest });
         setNotice('Đã gửi phản hồi cho studio. Ekip sẽ kiểm tra và cập nhật bản chỉnh sửa.');
-      } else if (type === 'delivery.accept') setNotice('Đã xác nhận ảnh đạt yêu cầu. Cảm ơn bạn!');
+      } else if (type === 'delivery.accept') {
+        setJustAccepted(true);
+        setNotice('Đã xác nhận ảnh đạt yêu cầu. Cảm ơn bạn!');
+        window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      } else if (type === 'balance.request') setNotice('Đã tạo mã QR thanh toán phần còn lại.');
       else if (type === 'progress.update') {
         setSelectedVersion(0);
         setNotice('Đã gửi bản bàn giao mới.');
@@ -330,6 +337,80 @@ export default function BookingDeliveryPage() {
               {notice}
             </p>
           )}
+          {customer &&
+            (progress?.acceptedDeliveryVersion ||
+              ['accepted', 'completed'].includes(current.workflow.lifecycle)) && (
+              <DeliveryAcceptanceSuccess
+                title={current.booking.className || current.booking.packageName}
+                version={progress?.acceptedDeliveryVersion || latest || 1}
+                acceptedAt={progress?.acceptedAt}
+                completed={current.workflow.lifecycle === 'completed'}
+                highlight={justAccepted}
+                backTo={back}
+                backState={location.state}
+                printTo={
+                  yearbookPrintReady && (!printContext || printContext.eligible)
+                    ? `/account/print/from-album/yearbook/${id}`
+                    : null
+                }
+                printLabel={
+                  printContext?.entitlement &&
+                  printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity > 0
+                    ? `Chọn ảnh để in (còn ${printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity} ảnh tặng)`
+                    : 'Chọn ảnh để in'
+                }
+                onViewAlbum={() => {
+                  setJustAccepted(false);
+                  document.getElementById('delivery-content')?.scrollIntoView?.({
+                    behavior: 'smooth',
+                  });
+                }}
+              />
+            )}
+          {customer &&
+            ['editing', 'delivered', 'revision_requested', 'accepted'].includes(
+              current.workflow.lifecycle,
+            ) &&
+            (current.workflow.payments?.totalDue ?? 0) > 0 && (
+              <div className="mb-4">
+                {current.workflow.balancePayment &&
+                current.workflow.balancePayment.status === 'pending' &&
+                Date.parse(current.workflow.balancePayment.expiresAt) > Date.now() ? (
+                  <DepositPaymentPanel
+                    payment={current.workflow.balancePayment}
+                    kind="balance"
+                    onPaid={() => {
+                      void bookingWorkflowService.get(id).then((value) => {
+                        if (alive.current && activeIdentity.current === identity) setRecord(value);
+                      });
+                    }}
+                  />
+                ) : (
+                  <section className="customer-order-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+                    <div className="space-y-1">
+                      <h2 className="text-base font-semibold">Thanh toán phần còn lại</h2>
+                      <p className="text-sm text-muted-foreground">
+                        Số tiền còn lại cần thanh toán:{' '}
+                        <strong>
+                          {new Intl.NumberFormat('vi-VN').format(
+                            current.workflow.payments?.totalDue ?? 0,
+                          )}{' '}
+                          đ
+                        </strong>
+                        .
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void action('balance.request', {})}
+                    >
+                      Tạo mã QR thanh toán phần còn lại
+                    </Button>
+                  </section>
+                )}
+              </div>
+            )}
           <div
             id="delivery-content"
             role="tabpanel"

@@ -1,7 +1,7 @@
 import Role, { ACTIVE_ROLES, ROLE_LABELS, type UserRole } from '../models/Role';
 
 const descriptions: Record<UserRole, string> = {
-  0: 'Quản trị cao nhất, bao gồm quản lý tài khoản Superadmin.',
+  0: 'Quản trị hoạt động studio, tài khoản, đơn dịch vụ và thu chi.',
   1: 'Quản trị hoạt động studio, tài khoản, đơn dịch vụ và thu chi.',
   3: 'Thực hiện lịch chụp, hậu kỳ và bàn giao các đơn được phân công.',
   6: 'Đặt dịch vụ, thanh toán, cung cấp thông tin và nhận ảnh.',

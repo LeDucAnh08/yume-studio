@@ -370,6 +370,43 @@ export async function conceptCommandSql(
           expiresAt: new Date(+now + 30 * 86400000),
         });
         break;
+      case 'balance-payment': {
+        assert(ownerConcept(order, by) || adminConcept(by), 'Không được tạo khoản thu.', 403);
+        assert(
+          ['shot', 'completed'].includes(order.status),
+          'Chỉ tạo mã thanh toán phần còn lại sau khi đã chụp.',
+        );
+        const config = paymentProviderConfig();
+        const receivedRow = await unit.one<{ net: string }>(
+            "SELECT COALESCE(SUM(CASE WHEN kind='refund' THEN -amount ELSE amount END),0) AS net FROM payments WHERE order_id=?",
+            [order._sqlId],
+          ),
+          remaining = Math.max(0, order.snapshot.price - integer(receivedRow!.net));
+        assert(remaining > 0, 'Đơn đã thanh toán đủ.');
+        const active = await unit.one(
+          "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+          [order._sqlId],
+        );
+        const usable =
+          active &&
+          integer(active.amount) === remaining &&
+          (!active.expires_at || +new Date(active.expires_at) > +now) &&
+          active.provider === 'sepay' &&
+          active.mode === config.mode &&
+          active.bank_code === config.bankCode &&
+          active.bank_gateway === config.bankGateway &&
+          active.account_number === config.accountNumber;
+        if (usable) break;
+        if (active)
+          await unit.update('payment_requests', 'id', String(active.id), { status: 'void' });
+        await createPaymentRequest(unit, {
+          orderId: order._sqlId,
+          kind: 'balance',
+          amount: remaining,
+          expiresAt: new Date(+now + 30 * 86400000),
+        });
+        break;
+      }
       case 'renew-payment': {
         assert(ownerConcept(order, by) || adminConcept(by), 'Không được tạo khoản thu.', 403);
         const id = await unit.resolve('payment_requests', body.paymentId),

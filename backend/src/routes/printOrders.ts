@@ -22,7 +22,11 @@ import {
   reconcileOrRefundPrintOrder,
   updatePrintOrderStatus,
 } from '../services/printOrders';
-import { removePrintFiles, sendPrintStoredFile, storePrintImageBuffer } from '../services/printStorage';
+import {
+  removePrintFiles,
+  sendPrintStoredFile,
+  storePrintImageBuffer,
+} from '../services/printStorage';
 import { WorkflowProblem } from '../services/workflowTransactions';
 
 const upload = multer({
@@ -97,7 +101,8 @@ router.get(
   allowRoles(0, 1, 6, 7),
   asyncHandler(async (req, res) => {
     try {
-      if (!isValidObjectId(req.params.fileId)) throw new WorkflowProblem(404, 'Không tìm thấy ảnh.');
+      if (!isValidObjectId(req.params.fileId))
+        throw new WorkflowProblem(404, 'Không tìm thấy ảnh.');
       const file = await PrintUploadFile.findOne({
         _id: req.params.fileId,
         deletedAt: null,
@@ -123,15 +128,14 @@ router.delete(
   allowRoles(0, 1, 6, 7),
   asyncHandler(async (req, res) => {
     try {
-      if (!isValidObjectId(req.params.fileId)) throw new WorkflowProblem(404, 'Không tìm thấy ảnh.');
+      if (!isValidObjectId(req.params.fileId))
+        throw new WorkflowProblem(404, 'Không tìm thấy ảnh.');
       const file = await PrintUploadFile.findOne({ _id: req.params.fileId, deletedAt: null });
       if (!file) throw new WorkflowProblem(404, 'Không tìm thấy ảnh.');
       if (String(file.owner) !== String(req.user!._id) && !isStaff(req.user)) {
         throw new WorkflowProblem(403, 'Không có quyền xóa tệp ảnh này.');
       }
-      const items = await PrintOrderItem.find({ uploadFile: file._id })
-        .select('printOrder')
-        .lean();
+      const items = await PrintOrderItem.find({ uploadFile: file._id }).select('printOrder').lean();
       if (items.length > 0) {
         const activeOrder = await PrintOrder.exists({
           _id: { $in: items.map((i) => i.printOrder) },
@@ -274,7 +278,7 @@ router.get(
 
 router.patch(
   '/:id/status',
-  requireRole(0, 1),
+  allowRoles(0, 1, 7),
   asyncHandler(async (req, res) => {
     try {
       const updated = await updatePrintOrderStatus(req.params.id, req.user!, req.body || {});
@@ -291,11 +295,7 @@ router.post(
   requireRole(0, 1, 6),
   asyncHandler(async (req, res) => {
     try {
-      const cancelled = await cancelPrintOrderByActor(
-        req.params.id,
-        req.user!,
-        req.body?.reason,
-      );
+      const cancelled = await cancelPrintOrderByActor(req.params.id, req.user!, req.body?.reason);
       const detail = await getPrintOrderDetail(String(cancelled._id), req.user!);
       sendResponse(res, 200, true, 'Đã hủy đơn in ảnh.', detail);
     } catch (error) {

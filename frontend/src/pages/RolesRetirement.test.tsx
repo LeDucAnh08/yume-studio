@@ -59,14 +59,15 @@ describe('Retired staff roles', () => {
     expect(within(dialog).queryByText('Kế toán')).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Cộng tác viên/)).not.toBeInTheDocument();
     const choices = within(dialog).getAllByRole('radio');
-    expect(choices).toHaveLength(5);
+    expect(choices).toHaveLength(4);
     choices.forEach((choice) => expect(choice).not.toBeChecked());
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Thợ chụp ảnh' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: /^Admin$/ }));
     expect(within(dialog).getByRole('radio', { name: /^Admin$/ })).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: 'Thợ chụp ảnh' })).not.toBeChecked();
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1);
-    for (const label of ['Superadmin', 'Admin', 'Thợ chụp ảnh', 'Khách hàng'])
+    expect(within(dialog).queryByText('Superadmin')).not.toBeInTheDocument();
+    for (const label of ['Admin', 'Thợ chụp ảnh', 'Khách hàng', 'Sale'])
       expect(within(dialog).getByText(label)).toBeInTheDocument();
   });
 });

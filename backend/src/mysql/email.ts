@@ -20,7 +20,7 @@ const escape = (value: string) =>
   );
 
 export function sqlEmailConfig() {
-  if (process.env.EMAIL_ENABLED !== 'true') return null;
+  if (process.env.EMAIL_ENABLED === 'false') return null;
   const env = process.env,
     mode = env.EMAIL_MODE;
   if (mode !== 'test' && mode !== 'resend') throw new Error('EMAIL_MODE must be test or resend');

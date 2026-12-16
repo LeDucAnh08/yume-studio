@@ -394,13 +394,9 @@ export function accountsRoutes() {
       if (!editing && !hash) throw new SqlProblem(400, 'Nhập mật khẩu cho tài khoản mới.');
       const user = await transaction(async (unit) => {
         const targetId = editing ? await unit.resolve('users', req.params.id, ['users']) : null;
-        const current = await lockActor(unit, actor(req), [0, 1], targetId ? [targetId] : []);
-        if (role === 0 && !current.roles.includes(0))
-          throw new SqlProblem(403, 'Chỉ Superadmin mới có thể cấp vai trò Superadmin');
+        await lockActor(unit, actor(req), [0, 1], targetId ? [targetId] : []);
         const row = targetId ? await loadUser(unit, targetId) : null;
         if (editing && !row) throw new SqlProblem(404, 'Not found');
-        if (row?.role_id === 0 && !current.roles.includes(0))
-          throw new SqlProblem(403, 'Bạn không có quyền sửa tài khoản Superadmin');
         const values = {
           username,
           name: name || null,
@@ -428,13 +424,11 @@ export function accountsRoutes() {
     handle(async (req, res) => {
       await transaction(async (unit) => {
         const target = await unit.resolve('users', req.params.id, ['users']);
-        const current = await lockActor(unit, actor(req), [0, 1], [target]);
+        await lockActor(unit, actor(req), [0, 1], [target]);
         const row = await loadUser(unit, target);
         if (!row) throw new SqlProblem(404, 'Not found');
         if (row.id === actor(req).sqlId)
           throw new SqlProblem(409, 'Không thể xoá tài khoản đang đăng nhập');
-        if (row.role_id === 0 && !current.roles.includes(0))
-          throw new SqlProblem(403, 'Bạn không có quyền xoá tài khoản Superadmin');
         await unit.execute('DELETE FROM users WHERE id=?', [row.id]);
       });
       sendResponse(res, 200, true, 'Đã xóa người dùng');

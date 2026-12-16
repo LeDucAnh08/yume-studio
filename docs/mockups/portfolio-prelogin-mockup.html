@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mockup Portfolio Trước Đăng Nhập — Yume Studio</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .yume-frame {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #222222;
+      background: #ffffff;
+    }
+    .yume-accent { color: #ff385c; }
+    .yume-bg-accent { background: #ff385c; }
+    .yume-bg-accent:hover { background: #e00b41; }
+    .yume-soft { background: #f7f7f7; }
+    .yume-muted { color: #6a6a6a; }
+    .yume-border { border-color: #ebebeb; }
+    .photo-tile {
+      position: relative;
+      overflow: hidden;
+      border-radius: 14px;
+    }
+    .photo-tile::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,0.42) 100%);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 min-h-screen">
+  <!-- Mockup Controls Bar -->
+  <header class="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur px-4 py-3">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-sm font-semibold text-[var(--foreground)]">Mockup màn Portfolio trước đăng nhập — Yume Studio</div>
+        <div class="text-xs text-[var(--muted-foreground)]">Chỉ hiển thị thông tin tổng quan &amp; giới thiệu 4 dịch vụ; mọi thao tác xem bảng giá / đặt lịch / kho đồ đều đi qua Đăng nhập / Đăng ký.</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+          <button id="btn-opt-1" onclick="setOption(1)" class="px-3 py-1.5 rounded-md font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]">
+            Phương án 1: Lưới 4 dịch vụ (Đề xuất)
+          </button>
+          <button id="btn-opt-2" onclick="setOption(2)" class="px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+            Phương án 2: Tab chi tiết dịch vụ
+          </button>
+        </div>
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+          <button id="btn-vp-desktop" onclick="setViewport('desktop')" class="px-2.5 py-1.5 rounded-md font-medium transition bg-[var(--secondary)] text-[var(--secondary-foreground)]">
+            Desktop
+          </button>
+          <button id="btn-vp-mobile" onclick="setViewport('mobile')" class="px-2.5 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+            Mobile
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Preview Stage -->
+  <main class="p-4 sm:p-6 flex justify-center">
+    <div id="preview-shell" class="w-full max-w-[1120px] transition-all duration-200 rounded-2xl border border-[var(--border)] shadow-xl overflow-hidden yume-frame">
+      <!-- Simulated CustomerHeader (Anonymous) -->
+      <div class="sticky top-0 z-10 bg-white/95 backdrop-blur border-b yume-border px-5 sm:px-8 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-2 font-bold text-lg tracking-tight">
+          <span class="w-7 h-7 rounded-lg yume-bg-accent text-white inline-flex items-center justify-center text-xs font-extrabold">Y</span>
+          <span>Yume Studio<span class="yume-accent">.</span></span>
+        </div>
+        <nav id="header-nav" class="hidden md:flex items-center gap-6 text-sm text-[#484848]">
+          <a href="#sec-services" class="hover:text-[#222222] transition">Dịch vụ</a>
+          <a href="#sec-about" class="hover:text-[#222222] transition">Về Yume</a>
+          <a href="#sec-process" class="hover:text-[#222222] transition">Quy trình</a>
+          <a href="#sec-reviews" class="hover:text-[#222222] transition">Cảm nhận</a>
+        </nav>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="toastAction('Đi tới /login')" class="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-[#dddddd] hover:bg-[#f7f7f7] transition">
+            Đăng nhập
+          </button>
+          <button type="button" onclick="toastAction('Đi tới /register')" class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg yume-bg-accent text-white transition">
+            Đăng ký
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. HERO BAND -->
+      <section class="px-5 sm:px-10 py-10 sm:py-14 border-b yume-border">
+        <div id="hero-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div class="lg:col-span-6 space-y-4">
+            <p class="text-xs sm:text-sm font-medium yume-muted">Studio chụp ảnh, trang phục &amp; in ấn trọn gói</p>
+            <h1 class="text-3xl sm:text-4xl font-semibold tracking-tight leading-[1.15] text-[#222222]">
+              Lưu giữ trọn vẹn từng khoảnh khắc cùng Yume Studio
+            </h1>
+            <p class="text-sm sm:text-base leading-relaxed text-[#484848]">
+              Từ buổi chụp <strong>kỷ yếu cả lớp</strong>, bộ ảnh <strong>concept cá nhân &amp; nhóm</strong>,
+              <strong>thuê trang phục – phụ kiện</strong> đến <strong>in ảnh đóng khung</strong>.
+              Mọi lịch trình, báo giá và bàn giao album đều được quản lý minh bạch trên cùng một tài khoản.
+            </p>
+            <!-- Quick 4-service chips -->
+            <div class="flex flex-wrap gap-2 pt-1">
+              <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#fff0f3] text-[#c81e45]">Chụp kỷ yếu</span>
+              <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#f7f7f7] text-[#222222] border border-[#ebebeb]">Chụp concept</span>
+              <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#f7f7f7] text-[#222222] border border-[#ebebeb]">Thuê trang phục</span>
+              <span class="px-3 py-1 rounded-full text-xs font-medium bg-[#f7f7f7] text-[#222222] border border-[#ebebeb]">In ảnh &amp; khung</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 pt-2">
+              <button type="button" onclick="toastAction('Đi tới /login để khám phá gói & đặt lịch')" class="px-5 py-2.5 rounded-lg yume-bg-accent text-white text-sm font-semibold transition">
+                Đăng nhập để đặt lịch
+              </button>
+              <a href="#sec-services" class="px-5 py-2.5 rounded-lg border border-[#222222] text-[#222222] text-sm font-semibold hover:bg-[#f7f7f7] transition">
+                Xem 4 dịch vụ của Yume
+              </a>
+            </div>
+          </div>
+
+          <!-- Editorial 3-photo collage (matches existing PortfolioPage hero-images) -->
+          <div class="lg:col-span-6">
+            <div class="grid grid-cols-12 grid-rows-2 gap-2.5 h-[300px] sm:h-[360px]">
+              <div class="col-span-7 row-span-2 photo-tile bg-gradient-to-br from-[#f3e7e9] via-[#e3eeff] to-[#d9e4f5] flex items-end p-4">
+                <div class="relative z-10 text-white">
+                  <div class="text-xs uppercase tracking-wider opacity-85">Kỷ yếu</div>
+                  <div class="text-sm font-semibold">Ảnh &amp; video trọn gói cho lớp</div>
+                </div>
+              </div>
+              <div class="col-span-5 row-span-1 photo-tile bg-gradient-to-br from-[#fdebd0] to-[#f5cba7] flex items-end p-3">
+                <div class="relative z-10 text-white">
+                  <div class="text-xs font-semibold">Concept &amp; Studio</div>
+                </div>
+              </div>
+              <div class="col-span-5 row-span-1 photo-tile bg-gradient-to-br from-[#d5f5e3] to-[#a9dfbf] flex items-end p-3">
+                <div class="relative z-10 text-white">
+                  <div class="text-xs font-semibold">Trang phục &amp; In ảnh</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Aggregate Stats (unchanged anonymous endpoint /portfolio-stats) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t yume-border">
+          <div>
+            <div class="text-xl font-bold text-[#222222]">120+</div>
+            <div class="text-xs yume-muted">Lớp đã đồng hành</div>
+          </div>
+          <div>
+            <div class="text-xl font-bold text-[#222222]">35+</div>
+            <div class="text-xs yume-muted">Trường đối tác</div>
+          </div>
+          <div>
+            <div class="text-xl font-bold text-[#222222]">50K+</div>
+            <div class="text-xs yume-muted">Khung hình đã chụp</div>
+          </div>
+          <div>
+            <div class="text-xl font-bold text-[#222222]">4 dịch vụ</div>
+            <div class="text-xs yume-muted">Chụp · Concept · Đồ · In ảnh</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SERVICES BAND (SWITCHES BETWEEN OPTION 1 AND OPTION 2) -->
+      <section id="sec-services" class="px-5 sm:px-10 py-12 yume-soft border-b yume-border">
+        <div class="max-w-2xl mx-auto text-center mb-8">
+          <p class="text-xs font-semibold uppercase tracking-wider yume-accent">Dịch vụ tại Yume Studio</p>
+          <h2 class="text-2xl sm:text-3xl font-semibold tracking-tight mt-1.5 text-[#222222]">
+            Bốn dịch vụ chính cho mọi nhu cầu hình ảnh
+          </h2>
+          <p class="text-sm yume-muted mt-2">
+            Tìm hiểu nhanh phạm vi từng dịch vụ. Đăng nhập tài khoản để xem bảng giá chi tiết, kiểm tra lịch trống và đặt trực tuyến.
+          </p>
+        </div>
+
+        <!-- OPTION 1: 2x2 Service Cards Grid -->
+        <div id="option-1-view" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Card 1: Yearbook -->
+          <article class="bg-white rounded-2xl border yume-border p-6 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#fff0f3] text-[#ff385c]">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                </span>
+                <span class="text-xs font-medium px-2.5 py-1 rounded-full bg-[#f7f7f7] yume-muted">Lớp 12 · Sinh viên</span>
+              </div>
+              <h3 class="text-lg font-semibold mt-4 text-[#222222]">1. Chụp ảnh kỷ yếu trọn gói</h3>
+              <p class="text-sm text-[#484848] mt-2 leading-relaxed">
+                Đồng hành cùng cả lớp từ khâu tư vấn concept, chốt lịch chụp, phân công ekip đến quản lý danh sách học sinh, chọn ảnh và bàn giao album online.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-xs text-[#484848]">
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Nhiều gói chụp &amp; quay video kỷ yếu theo sĩ số lớp</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Quản lý danh sách thành viên, số đo &amp; phản hồi album trực tuyến</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Kèm quyền lợi ưu đãi ảnh in tặng theo gói đã chốt</span></li>
+              </ul>
+            </div>
+            <div class="mt-5 pt-4 border-t yume-border flex items-center justify-between">
+              <span class="text-xs yume-muted">Xem gói &amp; báo giá sau khi đăng nhập</span>
+              <button type="button" onclick="toastAction('Đăng nhập -> /booking/start?service=yearbook')" class="text-xs font-semibold yume-accent hover:underline">
+                Đăng nhập xem gói →
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 2: Concept -->
+          <article class="bg-white rounded-2xl border yume-border p-6 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#fff0f3] text-[#ff385c]">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                </span>
+                <span class="text-xs font-medium px-2.5 py-1 rounded-full bg-[#f7f7f7] yume-muted">Cá nhân · Nhóm bạn</span>
+              </div>
+              <h3 class="text-lg font-semibold mt-4 text-[#222222]">2. Chụp ảnh Concept</h3>
+              <p class="text-sm text-[#484848] mt-2 leading-relaxed">
+                Đặt buổi chụp theo từng phong cách có sẵn (nàng thơ, cổ phục, studio tối giản, tốt nghiệp...) với khung giờ rõ ràng, thợ chụp riêng và quy trình duyệt ảnh tiện lợi.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-xs text-[#484848]">
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Đặt trước tối thiểu 3 ngày, chọn khung giờ trống từ 09:00–19:00</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Gộp chọn thêm trang phục đi kèm ngay trong đơn chụp</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Xem ảnh gốc, chọn ảnh chỉnh sửa và nhận bàn giao theo phiên bản</span></li>
+              </ul>
+            </div>
+            <div class="mt-5 pt-4 border-t yume-border flex items-center justify-between">
+              <span class="text-xs yume-muted">Khám phá thư viện concept</span>
+              <button type="button" onclick="toastAction('Đăng nhập -> /concepts')" class="text-xs font-semibold yume-accent hover:underline">
+                Đăng nhập xem concept →
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 3: Costume Rental -->
+          <article class="bg-white rounded-2xl border yume-border p-6 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#fff0f3] text-[#ff385c]">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
+                </span>
+                <span class="text-xs font-medium px-2.5 py-1 rounded-full bg-[#f7f7f7] yume-muted">Thuê lẻ · Thuê nhóm</span>
+              </div>
+              <h3 class="text-lg font-semibold mt-4 text-[#222222]">3. Thuê trang phục &amp; phụ kiện</h3>
+              <p class="text-sm text-[#484848] mt-2 leading-relaxed">
+                Kho áo dài, vest, đồng phục kỷ yếu, váy concept và phụ kiện đa dạng. Kiểm tra tồn kho thực tế theo đúng ngày nhận – ngày trả và size cần thuê.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-xs text-[#484848]">
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Lọc theo danh mục quần áo/phụ kiện và size còn trống theo ngày</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Tự động giữ đồ &amp; xác nhận đơn khi hoàn tất khoản cọc 30%</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Theo dõi lịch nhận – trả đồ và hỗ trợ gia hạn ngày thuê online</span></li>
+              </ul>
+            </div>
+            <div class="mt-5 pt-4 border-t yume-border flex items-center justify-between">
+              <span class="text-xs yume-muted">Xem kho đồ &amp; giá thuê theo ngày</span>
+              <button type="button" onclick="toastAction('Đăng nhập -> /costumes')" class="text-xs font-semibold yume-accent hover:underline">
+                Đăng nhập xem kho đồ →
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 4: Photo Printing -->
+          <article class="bg-white rounded-2xl border yume-border p-6 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#fff0f3] text-[#ff385c]">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
+                </span>
+                <span class="text-xs font-medium px-2.5 py-1 rounded-full bg-[#f7f7f7] yume-muted">Album Yume · Ảnh cá nhân</span>
+              </div>
+              <h3 class="text-lg font-semibold mt-4 text-[#222222]">4. In ảnh &amp; đóng khung</h3>
+              <p class="text-sm text-[#484848] mt-2 leading-relaxed">
+                Đặt in trực tiếp từ album đã chụp tại Yume hoặc tải ảnh của bạn lên. Tùy chọn kích thước, chất liệu giấy, khung, kính và theo dõi từng bước gia công – giao hàng.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-xs text-[#484848]">
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Báo giá tức thì theo từng kích thước, chất liệu, khung và số lượng</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Áp dụng tự động suất ảnh tặng nếu có từ đơn chụp kỷ yếu / concept</span></li>
+                <li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>Nhận tại studio hoặc giao tận nơi có mã vận đơn theo dõi</span></li>
+              </ul>
+            </div>
+            <div class="mt-5 pt-4 border-t yume-border flex items-center justify-between">
+              <span class="text-xs yume-muted">Tạo đơn in &amp; tính giá tự động</span>
+              <button type="button" onclick="toastAction('Đăng nhập -> /print-orders/new')" class="text-xs font-semibold yume-accent hover:underline">
+                Đăng nhập đặt in ảnh →
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- OPTION 2: Interactive 4-Service Tabbed Showcase -->
+        <div id="option-2-view" class="hidden">
+          <div class="flex gap-2 overflow-x-auto pb-2 justify-start sm:justify-center">
+            <button onclick="selectTab('yearbook')" id="tab-yearbook" class="svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-[#222222] text-white">
+              Chụp kỷ yếu
+            </button>
+            <button onclick="selectTab('concept')" id="tab-concept" class="svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition bg-white border yume-border text-[#484848] hover:text-[#222222]">
+              Chụp concept
+            </button>
+            <button onclick="selectTab('rental')" id="tab-rental" class="svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition bg-white border yume-border text-[#484848] hover:text-[#222222]">
+              Thuê trang phục
+            </button>
+            <button onclick="selectTab('print')" id="tab-print" class="svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition bg-white border yume-border text-[#484848] hover:text-[#222222]">
+              In ảnh &amp; khung
+            </button>
+          </div>
+          <div id="tab-panel" class="mt-5 bg-white rounded-2xl border yume-border p-6 sm:p-8 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. HOW IT WORKS (4 STEPS) -->
+      <section id="sec-process" class="px-5 sm:px-10 py-12 border-b yume-border">
+        <div class="max-w-2xl mx-auto text-center mb-8">
+          <p class="text-xs font-semibold uppercase tracking-wider yume-muted">Quy trình trải nghiệm</p>
+          <h2 class="text-2xl font-semibold tracking-tight mt-1.5 text-[#222222]">
+            Đặt dịch vụ minh bạch chỉ trong 4 bước
+          </h2>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="rounded-xl border yume-border p-4 bg-white">
+            <div class="text-xs font-bold yume-accent">BƯỚC 01</div>
+            <div class="font-semibold text-sm mt-1.5">Đăng ký / Đăng nhập</div>
+            <p class="text-xs yume-muted mt-1.5 leading-relaxed">Tạo tài khoản miễn phí để mở khóa bảng giá, thư viện concept và kho trang phục theo ngày.</p>
+          </div>
+          <div class="rounded-xl border yume-border p-4 bg-white">
+            <div class="text-xs font-bold yume-accent">BƯỚC 02</div>
+            <div class="font-semibold text-sm mt-1.5">Chọn dịch vụ &amp; gửi yêu cầu</div>
+            <p class="text-xs yume-muted mt-1.5 leading-relaxed">Đặt chụp kỷ yếu, chọn slot concept, thuê đồ hoặc tạo đơn in ảnh với báo giá rõ ràng.</p>
+          </div>
+          <div class="rounded-xl border yume-border p-4 bg-white">
+            <div class="text-xs font-bold yume-accent">BƯỚC 03</div>
+            <div class="font-semibold text-sm mt-1.5">Xác nhận &amp; thanh toán QR</div>
+            <p class="text-xs yume-muted mt-1.5 leading-relaxed">Theo dõi trạng thái đơn, nhận thông báo email và thanh toán cọc qua chuyển khoản QR.</p>
+          </div>
+          <div class="rounded-xl border yume-border p-4 bg-white">
+            <div class="text-xs font-bold yume-accent">BƯỚC 04</div>
+            <div class="font-semibold text-sm mt-1.5">Nhận ảnh &amp; thành phẩm</div>
+            <p class="text-xs yume-muted mt-1.5 leading-relaxed">Duyệt ảnh gốc, yêu cầu chỉnh sửa và tải album chất lượng cao hoặc đặt in ngay trên đơn.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ABOUT YUME STUDIO (Condensed preview of existing About band) -->
+      <section id="sec-about" class="px-5 sm:px-10 py-12 border-b yume-border">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+          <div class="md:col-span-6 space-y-3">
+            <p class="text-xs font-semibold uppercase tracking-wider yume-muted">Về Yume Studio</p>
+            <h2 class="text-2xl font-semibold tracking-tight text-[#222222]">Mỗi bộ ảnh là một câu chuyện</h2>
+            <p class="text-sm text-[#484848] leading-relaxed">
+              Hơn 5 năm đồng hành cùng các lớp học, sinh viên và khách hàng cá nhân, Yume chú trọng ánh sáng tự nhiên, trang phục chỉn chu và quy trình quản lý lịch – bàn giao trực tuyến minh bạch.
+            </p>
+            <ul class="space-y-1.5 text-sm text-[#484848] pt-1">
+              <li class="flex items-center gap-2"><span class="yume-accent">✓</span> Ekip 5–8 người tận tâm trong từng buổi chụp</li>
+              <li class="flex items-center gap-2"><span class="yume-accent">✓</span> Concept &amp; trang phục cập nhật liên tục</li>
+              <li class="flex items-center gap-2"><span class="yume-accent">✓</span> Trả ảnh đúng hẹn, phản hồi chỉnh sửa trực tuyến</li>
+            </ul>
+          </div>
+          <div class="md:col-span-6">
+            <div class="grid grid-cols-3 gap-2 p-2 rounded-2xl yume-soft">
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#fadbd8] to-[#f5b7b1]"></div>
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#d6eaf8] to-[#aed6f1]"></div>
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#fcf3cf] to-[#f9e79f]"></div>
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#d4efdf] to-[#a9dfbf]"></div>
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#ebdef0] to-[#d2b4de] flex items-center justify-center text-xs font-bold text-[#222222]">Yume.</div>
+              <div class="h-24 rounded-lg bg-gradient-to-br from-[#fdebd0] to-[#f8c471]"></div>
+            </div>
+            <p class="text-xs yume-muted mt-2">Khách hàng hài lòng · 98% — Ảnh thực tế giữ nguyên từ bộ ảnh Portfolio hiện có</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. TESTIMONIALS (Existing reviews band) -->
+      <section id="sec-reviews" class="px-5 sm:px-10 py-12 yume-soft border-b yume-border">
+        <div class="text-center mb-6">
+          <p class="text-xs font-semibold uppercase tracking-wider yume-muted">Cảm nhận khách hàng</p>
+          <h2 class="text-2xl font-semibold tracking-tight mt-1 text-[#222222]">Khách hàng đã chụp cùng Yume nói gì?</h2>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <article class="bg-white rounded-xl border yume-border p-5">
+            <div class="text-xs yume-accent tracking-widest">★★★★★</div>
+            <p class="text-sm text-[#484848] mt-2 leading-relaxed">“Ekip cực kỳ chuyên nghiệp, ảnh ra siêu đẹp và đúng concept tụi mình mong muốn. Cả lớp đều thích!”</p>
+            <div class="mt-3 text-xs font-semibold">Lớp 12A1 – THPT Phan Đình Phùng</div>
+            <div class="text-xs yume-muted">Hà Nội</div>
+          </article>
+          <article class="bg-white rounded-xl border yume-border p-5">
+            <div class="text-xs yume-accent tracking-widest">★★★★★</div>
+            <p class="text-sm text-[#484848] mt-2 leading-relaxed">“Bọn mình book gói trọn gói, video kỷ yếu xem đi xem lại không chán. Cảm ơn Yume rất nhiều!”</p>
+            <div class="mt-3 text-xs font-semibold">Lớp K65 – ĐH Bách Khoa</div>
+            <div class="text-xs yume-muted">Hà Nội</div>
+          </article>
+          <article class="bg-white rounded-xl border yume-border p-5">
+            <div class="text-xs yume-accent tracking-widest">★★★★★</div>
+            <p class="text-sm text-[#484848] mt-2 leading-relaxed">“Makeup xinh, ekip nhiệt tình hỗ trợ pose dáng. Album in chất lượng giấy đẹp, đáng đồng tiền.”</p>
+            <div class="mt-3 text-xs font-semibold">Lớp 12A5 – THPT Chu Văn An</div>
+            <div class="text-xs yume-muted">Hà Nội</div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 6. CLOSING CTA BAND (Pre-login) -->
+      <section class="px-5 sm:px-10 py-12 bg-white text-center">
+        <div class="max-w-xl mx-auto">
+          <h2 class="text-2xl font-semibold tracking-tight text-[#222222]">Sẵn sàng khám phá gói chụp &amp; đặt lịch?</h2>
+          <p class="text-sm yume-muted mt-2">
+            Đăng nhập hoặc tạo tài khoản khách hàng để xem bảng giá chi tiết, kho trang phục theo ngày và theo dõi toàn bộ đơn hàng của bạn tại Yume Studio.
+          </p>
+          <div class="flex flex-wrap justify-center gap-3 mt-5">
+            <button type="button" onclick="toastAction('Đi tới /register')" class="px-5 py-2.5 rounded-lg yume-bg-accent text-white text-sm font-semibold transition">
+              Tạo tài khoản miễn phí
+            </button>
+            <button type="button" onclick="toastAction('Đi tới /login')" class="px-5 py-2.5 rounded-lg border border-[#222222] text-[#222222] text-sm font-semibold hover:bg-[#f7f7f7] transition">
+              Đăng nhập ngay
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast feedback for mockup clicks -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-xl bg-[#222222] text-white text-xs shadow-lg"></div>
+
+  <script>
+    const TAB_DATA = {
+      yearbook: {
+        badge: 'Dịch vụ 01 · Lớp 12 & Sinh viên',
+        title: 'Chụp ảnh & quay video kỷ yếu trọn gói',
+        desc: 'Tư vấn gói theo sĩ số lớp, phân công ekip chụp chính – hỗ trợ, quản lý danh sách học sinh/số đo trang phục và bàn giao album chỉnh sửa ngay trên hệ thống.',
+        points: [
+          'Đa dạng gói chụp & quay phim kỷ yếu theo quy mô lớp',
+          'Nhập danh sách thành viên, theo dõi lịch chụp và phản hồi album online',
+          'Hưởng ưu đãi suất ảnh in tặng kèm theo thỏa thuận gói'
+        ],
+        cta: 'Đăng nhập để xem gói kỷ yếu',
+        grad: 'from-[#f3e7e9] to-[#d9e4f5]',
+        caption: 'Trọn gói kỷ yếu cả lớp'
+      },
+      concept: {
+        badge: 'Dịch vụ 02 · Cá nhân & Nhóm nhỏ',
+        title: 'Chụp ảnh Concept tại Studio & Ngoại cảnh',
+        desc: 'Chọn phong cách yêu thích, đặt khung giờ trống cố định (09:00–19:00, đặt trước từ 3 ngày), có thể thuê kèm trang phục và duyệt ảnh bàn giao theo từng phiên bản.',
+        points: [
+          'Khung giờ rõ ràng, giữ lịch minh bạch không trùng lặp',
+          'Hỗ trợ thuê kèm trang phục & phụ kiện trong cùng một đơn',
+          'Duyệt ảnh gốc, ghi chú chỉnh sửa và tải album chất lượng cao'
+        ],
+        cta: 'Đăng nhập để xem thư viện concept',
+        grad: 'from-[#fdebd0] to-[#f5cba7]',
+        caption: 'Chụp concept cá nhân & nhóm'
+      },
+      rental: {
+        badge: 'Dịch vụ 03 · Thuê lẻ & Thuê nhóm',
+        title: 'Thuê trang phục & phụ kiện chụp ảnh',
+        desc: 'Áo dài, vest, đồng phục, đồ concept và phụ kiện kiểm tra tồn kho theo đúng ngày nhận – trả. Đặt cọc giữ đồ tự động và theo dõi hạn trả ngay trong tài khoản.',
+        points: [
+          'Chọn danh mục quần áo/phụ kiện trước, lọc chính xác size còn trống',
+          'Tự động kiểm tra tồn kho theo khoảng ngày thuê',
+          'Hỗ trợ gia hạn ngày thuê và theo dõi lịch sử thanh toán rõ ràng'
+        ],
+        cta: 'Đăng nhập để xem kho trang phục',
+        grad: 'from-[#d5f5e3] to-[#a9dfbf]',
+        caption: 'Kho trang phục & phụ kiện'
+      },
+      print: {
+        badge: 'Dịch vụ 04 · Từ album Yume hoặc ảnh riêng',
+        title: 'In ảnh chất lượng cao & đóng khung',
+        desc: 'Chọn ảnh trực tiếp từ album đã chụp tại Yume hoặc tải ảnh của bạn lên. Tùy chỉnh kích thước, chất liệu giấy, khung, kính và theo dõi tiến độ in – vận chuyển.',
+        points: [
+          'Tính giá minh bạch theo kích thước, chất liệu, khung và số bản',
+          'Tự động khấu trừ suất ảnh tặng từ đơn chụp kỷ yếu / concept',
+          'Nhận tại studio hoặc giao hàng tận nơi kèm mã vận đơn'
+        ],
+        cta: 'Đăng nhập để đặt in ảnh',
+        grad: 'from-[#d6eaf8] to-[#ebdef0]',
+        caption: 'In ảnh & đóng khung'
+      }
+    };
+
+    function renderTab(key) {
+      const item = TAB_DATA[key];
+      const panel = document.getElementById('tab-panel');
+      panel.innerHTML = `
+        <div class="md:col-span-7 space-y-3">
+          <span class="inline-block text-xs font-semibold px-2.5 py-1 rounded-full bg-[#fff0f3] text-[#c81e45]">${item.badge}</span>
+          <h3 class="text-xl font-semibold text-[#222222]">${item.title}</h3>
+          <p class="text-sm text-[#484848] leading-relaxed">${item.desc}</p>
+          <ul class="space-y-1.5 text-xs sm:text-sm text-[#484848] pt-1">
+            ${item.points.map(p => `<li class="flex items-start gap-2"><span class="yume-accent font-bold">✓</span><span>${p}</span></li>`).join('')}
+          </ul>
+          <div class="pt-3">
+            <button type="button" onclick="toastAction('${item.cta}')" class="px-4 py-2 rounded-lg yume-bg-accent text-white text-xs sm:text-sm font-semibold transition">
+              ${item.cta} →
+            </button>
+          </div>
+        </div>
+        <div class="md:col-span-5">
+          <div class="photo-tile h-56 sm:h-64 bg-gradient-to-br ${item.grad} flex items-end p-5">
+            <div class="relative z-10 text-white">
+              <div class="text-xs opacity-85">Yume Studio</div>
+              <div class="text-base font-semibold">${item.caption}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function selectTab(key) {
+      document.querySelectorAll('.svc-tab').forEach(btn => {
+        btn.className = 'svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition bg-white border yume-border text-[#484848] hover:text-[#222222]';
+      });
+      const active = document.getElementById('tab-' + key);
+      active.className = 'svc-tab px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-[#222222] text-white';
+      renderTab(key);
+    }
+
+    function setOption(opt) {
+      const o1 = document.getElementById('option-1-view');
+      const o2 = document.getElementById('option-2-view');
+      const b1 = document.getElementById('btn-opt-1');
+      const b2 = document.getElementById('btn-opt-2');
+      if (opt === 1) {
+        o1.classList.remove('hidden');
+        o2.classList.add('hidden');
+        b1.className = 'px-3 py-1.5 rounded-md font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]';
+        b2.className = 'px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      } else {
+        o1.classList.add('hidden');
+        o2.classList.remove('hidden');
+        b2.className = 'px-3 py-1.5 rounded-md font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]';
+        b1.className = 'px-3 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      }
+    }
+
+    function setViewport(vp) {
+      const shell = document.getElementById('preview-shell');
+      const bd = document.getElementById('btn-vp-desktop');
+      const bm = document.getElementById('btn-vp-mobile');
+      if (vp === 'mobile') {
+        shell.style.maxWidth = '390px';
+        bm.className = 'px-2.5 py-1.5 rounded-md font-medium transition bg-[var(--secondary)] text-[var(--secondary-foreground)]';
+        bd.className = 'px-2.5 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      } else {
+        shell.style.maxWidth = '1120px';
+        bd.className = 'px-2.5 py-1.5 rounded-md font-medium transition bg-[var(--secondary)] text-[var(--secondary-foreground)]';
+        bm.className = 'px-2.5 py-1.5 rounded-md font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      }
+    }
+
+    let toastTimer;
+    function toastAction(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    renderTab('yearbook');
+  </script>
+</body>
+</html>

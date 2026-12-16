@@ -871,7 +871,16 @@ export async function executeAlbumCommand(
       if (changes[field] !== null && typeof changes[field] !== 'string')
         changes[field] = json(changes[field]);
     await unit.update('albums', 'id', albumId, changes);
-    await albumEvent(unit, access, service, operation, fresh, 'Album đã được cập nhật.');
+    await albumEvent(
+      unit,
+      access,
+      service,
+      operation,
+      fresh,
+      operation === 'accept'
+        ? 'Khách hàng đã xác nhận nghiệm thu bộ ảnh — đơn đã hoàn thành.'
+        : 'Album đã được cập nhật.',
+    );
     access.order.version++;
     return { ...(await albumDto(unit, a, access, !!shared)), ...(token ? { token } : {}) };
   }, true);

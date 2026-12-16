@@ -39,6 +39,17 @@ describe('Portfolio session navigation', () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole('heading', { name: /Lưu giữ thanh xuân/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '1. Chụp ảnh kỷ yếu trọn gói' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2. Chụp ảnh Concept' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '3. Thuê trang phục & phụ kiện' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '4. In ảnh & đóng khung' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Đặt dịch vụ minh bạch chỉ trong 4 bước' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mở menu điều hướng' })).not.toBeInTheDocument();
     expect(

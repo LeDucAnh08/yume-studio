@@ -1,1 +1,0 @@
-{"status":"PONG","port":6385,"persistence":["appendonly","yes"],"eviction":["maxmemory-policy","noeviction"]}

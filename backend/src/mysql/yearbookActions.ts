@@ -13,7 +13,7 @@ import { lockActor } from './accounts';
 import type { SqlActor } from './http';
 import { claimCommand, commandKey, digest, advanceVersion } from './commands';
 import { text, vietnamDate } from './catalog';
-import { postPayment, createPaymentRequest } from './payments';
+import { postPayment, createPaymentRequest, paymentProviderConfig } from './payments';
 import {
   loadYearbook,
   yearbookAccess,
@@ -55,8 +55,52 @@ const ownerActions = [
   'change.withdraw',
   'member-link.open',
   'member-link.close',
+  'balance.request',
 ];
 const photographerActions = ['progress.update', 'delivery.revision.start'];
+async function ensureYearbookBalancePayment(
+  unit: SqlUnit,
+  row: YearbookRow,
+  quote: any,
+  throwIfNotReady: boolean,
+) {
+  const changes = await yearbookChanges(unit, row.id);
+  const payable =
+    row.package_reservation_status === 'expired'
+      ? 0
+      : changes.current?.status === 'applied' && changes.current.finalPayable !== undefined
+        ? changes.current.finalPayable
+        : quote?.total || row.agreement?.total || 0;
+  const payments = await yearbookPayments(unit, row.id);
+  const remaining = Math.max(0, payable - payments.netReceived);
+  if (remaining <= 0) {
+    if (throwIfNotReady) throw new SqlProblem(409, 'Đơn đã thanh toán đủ.');
+    return;
+  }
+  const now = new Date();
+  const config = paymentProviderConfig();
+  const active = await unit.one(
+    "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+    [row.id],
+  );
+  const usable =
+    active &&
+    integer(active.amount) === remaining &&
+    (!active.expires_at || +new Date(active.expires_at) > +now) &&
+    active.provider === 'sepay' &&
+    active.mode === config.mode &&
+    active.bank_code === config.bankCode &&
+    active.bank_gateway === config.bankGateway &&
+    active.account_number === config.accountNumber;
+  if (usable) return;
+  if (active) await unit.update('payment_requests', 'id', String(active.id), { status: 'void' });
+  await createPaymentRequest(unit, {
+    orderId: row.id,
+    kind: 'balance',
+    amount: remaining,
+    expiresAt: new Date(+now + 30 * 86400000),
+  });
+}
 function quoteInput(value: any) {
   requireState(
     value && Array.isArray(value.lines) && value.lines.length >= 1 && value.lines.length <= 30,
@@ -651,6 +695,30 @@ export async function runYearbookAction(
           progress_status: body.status,
           lifecycle: body.status,
         });
+        if (body.status === 'editing' && process.env.SEPAY_ENABLED === 'true') {
+          await ensureYearbookBalancePayment(unit, row, quote, false);
+        }
+        break;
+      }
+      case 'balance.request': {
+        if (!isYearbookAdmin(user)) owner();
+        requireState(
+          row.intake_status === 'approved' &&
+            ['editing', 'delivered', 'revision_requested', 'accepted'].includes(row.lifecycle),
+          'Chỉ tạo mã thanh toán phần còn lại sau khi hoàn tất buổi chụp.',
+        );
+        requireState(
+          process.env.SEPAY_ENABLED === 'true',
+          'Chưa bật thanh toán chuyển khoản SePay.',
+        );
+        await ensureYearbookBalancePayment(unit, row, quote, true);
+        await yearbookEvent(
+          unit,
+          row.id,
+          'balance.request',
+          'Tạo mã thanh toán phần còn lại.',
+          user.sqlId,
+        );
         break;
       }
       case 'delivery.revision.start':
@@ -678,7 +746,7 @@ export async function runYearbookAction(
         });
         break;
       }
-      case 'delivery.accept':
+      case 'delivery.accept': {
         owner();
         requireState(
           row.lifecycle === 'delivered' &&
@@ -686,16 +754,35 @@ export async function runYearbookAction(
             body.deliveryVersion === row.delivery_version,
           'Bản bàn giao không còn hiện hành.',
         );
+        const acceptChanges = await yearbookChanges(unit, row.id);
+        const acceptPayable =
+          row.package_reservation_status === 'expired'
+            ? 0
+            : acceptChanges.current?.status === 'applied' &&
+                acceptChanges.current.finalPayable !== undefined
+              ? acceptChanges.current.finalPayable
+              : quote?.total || row.agreement?.total || 0;
+        const completed = money.netReceived >= acceptPayable;
         await unit.update('yearbook_orders', 'order_id', row.id, {
           accepted_at: new Date(),
           accepted_delivery_version: row.delivery_version,
-          lifecycle: money.netReceived === (quote?.total || 0) ? 'completed' : 'accepted',
+          lifecycle: completed ? 'completed' : 'accepted',
         });
         await unit.execute(
           'UPDATE deliveries SET accepted_at=UTC_TIMESTAMP(3) WHERE order_id=? AND version=?',
           [row.id, row.delivery_version],
         );
+        await yearbookEvent(
+          unit,
+          row.id,
+          'delivery.accept',
+          completed
+            ? 'Khách hàng đã xác nhận nghiệm thu bộ ảnh — hồ sơ đã hoàn tất.'
+            : 'Khách hàng đã xác nhận nghiệm thu bộ ảnh.',
+          user.sqlId,
+        );
         break;
+      }
       case 'feedback.submit':
         owner();
         requireState(
