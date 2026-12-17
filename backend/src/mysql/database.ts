@@ -13,7 +13,7 @@ export class SqlProblem extends Error {
 }
 
 export const databaseEngine = () => {
-  const engine = process.env.DB_ENGINE || 'mongo';
+  const engine = process.env.DB_ENGINE || 'mysql';
   if (engine !== 'mongo' && engine !== 'mysql') throw new Error('DB_ENGINE must be mongo or mysql');
   return engine;
 };
