@@ -1,33 +1,144 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Printer } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Printer } from 'lucide-react';
+import { CustomerButton } from './CustomerButton';
+import { CustomerOrdersWorkspace } from './CustomerOrdersWorkspace';
+import { CustomerPrice } from './CustomerPrice';
+import { PrintOrderProgress } from './PrintOrderProgress';
+import { vietnamDisplayDate as day } from '../../utils/vietnamCalendarDate';
 import {
   PRINT_STATUS_LABELS,
   printApiError,
   printService,
   type PrintGiftEntitlementDto,
   type PrintOrderDto,
+  type PrintOrderStatus,
 } from '@/services/printService';
 
-const money = (value: number) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
+const sourceLabel = (order: PrintOrderDto) =>
+  order.source === 'album'
+    ? [
+        'Từ album',
+        order.packageName ||
+          (order.albumServiceType === 'yearbook'
+            ? 'Kỉ yếu'
+            : order.albumServiceType === 'concept'
+              ? 'Concept'
+              : ''),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'In độc lập';
+
+function PrintPreview({ order }: { order: PrintOrderDto }) {
+  const location = useLocation();
+  const terminal = order.status === 'cancelled' || order.status === 'issue';
+  const completed = order.status === 'completed';
+  const awaitingPayment = order.status === 'awaiting_payment';
+  const message = awaitingPayment
+    ? 'Hoàn tất thanh toán trong hạn để xác nhận đơn in.'
+    : order.status === 'cancelled'
+      ? 'Đơn in đã được hủy. Mở hồ sơ để xem thông tin và các khoản liên quan.'
+      : order.status === 'issue'
+        ? 'Đơn in có vấn đề cần studio xử lý. Mở hồ sơ để theo dõi ghi chú.'
+        : completed
+          ? 'Đơn in đã hoàn tất. Bạn có thể mở hồ sơ để xem lại chi tiết.'
+          : 'Studio đang xử lý đơn in. Mở hồ sơ để theo dõi tiến độ và thông tin giao nhận.';
+  return (
+    <section className="customer-orders-preview" aria-labelledby="selected-order-title">
+      <header>
+        <p className="customer-orders-workspace__muted">Đơn in ảnh · {sourceLabel(order)}</p>
+        <div className="customer-orders-preview__title">
+          <h2 id="selected-order-title">
+            {order.items.length} ảnh · {order.pricing.totalCopies} bản in
+          </h2>
+          <span className={`customer-orders-state ${completed || terminal ? 'is-neutral' : ''}`}>
+            {order.statusLabel}
+          </span>
+        </div>
+        {order.shipping && (
+          <p className="customer-orders-workspace__muted">
+            {order.shipping.recipientName} ·{' '}
+            {order.shipping.deliveryMethod === 'pickup' ? 'Nhận tại Studio' : 'Giao hàng tận nơi'}
+          </p>
+        )}
+      </header>
+      <dl className="customer-orders-preview__schedule">
+        <div>
+          <dt>Ngày đặt</dt>
+          <dd>{day(order.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>Giao nhận</dt>
+          <dd>
+            {order.shipping?.deliveryMethod === 'pickup' ? 'Nhận tại Studio' : 'Giao hàng tận nơi'}
+          </dd>
+        </div>
+      </dl>
+      <p>
+        <CustomerPrice amount={order.pricing.totalToPay} label="Tổng thanh toán:" />
+      </p>
+      <PrintOrderProgress order={order} />
+      <footer className="customer-orders-preview__footer">
+        <p>{message}</p>
+        <CustomerButton asChild>
+          <Link
+            to={`/account/print/${order._id}`}
+            state={{ ordersReturnTo: `${location.pathname}${location.search}` }}
+          >
+            {awaitingPayment ? 'Thanh toán đơn in' : 'Xem hồ sơ đầy đủ'}{' '}
+            <ArrowRight size={18} aria-hidden="true" />
+          </Link>
+        </CustomerButton>
+      </footer>
+    </section>
+  );
+}
 
 export function CustomerPrintOrders() {
+  const [params, setParams] = useSearchParams();
+  const requestedView = params.get('view') || '';
+  const view = Object.prototype.hasOwnProperty.call(PRINT_STATUS_LABELS, requestedView)
+    ? (requestedView as PrintOrderStatus)
+    : '';
+  const requestedPage = Number(params.get('page') || 1);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 100000
+      ? requestedPage
+      : 1;
   const [orders, setOrders] = useState<PrintOrderDto[]>([]);
+  const [total, setTotal] = useState(0);
   const [entitlements, setEntitlements] = useState<PrintGiftEntitlementDto[]>([]);
-  const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const selected = orders.find((order) => order._id === params.get('order')) || orders[0];
+
+  const changeList = (nextView: string, nextPage = 1) =>
+    setParams(
+      (current) => {
+        if (nextView) current.set('view', nextView);
+        else current.delete('view');
+        if (nextPage > 1) current.set('page', String(nextPage));
+        else current.delete('page');
+        current.delete('order');
+        return current;
+      },
+      { replace: true },
+    );
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError('');
     Promise.all([
-      printService.listOrders({ page: 1, limit: 20, ...(status ? { status } : {}) }),
+      printService.listOrders({ page, limit: 20, ...(view ? { status: view } : {}) }),
       printService.getMyEntitlements(),
     ])
       .then(([res, ents]) => {
         if (!active) return;
         setOrders(res.items);
+        setTotal(res.total);
         setEntitlements(ents);
       })
       .catch((err) => {
@@ -39,94 +150,84 @@ export function CustomerPrintOrders() {
     return () => {
       active = false;
     };
-  }, [status]);
+  }, [page, view, reload]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <label className="text-sm font-medium" htmlFor="print-order-status-filter">
-            Trạng thái
-          </label>
-          <select
-            id="print-order-status-filter"
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
+    <>
+      <div className="customer-orders__header mb-4">
+        {entitlements.length > 0 ? (
+          <section
+            className="customer-order-notice flex-1"
+            aria-label="Quyền lợi ảnh in được tặng từ các gói chụp"
           >
-            <option value="">Tất cả</option>
-            {Object.entries(PRINT_STATUS_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Link
-          to="/account/print/new"
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-        >
-          <Printer size={16} /> Tạo đơn in ảnh mới
-        </Link>
+            <p className="font-semibold">Quyền lợi ảnh in được tặng từ các gói chụp:</p>
+            <ul className="mt-1 space-y-1">
+              {entitlements.map((ent, i) => (
+                <li key={ent._id || i}>
+                  {ent.packageName}: còn{' '}
+                  <strong>{Math.max(0, ent.totalQuantity - ent.usedQuantity)}</strong> /{' '}
+                  {ent.totalQuantity} ảnh
+                  {ent.sizeName ? ` (${ent.sizeName})` : ''}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <span />
+        )}
+        <CustomerButton asChild>
+          <Link to="/account/print/new">
+            <Printer size={16} aria-hidden="true" /> Tạo đơn in ảnh mới
+          </Link>
+        </CustomerButton>
       </div>
-
-      {entitlements.length > 0 && (
-        <div className="rounded-xl border bg-card p-4 space-y-1 text-sm">
-          <p className="font-semibold">Quyền lợi ảnh in được tặng từ các gói chụp:</p>
-          <ul className="space-y-1">
-            {entitlements.map((ent, i) => (
-              <li key={ent._id || i}>
-                {ent.packageName}: còn{' '}
-                <strong>{Math.max(0, ent.totalQuantity - ent.usedQuantity)}</strong> /{' '}
-                {ent.totalQuantity} ảnh
-                {ent.sizeName ? ` (${ent.sizeName})` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Đang tải đơn in ảnh…</p>
-      ) : orders.length === 0 ? (
-        <div className="rounded-xl border p-6 text-center text-sm text-muted-foreground">
-          Bạn chưa có đơn in ảnh nào.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {orders.map((order) => (
-            <div
-              key={order._id}
-              className="customer-order-surface flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
+      <CustomerOrdersWorkspace
+        kind="in ảnh"
+        statusOptions={PRINT_STATUS_LABELS}
+        loading={loading}
+        error={error}
+        total={total}
+        page={page}
+        view={view}
+        emptyMessage="Bạn chưa có đơn in ảnh nào."
+        onViewChange={(value) => changeList(value)}
+        onPageChange={(value) => changeList(view, value)}
+        onReload={() => setReload((value) => value + 1)}
+        preview={selected ? <PrintPreview order={selected} /> : null}
+      >
+        {orders.map((order) => (
+          <li key={order._id}>
+            <button
+              className="customer-orders-list__item--text"
+              type="button"
+              aria-pressed={selected?._id === order._id}
+              aria-controls="selected-order-panel"
+              onClick={() =>
+                setParams(
+                  (current) => {
+                    current.set('order', order._id);
+                    return current;
+                  },
+                  { replace: true },
+                )
+              }
             >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-base">{order.orderCode}</strong>
-                  <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
-                    {order.statusLabel}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {order.source === 'album' ? 'Từ album' : 'In độc lập'}
-                  </span>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  {order.pricing.totalCopies} bản in · {money(order.pricing.totalToPay)} · Tạo lúc{' '}
-                  {new Date(order.createdAt).toLocaleString('vi-VN')}
-                </p>
-              </div>
-              <Link to={`/account/print/${order._id}`} className="customer-link text-sm font-medium">
-                Xem chi tiết →
-              </Link>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+              <span className="customer-orders-list__item-heading">
+                <span>{order.orderCode}</span>
+                <span
+                  className={`customer-orders-state ${['completed', 'cancelled', 'issue'].includes(order.status) ? 'is-neutral' : ''}`}
+                >
+                  {order.statusLabel}
+                </span>
+              </span>
+              <span className="customer-orders-workspace__muted">
+                {sourceLabel(order)} · {order.pricing.totalCopies} bản in
+              </span>
+              <span className="customer-orders-workspace__muted">{day(order.createdAt)}</span>
+            </button>
+          </li>
+        ))}
+      </CustomerOrdersWorkspace>
+    </>
   );
 }

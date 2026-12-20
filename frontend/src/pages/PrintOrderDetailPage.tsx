@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Clock, PackageCheck, Truck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { CustomerOrderProfile } from '@/components/customer/CustomerOrderProfile';
+import { CustomerPrice } from '@/components/customer/CustomerPrice';
+import { CustomerPriceBreakdown } from '@/components/customer/CustomerPriceBreakdown';
 import { PrintOrderProgress } from '@/components/customer/PrintOrderProgress';
 import { PaymentCountdown } from '@/components/customer/PaymentCountdown';
 import { usePaymentClock } from '@/components/customer/usePaymentClock';
 import { OrderButton } from '@/components/customer/CustomerOrderControls';
 import { printApiError, printService, type PrintOrderDto } from '@/services/printService';
 import { paymentService } from '@/services/paymentService';
+import { vietnamDisplayDate } from '@/utils/vietnamCalendarDate';
 
 const money = (value: number) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const paymentStateLabels = {
@@ -110,32 +113,51 @@ export default function PrintOrderDetailPage() {
 
   if (loading) {
     return (
-      <div className="customer-order-surface rounded-xl border p-6">
-        <p>Đang tải đơn in ảnh…</p>
-      </div>
+      <section className="customer-orders customer-orders--detail">
+        <p role="status" className="customer-order-surface">
+          Đang tải đơn in ảnh…
+        </p>
+      </section>
     );
   }
   if (error || !order) {
     return (
-      <div className="customer-order-surface rounded-xl border p-6 space-y-3" role="alert">
-        <p>{error || 'Không tìm thấy đơn in.'}</p>
-        <Link
-          to="/account/orders?tab=prints"
-          className="app-back-link inline-flex items-center gap-2"
-        >
-          <ArrowLeft size={16} /> Quay lại danh sách đơn in
-        </Link>
-      </div>
+      <section className="customer-orders customer-orders--detail">
+        <div className="customer-order-error space-y-3" role="alert">
+          <p>{error || 'Không tìm thấy đơn in.'}</p>
+          <Link to={backTo} className="app-back-link inline-flex items-center gap-2">
+            <ArrowLeft size={18} aria-hidden="true" /> Đơn của tôi
+          </Link>
+        </div>
+      </section>
     );
   }
 
   const settled = ['paid', 'free'].includes(order.paymentStatus);
+  const sourceLabel =
+    order.source === 'album'
+      ? [
+          'Từ album',
+          order.packageName ||
+            (order.albumServiceType === 'yearbook'
+              ? 'Kỉ yếu'
+              : order.albumServiceType === 'concept'
+                ? 'Concept'
+                : ''),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'In độc lập';
+  const activePaymentOpen =
+    order.activePayment?.status === 'pending' &&
+    Date.parse(order.activePayment.expiresAt || '') > now;
   return (
     <CustomerOrderProfile
       title="Hồ sơ đơn in ảnh"
       status={order.statusLabel}
-      subtitle={`${order.source === 'album' ? `Từ album · ${order.packageName || order.albumServiceType || ''}` : 'In độc lập'} · ${order.items.length} ảnh · ${order.pricing.totalCopies} bản in`}
+      subtitle={`${sourceLabel} · ${order.items.length} ảnh · ${order.pricing.totalCopies} bản in`}
       backTo={backTo}
+      busy={cancelling || simulating}
       onReload={() => {
         setError('');
         void load().catch((err) => setError(printApiError(err, 'Không tải được đơn in.')));
@@ -144,9 +166,7 @@ export default function PrintOrderDetailPage() {
       facts={[
         {
           label: 'Ngày đặt',
-          value: new Date(order.createdAt).toLocaleDateString('vi-VN', {
-            timeZone: 'Asia/Ho_Chi_Minh',
-          }),
+          value: vietnamDisplayDate(order.createdAt),
         },
         { label: 'Số ảnh', value: `${order.items.length} ảnh` },
         { label: 'Tổng số bản', value: `${order.pricing.totalCopies} bản` },
@@ -164,85 +184,117 @@ export default function PrintOrderDetailPage() {
                     ? 'Đơn in đã hoàn tất.'
                     : 'Studio đang xử lý đơn in. Bạn chưa cần thao tác thêm.'}
           </p>
+          <CustomerPrice
+            amount={order.pricing.totalToPay}
+            label="Tổng tiền đơn in:"
+            emphasis="total"
+          />
           {settled && <p className="font-medium">Đã thanh toán đủ</p>}
-          <section className="customer-order-surface rounded-xl border p-5 space-y-3">
-            <h2 className="flex items-center gap-2 font-semibold">
-              <PackageCheck size={18} /> Chi tiết thanh toán
-            </h2>
-            <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <dt>Tiền in ảnh</dt>
-                <dd>{money(order.pricing.printSubtotal)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt>Tiền viền / khung</dt>
-                <dd>{money(order.pricing.frameSubtotal)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt>Tiền kính ép</dt>
-                <dd>{money(order.pricing.glassSubtotal)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt>Phí vận chuyển</dt>
-                <dd>{money(order.pricing.shippingFee)}</dd>
-              </div>
-              {order.pricing.extraFee > 0 && (
-                <div className="flex justify-between">
-                  <dt>Phụ phí</dt>
-                  <dd>{money(order.pricing.extraFee)}</dd>
-                </div>
-              )}
-              {order.pricing.giftDiscount > 0 && (
-                <div className="flex justify-between">
-                  <dt>Ảnh tặng từ gói ({order.pricing.freeImagesUsed} bản)</dt>
-                  <dd>-{money(order.pricing.giftDiscount)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between border-t pt-3 font-semibold">
-                <dt>Tổng thanh toán</dt>
-                <dd>{money(order.pricing.totalToPay)}</dd>
-              </div>
-            </dl>
+          <section className="customer-order-surface">
+            <h2 className="customer-section-title">Chi tiết thanh toán</h2>
+            <CustomerPriceBreakdown
+              items={[
+                {
+                  label: 'Tiền in ảnh',
+                  value: <CustomerPrice amount={order.pricing.printSubtotal} />,
+                },
+                {
+                  label: 'Tiền viền / khung',
+                  value: <CustomerPrice amount={order.pricing.frameSubtotal} />,
+                },
+                {
+                  label: 'Tiền kính ép',
+                  value: <CustomerPrice amount={order.pricing.glassSubtotal} />,
+                },
+                {
+                  label: 'Phí vận chuyển',
+                  value: <CustomerPrice amount={order.pricing.shippingFee} />,
+                },
+                ...(order.pricing.extraFee > 0
+                  ? [
+                      {
+                        label: 'Phụ phí',
+                        value: <CustomerPrice amount={order.pricing.extraFee} />,
+                      },
+                    ]
+                  : []),
+                ...(order.pricing.giftDiscount > 0
+                  ? [
+                      {
+                        label: `Ảnh tặng từ gói (${order.pricing.freeImagesUsed} bản)`,
+                        value: (
+                          <span className="customer-price">
+                            <span className="customer-price__amount">
+                              -{order.pricing.giftDiscount.toLocaleString('vi-VN')} ₫
+                            </span>
+                          </span>
+                        ),
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Tổng thanh toán',
+                  value: (
+                    <CustomerPrice
+                      amount={order.pricing.totalToPay}
+                      emphasis="total"
+                      className={
+                        order.status === 'awaiting_payment'
+                          ? 'customer-order-profile__due'
+                          : undefined
+                      }
+                    />
+                  ),
+                },
+              ]}
+            />
           </section>
           {order.status === 'awaiting_payment' && order.activePayment && (
-            <section className="customer-order-surface rounded-xl border p-5 space-y-4">
-              <h2 className="text-lg font-semibold">Thanh toán SePay để xác nhận đơn in</h2>
+            <section className="customer-order-surface customer-order-stack">
+              <h2 className="customer-section-title">Thanh toán SePay để xác nhận đơn in</h2>
               {order.activePayment.expiresAt && (
                 <PaymentCountdown expiresAt={order.activePayment.expiresAt} now={now} />
               )}
-              {order.activePayment.status === 'pending' &&
-              Date.parse(order.activePayment.expiresAt || '') > now ? (
+              {activePaymentOpen ? (
                 <div className="customer-order-profile__payment-details">
-                  {order.activePayment.qrUrl &&
-                    Date.parse(order.activePayment.expiresAt || '') > now && (
-                      <img
-                        src={order.activePayment.qrUrl}
-                        alt="Mã QR thanh toán"
-                        width={200}
-                        height={200}
-                        className="rounded-lg bg-white p-2"
-                      />
-                    )}
-                  <dl className="space-y-1.5 text-sm">
-                    <div>
-                      <dt className="text-muted-foreground">Số tiền</dt>
-                      <dd className="text-lg font-bold">{money(order.activePayment.amount)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Ngân hàng / Số tài khoản</dt>
-                      <dd>
-                        {order.activePayment.bankName} · {order.activePayment.accountNumber} (
-                        {order.activePayment.accountName})
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Nội dung chuyển khoản</dt>
-                      <dd className="font-semibold">{order.activePayment.reference}</dd>
-                    </div>
-                  </dl>
+                  {order.activePayment.qrUrl && (
+                    <img
+                      src={order.activePayment.qrUrl}
+                      alt="Mã QR thanh toán"
+                      width={200}
+                      height={200}
+                      className="rounded-lg bg-white p-2"
+                    />
+                  )}
+                  <CustomerPriceBreakdown
+                    items={[
+                      {
+                        label: 'Số tiền',
+                        value: (
+                          <CustomerPrice
+                            amount={order.activePayment.amount}
+                            emphasis="total"
+                            className="customer-order-profile__due"
+                          />
+                        ),
+                      },
+                      {
+                        label: 'Ngân hàng / Số tài khoản',
+                        value: `${order.activePayment.bankName} · ${order.activePayment.accountNumber} (${order.activePayment.accountName})`,
+                      },
+                      {
+                        label: 'Nội dung chuyển khoản',
+                        value: (
+                          <span className="font-semibold">{order.activePayment.reference}</span>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               ) : (
-                <p>Phiên thanh toán không còn hiệu lực. Vui lòng tải lại hồ sơ để cập nhật.</p>
+                <p className="customer-order-inset">
+                  Phiên thanh toán không còn hiệu lực. Vui lòng tải lại hồ sơ để cập nhật.
+                </p>
               )}
               {order.activePayment.demoSimulation &&
                 Date.parse(order.activePayment.expiresAt || '') > now && (
@@ -268,21 +320,23 @@ export default function PrintOrderDetailPage() {
           )}
           <details>
             <summary>Lịch sử thanh toán</summary>
-            {(order.payments ?? []).map((entry) => (
-              <p key={entry.id}>
-                {entry.kind === 'refund' ? 'Hoàn tiền' : 'Thanh toán'} ·{' '}
-                {money(entry.kind === 'refund' ? entry.amount : entry.received)} ·{' '}
-                {paymentStateLabels[entry.status]}
-              </p>
-            ))}
-            {!order.payments?.length && <p>Chưa có giao dịch.</p>}
+            <div className="customer-order-stack">
+              {(order.payments ?? []).map((entry) => (
+                <p key={entry.id} className="customer-order-inset">
+                  {entry.kind === 'refund' ? 'Hoàn tiền' : 'Thanh toán'} ·{' '}
+                  {money(entry.kind === 'refund' ? entry.amount : entry.received)} ·{' '}
+                  {paymentStateLabels[entry.status]}
+                </p>
+              ))}
+              {!order.payments?.length && <p className="customer-order-meta">Chưa có giao dịch.</p>}
+            </div>
           </details>
         </>
       }
     >
       {justCreated && order.status !== 'awaiting_payment' && (
-        <p role="status" className="customer-order-notice">
-          <CheckCircle2 size={18} /> Đơn in ảnh đã được xác nhận thành công.
+        <p role="status" className="customer-order-notice flex items-center gap-2">
+          <CheckCircle2 size={18} aria-hidden="true" /> Đơn in ảnh đã được xác nhận thành công.
         </p>
       )}
       <section className="customer-order-surface">
@@ -303,69 +357,72 @@ export default function PrintOrderDetailPage() {
                 <tr key={item._id}>
                   <td>{item.fileName}</td>
                   <td>
-                    {item.materialName} · {item.sizeName}
-                    <br />
-                    {item.frameName} · {item.glassName}
+                    <div>
+                      {item.materialName} · {item.sizeName}
+                    </div>
+                    <div className="customer-caption">
+                      {item.frameName} · {item.glassName}
+                    </div>
                   </td>
                   <td>
                     {item.quantity} bản{item.freeUnits > 0 && ` (${item.freeUnits} bản miễn phí)`}
                   </td>
-                  <td>{money(item.lineTotal)}</td>
+                  <td>
+                    <CustomerPrice amount={item.lineTotal} />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
-      <section className="customer-order-surface rounded-xl border p-5 space-y-3">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <Truck size={18} /> Thông tin giao nhận & Studio
-        </h2>
+      <section className="customer-order-surface">
+        <h2>Thông tin giao nhận & Studio</h2>
         {order.shipping && (
-          <dl className="space-y-1.5 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">Hình thức</dt>
-              <dd>
-                {order.shipping.deliveryMethod === 'pickup'
-                  ? 'Nhận tại Studio'
-                  : 'Giao hàng tận nơi'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">Người nhận</dt>
-              <dd>
-                {order.shipping.recipientName} · {order.shipping.phone}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">Địa chỉ</dt>
-              <dd className="text-right">{order.shipping.address}</dd>
-            </div>
-            {order.shipping.carrier && (
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Đơn vị vận chuyển</dt>
-                <dd>{order.shipping.carrier}</dd>
-              </div>
-            )}
-            {order.shipping.trackingCode && (
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Mã vận đơn</dt>
-                <dd className="font-semibold">{order.shipping.trackingCode}</dd>
-              </div>
-            )}
-            {order.shipping.estimatedDeliveryAt && (
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Ngày dự kiến giao</dt>
-                <dd>{new Date(order.shipping.estimatedDeliveryAt).toLocaleDateString('vi-VN')}</dd>
-              </div>
-            )}
-            {order.studioNote && (
-              <div className="pt-2 border-t">
-                <dt className="text-muted-foreground">Ghi chú của Studio</dt>
-                <dd>{order.studioNote}</dd>
-              </div>
-            )}
-          </dl>
+          <CustomerPriceBreakdown
+            items={[
+              {
+                label: 'Hình thức',
+                value:
+                  order.shipping.deliveryMethod === 'pickup'
+                    ? 'Nhận tại Studio'
+                    : 'Giao hàng tận nơi',
+              },
+              {
+                label: 'Người nhận',
+                value: `${order.shipping.recipientName} · ${order.shipping.phone}`,
+              },
+              {
+                label: 'Địa chỉ',
+                value: order.shipping.address,
+              },
+              ...(order.shipping.carrier
+                ? [{ label: 'Đơn vị vận chuyển', value: order.shipping.carrier }]
+                : []),
+              ...(order.shipping.trackingCode
+                ? [
+                    {
+                      label: 'Mã vận đơn',
+                      value: <span className="font-semibold">{order.shipping.trackingCode}</span>,
+                    },
+                  ]
+                : []),
+              ...(order.shipping.estimatedDeliveryAt
+                ? [
+                    {
+                      label: 'Ngày dự kiến giao',
+                      value: vietnamDisplayDate(order.shipping.estimatedDeliveryAt),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+        {order.studioNote && (
+          <div className="customer-order-inset">
+            <p className="customer-caption">Ghi chú của Studio</p>
+            <p className="mt-1 whitespace-pre-wrap">{order.studioNote}</p>
+          </div>
         )}
       </section>
 
@@ -377,26 +434,25 @@ export default function PrintOrderDetailPage() {
       )}
       <details>
         <summary>Lịch sử xử lý đơn in</summary>
-        <section className="customer-order-surface rounded-xl border p-5 space-y-3">
-          <h2 className="flex items-center gap-2 font-semibold">
-            <Clock size={18} /> Timeline xử lý đơn
-          </h2>
-          <ol className="space-y-3 text-sm">
+        {order.statusHistory.length ? (
+          <ol className="mt-4 space-y-3">
             {order.statusHistory.map((step) => (
-              <li key={step._id} className="border-l-2 border-primary/40 pl-3">
+              <li key={step._id} className="customer-order-timeline-item">
                 <p className="font-medium">
                   {step.newStatusLabel}
                   {step.trackingCode ? ` · Mã vận đơn: ${step.trackingCode}` : ''}
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  {new Date(step.at).toLocaleString('vi-VN')}
+                <p className="customer-caption">
+                  {new Date(step.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                   {step.updatedByName ? ` · ${step.updatedByName}` : ''}
                 </p>
-                {step.note && <p className="text-xs mt-0.5">{step.note}</p>}
+                {step.note && <p className="mt-1 whitespace-pre-wrap">{step.note}</p>}
               </li>
             ))}
           </ol>
-        </section>
+        ) : (
+          <p className="customer-order-inset mt-4">Chưa có cập nhật xử lý đơn in.</p>
+        )}
       </details>
     </CustomerOrderProfile>
   );
