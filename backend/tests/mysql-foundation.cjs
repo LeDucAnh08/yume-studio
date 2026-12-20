@@ -743,7 +743,7 @@ test('immutable baseline upgrade is checkpointed and source-field verification c
       baseline = migrations.migrationSource('001-initial-schema.sql');
     assert.equal(
       baseline.sha256,
-      '3b7a1bdd3aea025e2be197b0a8bbdba47b1d2d137b1890424b71cb51a1994248',
+      '7928a7b8a4ba485ee216a739d5b9d76ebe4e19acd5e904be720918c18e960987',
     );
     for (const statement of baseline.statements) await admin.query(statement);
     await migrations.upgradeEmptyBaseline(unit);

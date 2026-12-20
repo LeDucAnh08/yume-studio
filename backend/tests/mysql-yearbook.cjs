@@ -39,8 +39,13 @@ before(async () => {
     'CREATE DATABASE `' + database + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci',
   );
   await admin.changeUser({ database });
-  await migrations.applyFreshSchema(new db.SqlUnit(admin));
-  await migrations.upgradeEmailSchema(new db.SqlUnit(admin));
+  const unit = new db.SqlUnit(admin);
+  await migrations.applyFreshSchema(unit);
+  await migrations.upgradeEmailSchema(unit);
+  await migrations.upgradeSaleSchema(unit);
+  await migrations.upgradeClassCrmSchema(unit);
+  await migrations.upgradeClassFeedbackSchema(unit);
+  await migrations.upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     MYSQL_HOST: '127.0.0.1',
     MYSQL_PORT: String(state.port),
