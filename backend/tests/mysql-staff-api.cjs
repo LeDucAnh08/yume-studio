@@ -6,7 +6,16 @@ const fs = require('node:fs'),
 const mysql = require('mysql2/promise');
 require('ts-node/register/transpile-only');
 const db = require('../src/mysql/database'),
-  { applyFreshSchema } = require('../src/mysql/migrations'),
+  {
+    applyFreshSchema,
+    upgradeSaleSchema,
+    upgradeEmailSchema,
+    upgradePrintSchema,
+    upgradeClassCrmSchema,
+    upgradeClassFeedbackSchema,
+    upgradeCostumeCompensationSchema,
+    upgradeClassDepositPackageSchema,
+  } = require('../src/mysql/migrations'),
   { createSqlApp } = require('../src/mysql/app');
 const root = path.resolve(__dirname, '../..'),
   database = 'studio_mysql_test_' + crypto.randomBytes(8).toString('hex');
@@ -64,7 +73,15 @@ before(async () => {
     'CREATE DATABASE `' + database + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci',
   );
   await connection.changeUser({ database });
-  await applyFreshSchema(new db.SqlUnit(connection));
+  const unit = new db.SqlUnit(connection);
+  await applyFreshSchema(unit);
+  await upgradeSaleSchema(unit);
+  await upgradeEmailSchema(unit);
+  await upgradePrintSchema(unit);
+  await upgradeClassCrmSchema(unit);
+  await upgradeClassFeedbackSchema(unit);
+  await upgradeCostumeCompensationSchema(unit);
+  await upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     DB_ENGINE: 'mysql',
     NODE_ENV: 'test',

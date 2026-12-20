@@ -9,7 +9,15 @@ const bcrypt = require('bcryptjs');
 process.env.TS_NODE_PROJECT = path.resolve(__dirname, '../tsconfig.json');
 require('ts-node/register/transpile-only');
 const db = require('../src/mysql/database');
-const { applyFreshSchema, upgradeSaleSchema } = require('../src/mysql/migrations');
+const {
+  applyFreshSchema,
+  upgradeSaleSchema,
+  upgradeEmailSchema,
+  upgradeClassCrmSchema,
+  upgradeClassFeedbackSchema,
+  upgradeCostumeCompensationSchema,
+  upgradeClassDepositPackageSchema,
+} = require('../src/mysql/migrations');
 const { createSqlApp } = require('../src/mysql/app');
 const root = path.resolve(__dirname, '../..');
 const database = 'studio_mysql_test_' + crypto.randomBytes(8).toString('hex');
@@ -32,9 +40,15 @@ before(async () => {
     'CREATE DATABASE `' + database + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci',
   );
   await connection.changeUser({ database });
-  await applyFreshSchema(new db.SqlUnit(connection));
-  await upgradeSaleSchema(new db.SqlUnit(connection));
-  await upgradeSaleSchema(new db.SqlUnit(connection));
+  const unit = new db.SqlUnit(connection);
+  await applyFreshSchema(unit);
+  await upgradeSaleSchema(unit);
+  await upgradeSaleSchema(unit);
+  await upgradeEmailSchema(unit);
+  await upgradeClassCrmSchema(unit);
+  await upgradeClassFeedbackSchema(unit);
+  await upgradeCostumeCompensationSchema(unit);
+  await upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     NODE_ENV: 'test',
     DB_ENGINE: 'mysql',
