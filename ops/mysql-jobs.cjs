@@ -3,7 +3,7 @@ const root=path.resolve(__dirname,'..'),r=createRequire(path.join(root,'backend/
 async function main(command){
   Object.assign(process.env,r('dotenv').parse(fs.readFileSync(path.join(root,'backend/.env'))));
   process.env.TS_NODE_PROJECT=path.join(root,'backend/tsconfig.json');r('ts-node/register/transpile-only');
-  const db=require('../backend/src/mysql/database'),jobs=require('../backend/src/mysql/jobs');
+  const db=require('../backend/src/mysql/database'),jobs=require('../backend/src/modules/jobs/jobs.service');
   try{
     if(db.databaseEngine()!=='mysql')throw new Error('SQL worker control requires configured DB_ENGINE=mysql');
     const identity=await db.initializeSql();if(process.env.MYSQL_PRIMARY_FINGERPRINT!==identity.fingerprint)throw new Error('Worker target fingerprint mismatch');

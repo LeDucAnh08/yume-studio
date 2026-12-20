@@ -10,10 +10,11 @@ const sharp=require('sharp');
 require('ts-node/register/transpile-only');
 const db=require('../src/mysql/database');
 const {applyFreshSchema,upgradeEmailSchema}=require('../src/mysql/migrations');
-const {albumRoutes,sharedAlbumRoutes,executeAlbumCommand,publishDriveDelivery}=require('../src/mysql/albums');
-const {deliveryRoutes}=require('../src/mysql/deliveries');
+const {albumRoutes,sharedAlbumRoutes}=require('../src/modules/albums/albums.routes');
+const {executeAlbumCommand,publishDriveDelivery}=require('../src/modules/albums/albums.service');
+const {deliveryRoutes}=require('../src/modules/albums/deliveries.routes');
 const {sqlError}=require('../src/mysql/http');
-const jobs=require('../src/mysql/jobs');
+const jobs=require('../src/modules/jobs/jobs.service');
 const root=path.resolve(__dirname,'../..');
 const database='studio_mysql_test_'+crypto.randomBytes(8).toString('hex');
 const media=path.join(root,'.workflow-tools/mysql-test-media',database);
@@ -165,7 +166,7 @@ jobTest('real BullMQ dispatch on isolated Redis 6386 completes the durable SQL o
     assert.equal((await db.readSql(u=>u.one('SELECT version FROM albums WHERE order_id=?',[orders.yearbook]))).version,current.version+1);
     const {spawn}=require('node:child_process');
     process.env.EMAIL_ENABLED='true';
-    try {await db.transaction(u=>require('../src/mysql/email').enqueueOrderStateEmail(u,orders.concept,'order_changed','worker-notice-check','Thay đổi đã có hiệu lực.'));}
+    try {await db.transaction(u=>require('../src/modules/notifications/email').enqueueOrderStateEmail(u,orders.concept,'order_changed','worker-notice-check','Thay đổi đã có hiệu lực.'));}
     finally {process.env.EMAIL_ENABLED='false';}
     const child=spawn(process.execPath,['dist/workers/main.js'],{cwd:path.join(root,'backend'),env:{...process.env,EMAIL_ENABLED:'true',DB_ENGINE:'mysql',MYSQL_PRIMARY_FINGERPRINT:db.sqlIdentity().fingerprint},windowsHide:true,stdio:['ignore','pipe','pipe','ipc']});
     let logs='';child.stdout.on('data',chunk=>{logs+=chunk;});child.stderr.on('data',chunk=>{logs+=chunk;});

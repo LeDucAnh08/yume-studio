@@ -320,7 +320,7 @@ async function rehearse(snap,plan) {
     after.foreignKeys=after.foreignKeys.map(fk=>({...fk,child:canonical[fk.child.toLowerCase()],parent:canonical[fk.parent.toLowerCase()]}));
     await assertForeignKeys(unit,after);verifyRetained(snap,plan,after);
     // The retained expired order can still be rendered after its MT assignment is removed.
-    const {loadConceptOrder,conceptOrderDto}=require('../backend/src/mysql/conceptOrderStore');
+    const {loadConceptOrder,conceptOrderDto}=require('../backend/src/modules/conceptOrders/conceptOrderStore');
     for(const order of after.data.concept_orders.filter(row=>['expired','cancelled'].includes(row.status))) {
       const parent=after.data.orders.find(row=>String(row.id)===String(order.order_id));
       const owner=after.data.users.find(row=>String(row.id)===String(parent.client_id));

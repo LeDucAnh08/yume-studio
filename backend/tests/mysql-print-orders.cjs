@@ -9,7 +9,8 @@ const jwt = require('jsonwebtoken');
 require('ts-node/register/transpile-only');
 const db = require('../src/mysql/database');
 const migrations = require('../src/mysql/migrations');
-const { sqlPrintOrderRoutes, expireSqlPrintOrders } = require('../src/mysql/printOrders');
+const { sqlPrintOrderRoutes } = require('../src/modules/print/printOrders.routes');
+const { expireSqlPrintOrders } = require('../src/modules/print/printOrders.service');
 const { sqlError } = require('../src/mysql/http');
 const root = path.resolve(__dirname, '../..');
 const database = 'studio_mysql_test_' + crypto.randomBytes(8).toString('hex');
@@ -112,7 +113,7 @@ before(async () => {
     });
   });
   const app = express();
-  app.use('/payments', require('../src/mysql/sepay').paymentRoutes());
+  app.use('/payments', require('../src/modules/payments/sepay.routes').paymentRoutes());
   app.use(express.json());
   app.use('/print', sqlPrintOrderRoutes());
   app.use(sqlError);

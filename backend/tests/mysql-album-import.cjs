@@ -10,7 +10,7 @@ const {applyFreshSchema}=require('../src/mysql/migrations');
 const {ImportPlan,loadImportPlan}=require('../src/mysql/importPlan');
 const {addAlbumImport}=require('../src/mysql/albumImport');
 const {addMoneyImport}=require('../src/mysql/moneyImport');
-const {resolveRevision}=require('../src/mysql/albumStore');
+const {resolveRevision}=require('../src/modules/albums/albumStore');
 const root=path.resolve(__dirname,'../..'),database='studio_mysql_test_'+crypto.randomBytes(8).toString('hex');
 let connection,unit;
 before(async()=>{const state=JSON.parse(fs.readFileSync(path.join(root,'.workflow-tools/mysql-local/instance.json'),'utf8'));assert.equal(state.kind,'studio-project-mysql-local');assert.equal(state.root,root);const ca=fs.readFileSync(path.join(root,'.workflow-tools/mysql-local/data/ca.pem'),'utf8');connection=await mysql.createConnection({host:'127.0.0.1',port:state.port,user:'root',password:state.rootPassword,ssl:{ca,rejectUnauthorized:true}});assert.match(database,/^studio_mysql_test_[a-f0-9]{16}$/);await connection.query('CREATE DATABASE `'+database+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci');await connection.changeUser({database});unit=new db.SqlUnit(connection);await applyFreshSchema(unit);});

@@ -330,7 +330,7 @@ test('Changed prices cannot be silently accepted and leave no partial order', as
   await connection.query('UPDATE yearbook_packages SET price_per_member=100000 WHERE id=?', [pkg]);
 });
 test('Concept and rental proposals use original checkout, ownership and payment gates', async () => {
-  const { rentalPolicy } = require('../src/mysql/rentalStore');
+  const { rentalPolicy } = require('../src/modules/rentals/rentalStore');
   for (const [serviceType, payload] of [
     [
       'concept',
@@ -488,7 +488,7 @@ test('Operator completion rejects changed prices and inactive customers without 
 });
 
 test('Operator-created concept and rental orders retain ownership, resource checks and audit identity', async () => {
-  const { rentalPolicy } = require('../src/mysql/rentalStore');
+  const { rentalPolicy } = require('../src/modules/rentals/rentalStore');
   for (const [serviceType, payload] of [
     [
       'concept',

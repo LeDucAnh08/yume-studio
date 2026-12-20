@@ -114,12 +114,12 @@ async function audit(name = 'audit-before.json') {
 const SEED = 'manual-test:mysql:v1',
   DAY = 86400000,
   HOUR = 3600000;
-const { postPayment, createPaymentRequest } = require('../backend/src/mysql/payments');
-const { conceptPackageDto, packageDto } = require('../backend/src/mysql/catalog');
-const { rentalPolicy, dayString } = require('../backend/src/mysql/rentalStore');
-const { loadYearbook } = require('../backend/src/mysql/yearbookStore');
-const { replaceYearbookRoster, yearbookClass } = require('../backend/src/mysql/yearbookRoster');
-const { deliveryFile, deliveryDirectory } = require('../backend/src/mysql/albumTransport');
+const { postPayment, createPaymentRequest } = require('../backend/src/modules/payments/payments');
+const { conceptPackageDto, packageDto } = require('../backend/src/modules/catalog/catalog');
+const { rentalPolicy, dayString } = require('../backend/src/modules/rentals/rentalStore');
+const { loadYearbook } = require('../backend/src/modules/yearbook/yearbookStore');
+const { replaceYearbookRoster, yearbookClass } = require('../backend/src/modules/yearbook/yearbookRoster');
+const { deliveryFile, deliveryDirectory } = require('../backend/src/modules/albums/albumTransport');
 const J = JSON.stringify,
   hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const now = () => new Date(),
@@ -249,7 +249,7 @@ async function prepare() {
         ),
       ),
     ];
-    const transport = require('../backend/src/mysql/albumTransport');
+    const transport = require('../backend/src/modules/albums/albumTransport');
     const captured = await transport.listDriveFolders(urls);
     assert(
       captured.images.length >= 12,
@@ -1019,7 +1019,7 @@ async function seedYearbook(spec, code = spec[0]) {
           order_id: id,
           class_id: classId,
           position: i,
-          ...require('../backend/src/mysql/yearbookRoster').normalizeYearbookMember(member),
+          ...require('../backend/src/modules/yearbook/yearbookRoster').normalizeYearbookMember(member),
           created_at: created,
           updated_at: now(),
         })),
@@ -1065,7 +1065,7 @@ async function seedYearbook(spec, code = spec[0]) {
       'More crew needed for selected package',
     );
     if (life === 'awaiting_deposit')
-      await require('../backend/src/mysql/yearbookResources').yearbookCrewAvailable(
+      await require('../backend/src/modules/yearbook/yearbookResources').yearbookCrewAvailable(
         u,
         team,
         start,
@@ -1252,7 +1252,7 @@ async function seedConcept(spec, code = spec[0]) {
         acceptedAt: created,
       };
     if (awaiting) {
-      const resources = require('../backend/src/mysql/conceptOrderStore');
+      const resources = require('../backend/src/modules/conceptOrders/conceptOrderStore');
       if (
         !(await resources.studioAvailable(u, start, end, id)) ||
         !(await resources.photographerFree(u, accounts.an.id, start, end, id))
@@ -1423,7 +1423,7 @@ async function seedRental(spec, code = spec[0]) {
               ? 'returned'
               : state;
     if (awaiting)
-      await require('../backend/src/mysql/rentalStore').ensureRentalStock(
+      await require('../backend/src/modules/rentals/rentalStore').ensureRentalStock(
         u,
         {
           pricingMode: 'daily',
@@ -1880,7 +1880,7 @@ async function repairWorkflowGaps() {
           row.id,
         ])
       ).map((person) => String(person.user_id));
-    await require('../backend/src/mysql/yearbookResources').yearbookCrewAvailable(
+    await require('../backend/src/modules/yearbook/yearbookResources').yearbookCrewAvailable(
       u,
       team,
       start,

@@ -4,7 +4,7 @@ const crypto=require('node:crypto');
 const path=require('node:path');
 const sharp=require('sharp');
 require('ts-node/register/transpile-only');
-const transport=require('../src/mysql/albumTransport');
+const transport=require('../src/modules/albums/albumTransport');
 test('SQL album Drive transport accepts only validated folder IDs and frozen image bytes',async()=>{
   assert.deepEqual(transport.parseDriveFolder('https://drive.google.com/drive/folders/folder123456789?resourcekey=key123456789'),{id:'folder123456789',resourceKey:'key123456789'});
   for(const url of ['http://drive.google.com/drive/folders/folder123456789','https://evil.example/drive/folders/folder123456789','file:///etc/passwd','https://drive.google.com/drive/folders/x']) assert.throws(()=>transport.parseDriveFolder(url));

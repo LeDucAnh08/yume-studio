@@ -10,13 +10,13 @@ import {
   executeSqlAlbumOperation,
   closeSqlQueues,
   setSqlWorkerInstance,
-} from './jobs';
-import { expireConceptOrdersSql } from './conceptOrders';
-import { expireRentalOrdersSql } from './rentals';
-import { expireYearbookBookings } from './yearbook';
-import { cleanupSqlDeliveryPhotos } from './deliveries';
-import { expireSqlPrintOrders } from './printOrders';
-import { dispatchSqlEmails, processSqlEmail, sqlEmailConfig } from './email';
+} from '../modules/jobs/jobs.service';
+import { expireConceptOrdersSql } from '../modules/conceptOrders/conceptOrders.service';
+import { expireRentalOrdersSql } from '../modules/rentals/rentals.service';
+import { expireYearbookBookings } from '../modules/yearbook/yearbook.service';
+import { cleanupSqlDeliveryPhotos } from '../modules/albums/deliveries.service';
+import { expireSqlPrintOrders } from '../modules/print/printOrders.service';
+import { dispatchSqlEmails, processSqlEmail, sqlEmailConfig } from '../modules/notifications/email';
 
 export async function sqlMaintenance() {
   await assertSqlRuntime();
