@@ -193,10 +193,10 @@ async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: 
 
 export function saleProposalRoutes() {
   const router = Router();
-  router.use(sqlProtect, roles(0, 1, 6, 7));
+  router.use(sqlProtect, roles(1, 6, 7));
   router.get(
     '/dashboard',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (_req, res) => {
       const data = await readSql(async (unit) => {
         const row = await unit.one(`SELECT
@@ -213,7 +213,7 @@ export function saleProposalRoutes() {
   );
   router.get(
     '/customers',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       const search = text(req.query.search || '', 100, false);
       const result = await readSql(async (unit) => {
@@ -274,14 +274,14 @@ export function saleProposalRoutes() {
   );
   router.post(
     '/',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       if (!services.includes(req.body.serviceType))
         throw new SqlProblem(400, 'Chọn dịch vụ hợp lệ.');
       const payload = payloadInput(req.body.payload),
         editorState = req.body.editorState == null ? null : payloadInput(req.body.editorState);
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const clientId = await unit.resolve('users', req.body.clientId, ['users']);
         const client = await unit.one('SELECT role_id,is_active FROM users WHERE id=? FOR UPDATE', [
           clientId,
@@ -319,10 +319,10 @@ export function saleProposalRoutes() {
   );
   router.delete(
     '/:id',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const row = await load(unit, req.params.id, user, true);
         if (row.version !== req.body.expectedVersion)
           throw new SqlProblem(409, 'Yêu cầu đã thay đổi. Vui lòng tải lại phiên bản mới.');
@@ -352,7 +352,7 @@ export function saleProposalRoutes() {
         const user = await lockActor(
           unit,
           actor(req),
-          ['confirm', 'decline'].includes(action) ? [6] : [0, 1, 7],
+          ['confirm', 'decline'].includes(action) ? [6] : [1, 7],
           pending ? [String(pending.client_id)] : [],
         );
         const row = await load(unit, req.params.id, user, true);

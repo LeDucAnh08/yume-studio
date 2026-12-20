@@ -150,10 +150,12 @@ export function sqlPrintCatalogRoutes() {
     '/',
     handle(async (req, res) => {
       const includeInactive =
-        actor(req).roles.some((r) => r === 0 || r === 1) && req.query.includeInactive === 'true';
+        actor(req).roles.some((r) => r === 1) && req.query.includeInactive === 'true';
       const data = await transaction(async (unit) => {
         await ensureSqlPrintCatalog(unit);
-        const where = includeInactive ? 'WHERE deleted_at IS NULL' : 'WHERE deleted_at IS NULL AND active=1';
+        const where = includeInactive
+          ? 'WHERE deleted_at IS NULL'
+          : 'WHERE deleted_at IS NULL AND active=1';
         const load = async (kind: PrintCatalogKind) => {
           const rows = await unit.rows(
             `SELECT * FROM ${TABLES[kind]} ${where} ORDER BY display_order, name, id`,
@@ -174,7 +176,7 @@ export function sqlPrintCatalogRoutes() {
 
   router.post(
     '/upload-image',
-    roles(0, 1),
+    roles(1),
     upload.single('image'),
     handle(async (req, res) => {
       if (!req.file) throw new SqlProblem(400, 'Vui lòng chọn tệp ảnh minh họa.');
@@ -193,9 +195,13 @@ export function sqlPrintCatalogRoutes() {
       const kind = parseKind(req.params.kind);
       const body = req.body || {};
       const name = typeof body.name === 'string' ? body.name.trim() : '';
-      if (!name || name.length > 160) throw new SqlProblem(400, 'Vui lòng nhập tên lựa chọn hợp lệ.');
+      if (!name || name.length > 160)
+        throw new SqlProblem(400, 'Vui lòng nhập tên lựa chọn hợp lệ.');
       const price = integer(
-        body[kind === 'products' ? 'basePrice' : 'extraPrice'] ?? body.extraPrice ?? body.basePrice ?? 0,
+        body[kind === 'products' ? 'basePrice' : 'extraPrice'] ??
+          body.extraPrice ??
+          body.basePrice ??
+          0,
         'Giá',
         0,
         100_000_000,
@@ -205,13 +211,14 @@ export function sqlPrintCatalogRoutes() {
       const imageUrl = safeImageUrl(body.imageUrl);
 
       const saved = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const table = TABLES[kind];
         const id = editing ? await unit.resolve(table, req.params.id, [COLLECTIONS[kind]]) : null;
         if (id) {
-          const old = await unit.one(`SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`, [
-            id,
-          ]);
+          const old = await unit.one(
+            `SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
+            [id],
+          );
           if (!old) throw new SqlProblem(404, 'Không tìm thấy mục danh mục in.');
         }
         const now = new Date();
@@ -227,7 +234,9 @@ export function sqlPrintCatalogRoutes() {
             typeof body.description === 'string' ? body.description.trim().slice(0, 1000) : '';
           row.base_price = price;
           row.default_material_id = body.defaultMaterial
-            ? await unit.resolve('print_materials', entityId(body.defaultMaterial), ['print_materials'])
+            ? await unit.resolve('print_materials', entityId(body.defaultMaterial), [
+                'print_materials',
+              ])
             : null;
           row.default_size_id = body.defaultSize
             ? await unit.resolve('print_sizes', entityId(body.defaultSize), ['print_sizes'])
@@ -254,7 +263,11 @@ export function sqlPrintCatalogRoutes() {
         const target =
           id || (await unit.insert(table, { ...row, deleted_at: null, created_at: now }));
         if (id) await unit.update(table, 'id', id, row);
-        return optionDto(unit, kind, (await unit.one(`SELECT * FROM ${table} WHERE id=?`, [target]))!);
+        return optionDto(
+          unit,
+          kind,
+          (await unit.one(`SELECT * FROM ${table} WHERE id=?`, [target]))!,
+        );
       }, true);
       sendResponse(
         res,
@@ -265,20 +278,21 @@ export function sqlPrintCatalogRoutes() {
       );
     });
 
-  router.post('/:kind', roles(0, 1), saveOption(false));
-  router.put('/:kind/:id', roles(0, 1), saveOption(true));
+  router.post('/:kind', roles(1), saveOption(false));
+  router.put('/:kind/:id', roles(1), saveOption(true));
   router.delete(
     '/:kind/:id',
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const kind = parseKind(req.params.kind);
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const table = TABLES[kind];
         const id = await unit.resolve(table, req.params.id, [COLLECTIONS[kind]]);
-        const old = await unit.one(`SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`, [
-          id,
-        ]);
+        const old = await unit.one(
+          `SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
+          [id],
+        );
         if (!old) throw new SqlProblem(404, 'Không tìm thấy mục danh mục in.');
         await unit.update(table, 'id', id, {
           deleted_at: new Date(),

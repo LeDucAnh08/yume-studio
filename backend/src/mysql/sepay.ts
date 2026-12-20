@@ -699,7 +699,7 @@ export function paymentRoutes() {
       next();
     },
     sqlProtect,
-    roles(0, 1, 6),
+    roles(1, 6),
     jsonBody({ limit: '2kb' }),
     handle(async (req, res) => {
       const reference = req.body?.reference,
@@ -713,7 +713,7 @@ export function paymentRoutes() {
         throw new SqlProblem(400, 'Mã thanh toán hoặc khóa gửi không hợp lệ.');
       const result = await transaction(async (unit) => {
         if (!paymentSimulationEnabled()) throw new SqlProblem(404, 'Không có chức năng này.');
-        const by = await lockActor(unit, actor(req), [0, 1, 6]),
+        const by = await lockActor(unit, actor(req), [1, 6]),
           print = reference.startsWith('PRIN'),
           request = print
             ? await unit.one(
@@ -841,7 +841,7 @@ export function paymentRoutes() {
   router.get(
     '/sepay/receipts',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const page = integer(req.query.page ?? 1, 'Trang', 1, 100000),
         limit = integer(req.query.limit ?? 20, 'Số dòng', 1, 50);
@@ -868,12 +868,12 @@ export function paymentRoutes() {
     '/sepay/receipts/:id/resolve-rental',
     jsonBody({ limit: '4kb' }),
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const by = actor(req),
         note = text(req.body?.note, 1000);
       await transaction(async (unit) => {
-        await lockActor(unit, by, [0, 1]);
+        await lockActor(unit, by, [1]);
         const id = await unit.resolve('sepay_receipts', req.params.id, ['sepayreceipts']),
           orderId = await unit.resolve('orders', req.body?.rentalId, ['rentalorders']),
           receipt = await unit.one('SELECT * FROM sepay_receipts WHERE id=? FOR UPDATE', [id]);

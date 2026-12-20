@@ -29,7 +29,7 @@ async function dto(unit: SqlUnit, row: Record<string, any>) {
 }
 export function feedbackRoutes() {
   const router = Router();
-  router.use(sqlProtect, roles(0, 1));
+  router.use(sqlProtect, roles(1));
   router.get(
     '/',
     handle(async (req, res) => {
@@ -65,7 +65,7 @@ export function feedbackRoutes() {
       if (req.body?.isRead !== undefined && typeof req.body.isRead !== 'boolean')
         throw new SqlProblem(400, 'Trạng thái đã đọc không hợp lệ.');
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = await unit.resolve('feedback', req.params.id, ['feedbacks']),
           row = await unit.one('SELECT * FROM feedback WHERE id=? FOR UPDATE', [id]);
         if (!row) throw new SqlProblem(404, 'Không tìm thấy đánh giá.');
@@ -82,7 +82,7 @@ export function feedbackRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = await unit.resolve('feedback', req.params.id, ['feedbacks']),
           row = await unit.one('SELECT * FROM feedback WHERE id=? FOR UPDATE', [id]);
         if (!row) throw new SqlProblem(404, 'Không tìm thấy đánh giá.');

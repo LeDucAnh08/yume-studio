@@ -5,7 +5,7 @@ import { paymentRequestsForOrder } from './payments';
 import { dayString, ensureRentalStock } from './rentalStore';
 import { enqueueOrderStateEmail } from './email';
 
-export const adminConcept = (by: SqlActor) => by.roles.some((role) => role === 0 || role === 1);
+export const adminConcept = (by: SqlActor) => by.roles.some((role) => role === 1);
 export const ownerConcept = (order: any, by: SqlActor) => order.clientSqlId === by.sqlId;
 export const assignedConcept = (order: any, by: SqlActor) =>
   [order.photographerSqlId, order.editorSqlId].includes(by.sqlId);

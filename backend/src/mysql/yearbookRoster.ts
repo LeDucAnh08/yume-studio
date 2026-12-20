@@ -12,7 +12,7 @@ export async function defaultSuperadminUser(unit: SqlUnit) {
   );
   if (byUsername) return byUsername;
   return unit.one<{ id: string; name: string; username: string }>(
-    'SELECT CAST(id AS CHAR) AS id, name, username FROM users WHERE role_id=0 AND is_active=1 ORDER BY id LIMIT 1',
+    'SELECT CAST(id AS CHAR) AS id, name, username FROM users WHERE role_id=1 AND is_active=1 ORDER BY id LIMIT 1',
   );
 }
 

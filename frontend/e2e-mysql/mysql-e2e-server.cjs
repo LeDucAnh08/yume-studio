@@ -117,7 +117,7 @@ async function main() {
     const now = new Date();
     const adminHash = await bcrypt.hash('E2eAdmin123!', 10);
     await tx.insert('users', {
-      role_id: 0,
+      role_id: 1,
       username: 'e2e.admin',
       name: 'E2E Admin',
       password_hash: adminHash,

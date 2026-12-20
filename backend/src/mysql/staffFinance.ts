@@ -166,8 +166,8 @@ async function transactionInput(unit: SqlUnit, body: any) {
 export function financeRoutes() {
   const categories = Router(),
     transactions = Router();
-  categories.use(sqlProtect, roles(0, 1));
-  transactions.use(sqlProtect, roles(0, 1));
+  categories.use(sqlProtect, roles(1));
+  transactions.use(sqlProtect, roles(1));
   categories.get(
     '/',
     handle(async (req, res) =>
@@ -191,7 +191,7 @@ export function financeRoutes() {
     '/',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1]),
+        const user = await lockActor(unit, actor(req), [1]),
           id = await unit.insert('finance_categories', {
             name: text(req.body.name, 255),
             type: financeType(req.body.type),
@@ -209,7 +209,7 @@ export function financeRoutes() {
     '/:id',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const row = await categoryRow(unit, req.params.id, true),
           update: Record<string, any> = { updated_at: new Date() };
         if ('name' in req.body) update.name = text(req.body.name, 255);
@@ -225,7 +225,7 @@ export function financeRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const row = await categoryRow(unit, req.params.id, true);
         if (
           await unit.one('SELECT id FROM finance_transactions WHERE category_id=? LIMIT 1', [
@@ -323,7 +323,7 @@ export function financeRoutes() {
     '/',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1]),
+        const user = await lockActor(unit, actor(req), [1]),
           row = await transactionInput(unit, req.body);
         for (const key of ['type', 'amount', 'category_id', 'transaction_at'])
           if (row[key] === undefined)
@@ -345,7 +345,7 @@ export function financeRoutes() {
       '/:id',
       handle(async (req, res) => {
         const result = await transaction(async (unit) => {
-          await lockActor(unit, actor(req), [0, 1]);
+          await lockActor(unit, actor(req), [1]);
           const row = await load(unit, req.params.id, true);
           if (row.payment_id)
             throw new SqlProblem(409, 'Bản ghi thanh toán phải thay đổi qua luồng của đơn.');

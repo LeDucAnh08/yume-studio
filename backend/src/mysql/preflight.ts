@@ -93,7 +93,7 @@ export function preflight(snapshot: SourceSnapshot, choices: MigrationChoices = 
     if (
       !Array.isArray(user.roles) ||
       user.roles.length !== 1 ||
-      ![0, 1, 3, 6].includes(user.roles[0])
+      ![1, 3, 6, 7].includes(user.roles[0])
     )
       add('users', user, 'roles', 'singular_active_role_required');
     if (typeof user.username !== 'string' || usernames.has(user.username))

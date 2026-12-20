@@ -645,7 +645,7 @@ export function conceptOrderRoutes() {
   );
   router.get(
     '/staff',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (_req, res) => {
       sendResponse(
         res,
@@ -670,7 +670,7 @@ export function conceptOrderRoutes() {
   );
   router.get(
     '/calendar-holds',
-    roles(0, 1, 3, 7),
+    roles(1, 3, 7),
     handle(async (req, res) => {
       const by = actor(req);
       sendResponse(

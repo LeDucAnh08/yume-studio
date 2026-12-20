@@ -297,7 +297,7 @@ export function portfolioRoutes() {
           throw error;
         }
         if (
-          !user.roles.some((role) => [0, 1].includes(role)) &&
+          !user.roles.some((role) => [1].includes(role)) &&
           (user.sqlId !== found.photographerId || !user.roles.includes(3))
         )
           throw new SqlProblem(404, 'Không tìm thấy ảnh.');
@@ -545,7 +545,7 @@ export function portfolioRoutes() {
   router.get(
     '/:id/concepts',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) =>
       sendResponse(
         res,
@@ -560,7 +560,7 @@ export function portfolioRoutes() {
   router.put(
     '/:id/concepts',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const rawIds = req.body?.conceptIds;
       if (
@@ -571,7 +571,7 @@ export function portfolioRoutes() {
         throw new SqlProblem(400, 'Danh sách concept phân công không hợp lệ.');
       const uniqueInputIds = [...new Set(rawIds.map((v) => v.trim()).filter(Boolean))];
       const data = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const photographerSqlId = await unit.resolve('users', req.params.id, ['users']);
         const person = await unit.one('SELECT id FROM users WHERE id=? AND role_id=3 FOR UPDATE', [
           photographerSqlId,
@@ -616,7 +616,7 @@ export function portfolioRoutes() {
   router.get(
     '/portfolio-reviews',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const page = integer(req.query.page ?? 1, 'Trang', 1, 100000),
         limit = integer(req.query.limit ?? 20, 'Số bản ghi', 1, 50),
@@ -657,7 +657,7 @@ export function portfolioRoutes() {
   router.get(
     '/portfolio-reviews/:id',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const result = await readSql(async (unit) => {
         const content = await contentRow(
@@ -691,7 +691,7 @@ export function portfolioRoutes() {
     router.post(
       `/portfolio-reviews/:id/${decision}`,
       sqlProtect,
-      roles(0, 1),
+      roles(1),
       handle(async (req, res) => {
         const note = text(req.body.reviewNote ?? '', 1000, decision === 'reject');
         const owner = await transaction(async (unit) => {
@@ -706,7 +706,7 @@ export function portfolioRoutes() {
             [initial.profile_id],
           );
           if (!owner) throw new SqlProblem(404, 'Không tìm thấy hồ sơ.');
-          await lockActor(unit, actor(req), [0, 1], [owner.photographer_id]);
+          await lockActor(unit, actor(req), [1], [owner.photographer_id]);
           const profile = await unit.one(
             'SELECT p.*,u.is_active,u.role_id FROM photographer_profiles p JOIN users u ON u.id=p.photographer_id WHERE p.id=? FOR UPDATE',
             [initial.profile_id],

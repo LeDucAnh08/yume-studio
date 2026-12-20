@@ -556,11 +556,11 @@ export function yearbookRoutes() {
     const result = await readSql((unit) => yearbookFeed(unit, actor(req), req.query));
     sendResponse(res, 200, true, 'OK', result.data, result.pagination);
   });
-  workflows.get('/', roles(0, 1, 3, 6, 7), listWorkflow);
-  bookings.get('/workflow', roles(0, 1, 3, 6, 7), listWorkflow);
+  workflows.get('/', roles(1, 3, 6, 7), listWorkflow);
+  bookings.get('/workflow', roles(1, 3, 6, 7), listWorkflow);
   bookings.get(
     '/notifications',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const user = actor(req),
         admin = isOperator(user),
@@ -584,7 +584,7 @@ export function yearbookRoutes() {
   );
   bookings.post(
     '/notifications/read',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const at = new Date(req.body.at);
       requireState(
@@ -593,7 +593,7 @@ export function yearbookRoutes() {
         400,
       );
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1, 6]);
+        await lockActor(unit, actor(req), [1, 6]);
         await unit.execute(
           'UPDATE users SET notification_read_at=GREATEST(COALESCE(notification_read_at,?),?) WHERE id=?',
           [at, at, actor(req).sqlId],
@@ -604,7 +604,7 @@ export function yearbookRoutes() {
   );
   bookings.get(
     '/',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
       const user = actor(req),
@@ -655,11 +655,11 @@ export function yearbookRoutes() {
       ),
     );
   });
-  bookings.get('/workflow/:id', roles(0, 1, 3, 6, 7), getWorkflow);
-  bookings.get('/:id/workflow', roles(0, 1, 3, 6, 7), getWorkflow);
+  bookings.get('/workflow/:id', roles(1, 3, 6, 7), getWorkflow);
+  bookings.get('/:id/workflow', roles(1, 3, 6, 7), getWorkflow);
   bookings.post(
     '/:id/workflow/actions',
-    roles(0, 1, 3, 6, 7),
+    roles(1, 3, 6, 7),
     handle(async (req, res) =>
       sendResponse(
         res,
@@ -737,7 +737,7 @@ export function yearbookRoutes() {
   );
   bookings.patch(
     '/:id/review',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       const status = req.body.status,
         note = text(req.body.note, 2000);
@@ -756,7 +756,7 @@ export function yearbookRoutes() {
         return;
       }
       await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]),
+        const user = await lockActor(unit, actor(req), [1, 7]),
           row = await loadYearbook(unit, req.params.id, true);
         requireState(
           row.intake_status === 'pending' && +new Date(row.requested_start_at) > Date.now(),
@@ -793,11 +793,11 @@ export function yearbookRoutes() {
   );
   bookings.patch(
     '/:id/costume-hold/release',
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const note = text(req.body.note, 2000);
       const row = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1]),
+        const user = await lockActor(unit, actor(req), [1]),
           row = await loadYearbook(unit, req.params.id, true);
         const affected = await unit.execute(
           "UPDATE costume_reservations SET status='released',released_at=UTC_TIMESTAMP(3),release_reason=? WHERE order_id=? AND phase='intake' AND status IN ('temporary','approved')",
@@ -816,7 +816,7 @@ export function yearbookRoutes() {
   );
   bookings.get(
     '/:id',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const result = await readSql(async (unit) => {
         const row = await loadYearbook(unit, req.params.id);

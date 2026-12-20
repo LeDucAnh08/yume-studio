@@ -5,8 +5,7 @@ import { vietnamDate } from './catalog';
 import { paymentRequestsForOrder } from './payments';
 
 export type YearbookRow = Record<string, any>;
-export const isYearbookAdmin = (user: SqlActor) =>
-  user.roles.some((role) => role === 0 || role === 1);
+export const isYearbookAdmin = (user: SqlActor) => user.roles.some((role) => role === 1);
 export async function loadYearbook(
   unit: SqlUnit,
   value: unknown,

@@ -35,8 +35,8 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024, files: 20 },
 });
 
-const isAdmin = (a: SqlActor) => a.roles.some((r) => r === 0 || r === 1);
-const isStaff = (a: SqlActor) => a.roles.some((r) => [0, 1, 7].includes(r));
+const isAdmin = (a: SqlActor) => a.roles.some((r) => r === 1);
+const isStaff = (a: SqlActor) => a.roles.some((r) => [1, 7].includes(r));
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -828,7 +828,7 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/files',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     upload.array('photos', 20),
     handle(async (req, res) => {
       const files = (req.files as Express.Multer.File[]) || [];
@@ -877,7 +877,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/files/:fileId',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const file = await readSql(async (unit) => {
@@ -907,7 +907,7 @@ export function sqlPrintOrderRoutes() {
 
   router.delete(
     '/files/:fileId',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const removed = await transaction(async (unit) => {
@@ -942,7 +942,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/entitlements/me',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const rows = await readSql(async (unit) => {
@@ -988,7 +988,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/albums/:sourceType/:sourceOrderId/context',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const sourceType =
         req.params.sourceType === 'concept'
@@ -1007,7 +1007,7 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/quote',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const body = req.body || {};
       const source = body.source === 'album' ? 'album' : 'standalone';
@@ -1084,7 +1084,7 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       await expireSqlPrintOrders();
       const a = actor(req);
@@ -1155,7 +1155,7 @@ export function sqlPrintOrderRoutes() {
 
       const detail = await transaction(async (unit) => {
         let targetClientSqlId = a.sqlId;
-        await lockActor(unit, a, [0, 1, 6, 7]);
+        await lockActor(unit, a, [1, 6, 7]);
         if (isStaff(a) && body.clientId) {
           const cid = await unit.resolve('users', entityId(body.clientId), ['users']);
           const targetUser = await unit.one(
@@ -1443,7 +1443,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
       const a = actor(req);
@@ -1531,7 +1531,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/:id',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
       const a = actor(req);
@@ -1549,7 +1549,7 @@ export function sqlPrintOrderRoutes() {
 
   router.get(
     '/:id/items/:itemId/image',
-    roles(0, 1, 6, 7),
+    roles(1, 6, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const found = await readSql(async (unit) => {
@@ -1590,7 +1590,7 @@ export function sqlPrintOrderRoutes() {
 
   router.patch(
     '/:id/status',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const body = req.body || {};
@@ -1599,7 +1599,7 @@ export function sqlPrintOrderRoutes() {
         throw new SqlProblem(400, 'Trạng thái đơn in không hợp lệ.');
       }
       const detail = await transaction(async (unit) => {
-        await lockActor(unit, a, [0, 1, 7]);
+        await lockActor(unit, a, [1, 7]);
         const id = await unit.resolve('print_orders', req.params.id, ['print_orders']);
         const order = await unit.one('SELECT * FROM print_orders WHERE id=? FOR UPDATE', [id]);
         if (!order) throw new SqlProblem(404, 'Không tìm thấy đơn in.');
@@ -1688,7 +1688,7 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/:id/cancel',
-    roles(0, 1, 6),
+    roles(1, 6),
     handle(async (req, res) => {
       const a = actor(req);
       const note = text(req.body?.reason || 'Khách hàng hủy đơn in.', 1000, false) || 'Hủy đơn in.';
@@ -1738,12 +1738,12 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/:id/reconcile',
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const a = actor(req);
       const note = text(req.body?.note, 1000);
       const detail = await transaction(async (unit) => {
-        await lockActor(unit, a, [0, 1]);
+        await lockActor(unit, a, [1]);
         const id = await unit.resolve('print_orders', req.params.id, ['print_orders']);
         const order = await unit.one('SELECT * FROM print_orders WHERE id=? FOR UPDATE', [id]);
         if (!order) throw new SqlProblem(404, 'Không tìm thấy đơn in.');
@@ -1813,12 +1813,12 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/:id/refund',
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       const a = actor(req);
       const note = text(req.body?.note, 1000);
       const detail = await transaction(async (unit) => {
-        await lockActor(unit, a, [0, 1]);
+        await lockActor(unit, a, [1]);
         const id = await unit.resolve('print_orders', req.params.id, ['print_orders']);
         const order = await unit.one('SELECT * FROM print_orders WHERE id=? FOR UPDATE', [id]);
         if (!order) throw new SqlProblem(404, 'Không tìm thấy đơn in.');
@@ -1897,7 +1897,7 @@ export function sqlPrintOrderRoutes() {
 
   router.post(
     '/:id/note',
-    roles(0, 1, 7),
+    roles(1, 7),
     handle(async (req, res) => {
       const a = actor(req);
       const note = text(req.body?.note, 1000);

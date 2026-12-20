@@ -74,7 +74,7 @@ before(async () => {
   await db.transaction(async (u) => {
     const now = new Date();
     for (const [name, role] of [
-      ['admin', 0],
+      ['admin', 1],
       ['sale', 7],
       ['customer', 6],
       ['other', 6],
@@ -193,34 +193,61 @@ test('active customer lookup uses current roles; ownership and checkout retries 
 });
 
 test('development simulation pays a print order once and records its actual actor', async () => {
-  const values = {NODE_ENV:'development',SEPAY_DEMO_UI:'true',SEPAY_TEST_ON_MAIN_DB:'true',SEPAY_TEST_ON_MYSQL:db.sqlIdentity().fingerprint};
-  const saved = Object.fromEntries(Object.keys(values).map(key => [key,process.env[key]]));
-  Object.assign(process.env,values);
+  const values = {
+    NODE_ENV: 'development',
+    SEPAY_DEMO_UI: 'true',
+    SEPAY_TEST_ON_MAIN_DB: 'true',
+    SEPAY_TEST_ON_MYSQL: db.sqlIdentity().fingerprint,
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, values);
   try {
     const created = await call('/', 'admin', checkout(users.customer));
-    assert.equal(created.status,201,JSON.stringify(created.body));
+    assert.equal(created.status, 201, JSON.stringify(created.body));
     const order = created.body.data;
-    assert.equal(order.activePayment.demoSimulation,true);
+    assert.equal(order.activePayment.demoSimulation, true);
     const pay = async (user) => {
-      const response = await fetch(base+'/payments/sepay/sandbox/simulate', {
-        method:'POST', headers:{Authorization:'Bearer '+jwt.sign({id:users[user]},process.env.JWT_SECRET),'Content-Type':'application/json','Idempotency-Key':'print-simulation-0001'},
-        body:JSON.stringify({reference:order.activePayment.reference}),
+      const response = await fetch(base + '/payments/sepay/sandbox/simulate', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + jwt.sign({ id: users[user] }, process.env.JWT_SECRET),
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'print-simulation-0001',
+        },
+        body: JSON.stringify({ reference: order.activePayment.reference }),
       });
-      return {status:response.status,body:await response.json()};
+      return { status: response.status, body: await response.json() };
     };
-    assert.equal((await pay('other')).status,404);
-    assert.equal((await pay('sale')).status,403);
-    assert.equal((await call('/'+order._id,'sale')).body.data.activePayment.demoSimulation,false);
-    const results = await Promise.all([pay('customer'),pay('customer')]);
-    for (const result of results) assert.equal(result.status,200,JSON.stringify(result.body));
-    const updated = await call('/'+order._id,'customer');
-    assert.equal(updated.body.data.status,'paid');
-    const audit = await db.readSql(u => u.rows("SELECT * FROM print_order_status_history WHERE print_order_id=? AND note LIKE 'Giả lập%'",[order._id]));
-    assert.equal(audit.length,1); assert.equal(String(audit[0].updated_by),users.customer);
-    assert.equal((await db.readSql(u => u.rows('SELECT id FROM finance_transactions WHERE print_order_id=?',[order._id]))).length,1);
+    assert.equal((await pay('other')).status, 404);
+    assert.equal((await pay('sale')).status, 403);
+    assert.equal(
+      (await call('/' + order._id, 'sale')).body.data.activePayment.demoSimulation,
+      false,
+    );
+    const results = await Promise.all([pay('customer'), pay('customer')]);
+    for (const result of results) assert.equal(result.status, 200, JSON.stringify(result.body));
+    const updated = await call('/' + order._id, 'customer');
+    assert.equal(updated.body.data.status, 'paid');
+    const audit = await db.readSql((u) =>
+      u.rows(
+        "SELECT * FROM print_order_status_history WHERE print_order_id=? AND note LIKE 'Giả lập%'",
+        [order._id],
+      ),
+    );
+    assert.equal(audit.length, 1);
+    assert.equal(String(audit[0].updated_by), users.customer);
+    assert.equal(
+      (
+        await db.readSql((u) =>
+          u.rows('SELECT id FROM finance_transactions WHERE print_order_id=?', [order._id]),
+        )
+      ).length,
+      1,
+    );
   } finally {
-    for (const [key,value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
     }
   }
 });

@@ -120,7 +120,7 @@ async function operationAccess(
   write = false,
 ) {
   const access = await albumAccess(unit, service, id, user, write);
-  if (!access.staff || !user.roles.some((role) => [0, 1, 3].includes(role)))
+  if (!access.staff || !user.roles.some((role) => [1, 3].includes(role)))
     throw new SqlProblem(404, 'Không tìm thấy tác vụ đồng bộ.');
   if (service === 'concept' && !['shot', 'completed'].includes(access.order.status))
     throw new SqlProblem(409, 'Buổi chụp chưa hoàn tất.');
@@ -181,7 +181,7 @@ export async function submitSqlAlbumOperation(
   }
   return transaction(async (unit) => {
     await assertSqlRuntime(unit);
-    const fresh = await lockActor(unit, user, [0, 1, 3]),
+    const fresh = await lockActor(unit, user, [1, 3]),
       access = await operationAccess(unit, service, id, fresh, true);
     const external = await unit.external(
       'orders',
@@ -450,7 +450,7 @@ export function backgroundRoutes() {
   );
   router.get(
     '/health',
-    roles(0, 1),
+    roles(1),
     handle(async (_req, res) => {
       const runtime = await assertSqlRuntime(),
         config = sqlJobConfig(),
