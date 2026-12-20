@@ -3,6 +3,7 @@ import { Link, useParams, useLocation } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { DepositPaymentPanel } from '@/components/customer/DepositPaymentPanel';
+import { usePaymentClock } from '@/components/customer/usePaymentClock';
 import { DeliveryAcceptanceSuccess } from '@/components/customer/DeliveryAcceptanceSuccess';
 import { printService, type AlbumPrintContext } from '@/services/printService';
 import { useCustomerAppearance } from '@/components/customer/CustomerAppearance';
@@ -51,6 +52,7 @@ export default function BookingDeliveryPage() {
     activeIdentity.current = identity;
   }, [identity]);
   const customer = useCustomerAppearance();
+  const now = usePaymentClock();
   const [record, setRecord] = useState<BookingWorkflowDto | null>(null);
   const [recordIdentity, setRecordIdentity] = useState('');
   const [loading, setLoading] = useState(true),
@@ -375,7 +377,7 @@ export default function BookingDeliveryPage() {
               <div className="mb-4">
                 {current.workflow.balancePayment &&
                 current.workflow.balancePayment.status === 'pending' &&
-                Date.parse(current.workflow.balancePayment.expiresAt) > Date.now() ? (
+                Date.parse(current.workflow.balancePayment.expiresAt) > now ? (
                   <DepositPaymentPanel
                     payment={current.workflow.balancePayment}
                     kind="balance"

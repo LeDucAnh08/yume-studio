@@ -1,4 +1,4 @@
-name: Quality checks
+name: Quality checks and optional VPS deploy
 
 on:
   push:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -33,15 +33,131 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
+      - name: Install Playwright Chromium
+        run: yarn workspace studio-management-frontend exec playwright install chromium --with-deps
+
+      - name: Start isolated MySQL 8 and Redis for CI
+        run: |
+          set -e
+          mkdir -p .workflow-tools/mysql-local/data .workflow-tools/background-jobs
+
+          docker run -d --name studio-mysql-ci \
+            -p 127.0.0.1:3307:3306 \
+            -e MYSQL_ROOT_PASSWORD=ci-mysql-root-secret \
+            mysql:8.0 \
+            --lower-case-table-names=1 \
+            --character-set-server=utf8mb4 \
+            --collation-server=utf8mb4_0900_ai_ci \
+            --default-time-zone=+00:00
+
+          for attempt in $(seq 1 60); do
+            if docker exec studio-mysql-ci mysqladmin ping -h 127.0.0.1 --protocol=TCP -u root -pci-mysql-root-secret --silent >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          docker exec studio-mysql-ci mysqladmin ping -h 127.0.0.1 --protocol=TCP -u root -pci-mysql-root-secret --silent
+          docker cp studio-mysql-ci:/var/lib/mysql/ca.pem .workflow-tools/mysql-local/data/ca.pem
+
+          node -e "
+            const fs = require('node:fs');
+            fs.writeFileSync('.workflow-tools/mysql-local/instance.json', JSON.stringify({
+              kind: 'studio-project-mysql-local',
+              root: process.cwd(),
+              port: 3307,
+              rootPassword: 'ci-mysql-root-secret',
+            }, null, 2));
+            fs.writeFileSync('.workflow-tools/background-jobs/redis-test.json', JSON.stringify({
+              port: 6386,
+              url: 'redis://127.0.0.1:6386/0',
+            }, null, 2));
+          "
+
+          docker run -d --name studio-redis-ci \
+            -p 127.0.0.1:6386:6379 \
+            redis:7.4-alpine \
+            redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+
+          for attempt in $(seq 1 30); do
+            if docker exec studio-redis-ci redis-cli ping | grep -qx PONG; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
       - name: Static checks
         run: yarn check
 
-      - name: Backend config unit tests
+      - name: Production build
+        run: yarn build
+
+      - name: Backend unit and contract tests
         working-directory: backend
-        run: node --require ./tests/environment.cjs --test tests/email-config.cjs
+        run: |
+          node --require ./tests/environment.cjs --test \
+            tests/email-config.cjs \
+            tests/roles.cjs \
+            tests/retired-roles.cjs \
+            tests/account-requests.cjs \
+            tests/customer-session.cjs \
+            tests/customer-validation.cjs \
+            tests/rental-access.cjs \
+            tests/admin-dashboard.cjs \
+            tests/class-students.cjs \
+            tests/order-thumbnails.cjs \
+            tests/package-content.cjs \
+            tests/transactions-finance.cjs \
+            tests/personal-schedule-calendar.cjs \
+            tests/class-crm-contract.cjs
+
+      - name: Backend MySQL and BullMQ integration tests
+        run: yarn mysql:test
 
       - name: Frontend unit tests
         run: yarn workspace studio-management-frontend test
 
-      - name: Production build
-        run: yarn build
+      - name: Browser E2E tests (MySQL)
+        run: yarn test:e2e:mysql
+
+      - name: Cleanup CI database containers
+        if: always()
+        run: docker rm -f studio-mysql-ci studio-redis-ci >/dev/null 2>&1 || true
+
+  deploy:
+    needs: quality
+    if: github.event_name == 'push' && vars.ENABLE_VPS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Deploy on VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          script: |
+            set -e
+
+            cd ${{ secrets.DEPLOY_PATH }}
+
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            yarn install --frozen-lockfile
+            yarn build
+
+            if [ -f docker-compose.queue.yml ] && command -v docker >/dev/null 2>&1; then
+              docker compose -f docker-compose.queue.yml up -d
+            fi
+
+            if command -v pm2 >/dev/null 2>&1; then
+              pm2 restart all --update-env
+            fi

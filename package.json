@@ -39,6 +39,7 @@
     "check": "turbo run check",
     "test": "turbo run test",
     "test:e2e": "yarn workspace studio-management-frontend test:e2e",
+    "test:e2e:mysql": "yarn workspace studio-management-frontend test:e2e:mysql",
     "format": "turbo run format",
     "format:check": "turbo run format:check",
     "seed": "yarn workspace studio-management-backend seed",

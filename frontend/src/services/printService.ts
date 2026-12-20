@@ -264,13 +264,23 @@ export const printService = {
   },
 
   createCatalogItem: (kind: PrintCatalogKind, body: Record<string, unknown>) =>
-    api.post<ApiResponse<any>>(`/print-catalog/${kind}`, body).then((r) => r.data.data),
+    api
+      .post<ApiResponse<{ _id?: string } & Record<string, unknown>>>(`/print-catalog/${kind}`, body)
+      .then((r) => r.data.data),
 
   updateCatalogItem: (kind: PrintCatalogKind, id: string, body: Record<string, unknown>) =>
-    api.put<ApiResponse<any>>(`/print-catalog/${kind}/${id}`, body).then((r) => r.data.data),
+    api
+      .put<
+        ApiResponse<{ _id?: string } & Record<string, unknown>>
+      >(`/print-catalog/${kind}/${id}`, body)
+      .then((r) => r.data.data),
 
   deleteCatalogItem: (kind: PrintCatalogKind, id: string) =>
-    api.delete<ApiResponse<any>>(`/print-catalog/${kind}/${id}`).then((r) => r.data.data),
+    api
+      .delete<
+        ApiResponse<{ _id?: string } & Record<string, unknown>>
+      >(`/print-catalog/${kind}/${id}`)
+      .then((r) => r.data.data),
 
   uploadFiles: (files: File[]) => {
     const form = new FormData();

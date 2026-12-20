@@ -10,6 +10,7 @@
     "check": "eslint . && tsc --noEmit && prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:mysql": "playwright test --config playwright.mysql.config.cjs",
     "preview": "vite preview",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\""
