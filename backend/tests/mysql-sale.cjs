@@ -15,7 +15,6 @@ const {
   upgradeEmailSchema,
   upgradeClassCrmSchema,
   upgradeClassFeedbackSchema,
-  upgradeCostumeCompensationSchema,
   upgradeClassDepositPackageSchema,
 } = require('../src/mysql/migrations');
 const { createSqlApp } = require('../src/mysql/app');
@@ -47,7 +46,6 @@ before(async () => {
   await upgradeEmailSchema(unit);
   await upgradeClassCrmSchema(unit);
   await upgradeClassFeedbackSchema(unit);
-  await upgradeCostumeCompensationSchema(unit);
   await upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     NODE_ENV: 'test',

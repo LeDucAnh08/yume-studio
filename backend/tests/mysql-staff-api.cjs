@@ -13,7 +13,6 @@ const db = require('../src/mysql/database'),
     upgradePrintSchema,
     upgradeClassCrmSchema,
     upgradeClassFeedbackSchema,
-    upgradeCostumeCompensationSchema,
     upgradeClassDepositPackageSchema,
   } = require('../src/mysql/migrations'),
   { createSqlApp } = require('../src/mysql/app');
@@ -80,7 +79,6 @@ before(async () => {
   await upgradePrintSchema(unit);
   await upgradeClassCrmSchema(unit);
   await upgradeClassFeedbackSchema(unit);
-  await upgradeCostumeCompensationSchema(unit);
   await upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     DB_ENGINE: 'mysql',

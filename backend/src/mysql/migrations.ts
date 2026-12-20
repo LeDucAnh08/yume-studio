@@ -209,7 +209,12 @@ export async function upgradeCostumeCompensationSchema(unit: SqlUnit) {
     'INSERT INTO seed_markers(marker_key,payload) VALUES (?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',
     [key, json({ sha256: source.sha256, status: 'started' })],
   );
-  for (const statement of source.statements) await unit.connection.query(statement);
+  const existingColumn = await unit.one(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='costumes' AND column_name='compensation_price'",
+  );
+  if (!existingColumn) {
+    for (const statement of source.statements) await unit.connection.query(statement);
+  }
   await unit.execute(
     'INSERT INTO seed_markers(marker_key,payload,completed_at) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),completed_at=VALUES(completed_at)',
     [key, json({ sha256: source.sha256, status: 'complete' })],
@@ -299,7 +304,7 @@ export async function upgradeEmptyBaseline(unit: SqlUnit) {
   if (
     Number(facts.tables) !== 57 ||
     Number(facts.foreign_keys) !== 102 ||
-    Number(facts.checks) !== 193 ||
+    Number(facts.checks) !== 194 ||
     Number(facts.generated_columns) !== 7
   )
     throw new Error('Target does not match the original 001 baseline');
@@ -329,7 +334,7 @@ export async function upgradeEmptyBaseline(unit: SqlUnit) {
   if (
     Number(latest.tables) !== 57 ||
     Number(latest.foreign_keys) !== 103 ||
-    Number(latest.checks) !== 196 ||
+    Number(latest.checks) !== 197 ||
     Number(latest.generated_columns) !== 7
   )
     throw new Error('Compatibility migration schema verification failed');

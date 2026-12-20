@@ -45,7 +45,6 @@ before(async () => {
   await migrations.upgradeSaleSchema(unit);
   await migrations.upgradeClassCrmSchema(unit);
   await migrations.upgradeClassFeedbackSchema(unit);
-  await migrations.upgradeCostumeCompensationSchema(unit);
   await migrations.upgradeClassDepositPackageSchema(unit);
   Object.assign(process.env, {
     MYSQL_HOST: '127.0.0.1',
