@@ -77,8 +77,10 @@ test.describe('MySQL full-stack E2E flows', () => {
     await page.getByLabel('Tên đăng nhập').fill('e2e.admin');
     await page.getByLabel('Mật khẩu', { exact: true }).fill('E2eAdmin123!');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
 
     await page.goto('/customers/users');
+    await expect(page).toHaveURL(/\/customers\/users$/);
     await expect(page.getByText('e2e.admin')).toBeVisible();
 
     await page.goto('/print-orders');
