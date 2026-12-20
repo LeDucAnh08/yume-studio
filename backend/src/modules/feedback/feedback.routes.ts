@@ -1,11 +1,7 @@
 import { Router } from 'express';
 import { sqlProtect } from '../accounts/accounts.service';
 import { roles } from '../../mysql/http';
-import {
-  getFeedbacks,
-  patchFeedbackRead,
-  removeFeedback,
-} from './feedback.controller';
+import { getFeedbacks, patchFeedbackRead, removeFeedback } from './feedback.controller';
 
 export function feedbackRoutes() {
   const router = Router();

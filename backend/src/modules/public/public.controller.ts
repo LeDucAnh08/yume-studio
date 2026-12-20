@@ -30,13 +30,7 @@ export const getPublicCostumeTypes = handle(async (_req: SqlRequest, res: Respon
 });
 
 export const getPublicCostumes = handle(async (req: SqlRequest, res: Response) => {
-  sendResponse(
-    res,
-    200,
-    true,
-    'OK',
-    await listPublicCostumes(req.query as Record<string, any>),
-  );
+  sendResponse(res, 200, true, 'OK', await listPublicCostumes(req.query as Record<string, any>));
 });
 
 export const getPublicPackages = handle(async (_req: SqlRequest, res: Response) => {

@@ -11,7 +11,12 @@ import {
 import { DAY, dayString, loadRental, netRental, rentalCharge } from '../rentals/rentalStore';
 import { shootRows } from '../shootFeed/shootFeed.service';
 import { scheduleDto } from '../staff/staffSchedules.service';
-import { loadYearbook, yearbookChanges, yearbookPayments, yearbookQuote } from '../yearbook/yearbookStore';
+import {
+  loadYearbook,
+  yearbookChanges,
+  yearbookPayments,
+  yearbookQuote,
+} from '../yearbook/yearbookStore';
 
 const VN = 25200000;
 
@@ -147,10 +152,7 @@ async function businessRows(unit: SqlUnit) {
   return result;
 }
 
-export async function getPhotographerDashboardData(
-  user: SqlActor,
-  query: Record<string, any>,
-) {
+export async function getPhotographerDashboardData(user: SqlActor, query: Record<string, any>) {
   const period = String(query.period || 'month'),
     service = String(query.service || ''),
     metric = query.metric === undefined ? undefined : String(query.metric);
@@ -204,7 +206,9 @@ export async function getAdminOrStaffDashboard(user: SqlActor, query: Record<str
         .reduce((sum, row) => sum + integer(row.amount), 0);
     const daily = [...new Set(rows.map((row) => row.label))].map((label) => ({
       label,
-      income: integer(rows.find((row) => row.label === label && row.type === 'income')?.amount || 0),
+      income: integer(
+        rows.find((row) => row.label === label && row.type === 'income')?.amount || 0,
+      ),
       expense: integer(
         rows.find((row) => row.label === label && row.type === 'expense')?.amount || 0,
       ),
@@ -287,7 +291,9 @@ export async function getFinanceReport(query: Record<string, any>) {
     }));
     const business = await businessRows(unit),
       inPeriod = (row: any) =>
-        row.valueAt && +new Date(row.valueAt) >= +range.start && +new Date(row.valueAt) < +range.until;
+        row.valueAt &&
+        +new Date(row.valueAt) >= +range.start &&
+        +new Date(row.valueAt) < +range.until;
     const snapshot = ['photography', 'rental']
       .filter((name) => business.some((row) => row.service === name))
       .map((name) => {
@@ -406,9 +412,7 @@ export async function getInventoryReport(query: Record<string, any>) {
           rental &&
           reservation.rental_status === 'checked_out' &&
           reservation.return_date < dayString(new Date());
-      const receive = historical
-          ? dayString(reservation.checked_out_at)
-          : reservation.receive_date,
+      const receive = historical ? dayString(reservation.checked_out_at) : reservation.receive_date,
         returned = historical
           ? dayString(reservation.returned_at)
           : late

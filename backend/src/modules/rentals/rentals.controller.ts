@@ -1,12 +1,7 @@
 import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
 import { sendResponse } from '../../utils/response';
-import {
-  createRentalSql,
-  getRentalById,
-  listRentals,
-  rentalCommandSql,
-} from './rentals.service';
+import { createRentalSql, getRentalById, listRentals, rentalCommandSql } from './rentals.service';
 
 export const getRentals = handle(async (req: SqlRequest, res: Response) => {
   const result = await listRentals(actor(req), req.query as Record<string, any>);
@@ -28,11 +23,6 @@ export const postRentalAction = handle(async (req: SqlRequest, res: Response) =>
     200,
     true,
     'Đã cập nhật đơn thuê.',
-    await rentalCommandSql(
-      String(req.params.id),
-      actor(req),
-      req.body,
-      req.get('Idempotency-Key'),
-    ),
+    await rentalCommandSql(String(req.params.id), actor(req), req.body, req.get('Idempotency-Key')),
   );
 });

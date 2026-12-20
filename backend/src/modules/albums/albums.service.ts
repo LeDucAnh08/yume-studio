@@ -2,7 +2,15 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Response } from 'express';
 import { claimCommand, commandKey, digest } from '../../mysql/commands';
-import { integer, json, readJson, readSql, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
+import {
+  integer,
+  json,
+  readJson,
+  readSql,
+  SqlProblem,
+  transaction,
+  type SqlUnit,
+} from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { authenticate, lockActor } from '../accounts/accounts.service';
 import {
@@ -996,10 +1004,10 @@ export async function exportSelectedAlbumNames(
     const round = integer(rawRound || 0, 'Lần chốt', 0);
     let rows;
     if (round) {
-      const r = await unit.one('SELECT id FROM album_selection_rounds WHERE album_id=? AND round_no=?', [
-        a.id,
-        round,
-      ]);
+      const r = await unit.one(
+        'SELECT id FROM album_selection_rounds WHERE album_id=? AND round_no=?',
+        [a.id, round],
+      );
       if (!r) throw new SqlProblem(400, 'Lần chốt không hợp lệ.');
       rows = await unit.rows(
         'SELECT name_snapshot AS name FROM album_selections WHERE round_id=? ORDER BY position',
@@ -1030,12 +1038,7 @@ export async function streamConceptAlbumZip(
     const a = await unit.one('SELECT * FROM albums WHERE order_id=?', [access.orderId]);
     if (!a || !a.allow_download || (!access.staff && a.status === 'draft'))
       throw new SqlProblem(403, 'Studio chưa cho tải ảnh.');
-    const version = integer(
-      rawVersion || a.delivery_version,
-      'Phiên bản',
-      1,
-      a.delivery_version,
-    );
+    const version = integer(rawVersion || a.delivery_version, 'Phiên bản', 1, a.delivery_version);
     const items = await unit.rows(
       'SELECT i.* FROM delivery_items i JOIN deliveries d ON d.id=i.delivery_id WHERE d.order_id=? AND d.version=? ORDER BY i.position',
       [access.orderId, version],

@@ -936,7 +936,9 @@ export async function deletePrintUploadedFile(a: SqlActor, fileId: string) {
 export async function listMyPrintGiftEntitlements(a: SqlActor, rawClientId: unknown) {
   return readSql(async (unit) => {
     const targetClient =
-      isStaff(a) && rawClientId ? await unit.resolve('users', entityId(rawClientId), ['users']) : a.sqlId;
+      isStaff(a) && rawClientId
+        ? await unit.resolve('users', entityId(rawClientId), ['users'])
+        : a.sqlId;
     const list = await unit.rows(
       'SELECT * FROM print_gift_entitlements WHERE client_id=? ORDER BY created_at DESC',
       [targetClient],
@@ -1116,10 +1118,7 @@ export async function createPrintOrder(
     }
   } catch (error) {
     await removePrintFiles(
-      [...storedAlbumFiles.values()].flatMap((v) => [
-        v.stored.storageId,
-        v.stored.thumbStorageId,
-      ]),
+      [...storedAlbumFiles.values()].flatMap((v) => [v.stored.storageId, v.stored.thumbStorageId]),
     );
     if (error instanceof WorkflowProblem) throw new SqlProblem(error.status, error.message);
     throw error;
@@ -1449,7 +1448,9 @@ export async function listPrintOrders(a: SqlActor, query: Record<string, any>) {
     }
     if (query.search && typeof query.search === 'string' && query.search.trim()) {
       const q = `%${query.search.trim()}%`;
-      where.push('(o.order_code LIKE ? OR o.payment_reference LIKE ? OR u.name LIKE ? OR u.username LIKE ?)');
+      where.push(
+        '(o.order_code LIKE ? OR o.payment_reference LIKE ? OR u.name LIKE ? OR u.username LIKE ?)',
+      );
       args.push(q, q, q, q);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -1496,7 +1497,11 @@ export async function getPrintOrderById(a: SqlActor, printOrderId: string) {
   });
 }
 
-export async function getPrintOrderItemImage(a: SqlActor, printOrderId: string, printItemId: string) {
+export async function getPrintOrderItemImage(
+  a: SqlActor,
+  printOrderId: string,
+  printItemId: string,
+) {
   return readSql(async (unit) => {
     const orderId = await unit.resolve('print_orders', printOrderId, ['print_orders']);
     const order = await unit.one('SELECT * FROM print_orders WHERE id=?', [orderId]);
@@ -1725,7 +1730,11 @@ export async function reconcilePrintOrder(
   }, true);
 }
 
-export async function refundPrintOrder(a: SqlActor, printOrderId: string, body: Record<string, any>) {
+export async function refundPrintOrder(
+  a: SqlActor,
+  printOrderId: string,
+  body: Record<string, any>,
+) {
   const note = text(body?.note, 1000);
   return transaction(async (unit) => {
     await lockActor(unit, a, [1]);

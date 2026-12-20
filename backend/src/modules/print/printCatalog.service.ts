@@ -201,8 +201,7 @@ export async function savePrintCatalogOption(
 ) {
   const kind = parseKind(rawKind);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name || name.length > 160)
-    throw new SqlProblem(400, 'Vui lòng nhập tên lựa chọn hợp lệ.');
+  if (!name || name.length > 160) throw new SqlProblem(400, 'Vui lòng nhập tên lựa chọn hợp lệ.');
   const price = integer(
     body[kind === 'products' ? 'basePrice' : 'extraPrice'] ??
       body.extraPrice ??

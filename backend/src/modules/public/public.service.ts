@@ -232,9 +232,10 @@ export async function createPublicStudent(currentActor: SqlActor, body: Record<s
 export async function getPublicCustomerSchedule(customerId: string, access: unknown) {
   return readSql(async (unit) => {
     const cls = await classAccess(unit, customerId, access),
-      row = await unit.one('SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date,id LIMIT 1', [
-        cls.id,
-      ]);
+      row = await unit.one(
+        'SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date,id LIMIT 1',
+        [cls.id],
+      );
     if (!row) return null;
     const dto = await scheduleDto(unit, row);
     return {

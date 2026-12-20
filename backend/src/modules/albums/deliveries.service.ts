@@ -159,7 +159,11 @@ export async function cleanupSqlDeliveryPhotos(now = Date.now()) {
   return removed;
 }
 
-export async function listUndeliveredPhotos(service: AlbumService, orderId: string, user: SqlActor) {
+export async function listUndeliveredPhotos(
+  service: AlbumService,
+  orderId: string,
+  user: SqlActor,
+) {
   return readSql(async (unit) => {
     const access = await requireUpload(unit, service, orderId, user);
     if (!access.staff) throw new SqlProblem(403, 'Chỉ ekip được xem ảnh chưa bàn giao.');
@@ -370,10 +374,10 @@ export async function deleteDraftDeliveryPhoto(
     const user = await lockActor(unit, currentActor);
     const access = await requireUpload(unit, service, orderParamId, user, true);
     const id = await unit.resolve('uploaded_delivery_files', photoId);
-    const p = await unit.one(
-      'SELECT * FROM uploaded_delivery_files WHERE id=? AND order_id=?',
-      [id, access.orderId],
-    );
+    const p = await unit.one('SELECT * FROM uploaded_delivery_files WHERE id=? AND order_id=?', [
+      id,
+      access.orderId,
+    ]);
     if (!p) throw new SqlProblem(404, 'Không tìm thấy ảnh.');
     if ((await publishedVersions(unit, id)).length)
       throw new SqlProblem(409, 'Không xóa ảnh đã bàn giao.');

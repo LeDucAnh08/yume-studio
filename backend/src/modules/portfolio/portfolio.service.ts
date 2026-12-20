@@ -492,11 +492,7 @@ export async function updatePhotographerConcepts(
   photographerId: string,
   rawIds: unknown,
 ) {
-  if (
-    !Array.isArray(rawIds) ||
-    rawIds.length > 100 ||
-    rawIds.some((v) => typeof v !== 'string')
-  )
+  if (!Array.isArray(rawIds) || rawIds.length > 100 || rawIds.some((v) => typeof v !== 'string'))
     throw new SqlProblem(400, 'Danh sách concept phân công không hợp lệ.');
   const uniqueInputIds = [...new Set(rawIds.map((v) => v.trim()).filter(Boolean))];
   return transaction(async (unit) => {
@@ -618,10 +614,9 @@ export async function reviewPortfolioSubmission(
         id,
       ]);
     if (!initial) throw new SqlProblem(404, 'Không tìm thấy bản gửi.');
-    const owner = await unit.one(
-      'SELECT photographer_id FROM photographer_profiles WHERE id=?',
-      [initial.profile_id],
-    );
+    const owner = await unit.one('SELECT photographer_id FROM photographer_profiles WHERE id=?', [
+      initial.profile_id,
+    ]);
     if (!owner) throw new SqlProblem(404, 'Không tìm thấy hồ sơ.');
     await lockActor(unit, currentActor, [1], [owner.photographer_id]);
     const profile = await unit.one(

@@ -51,11 +51,7 @@ export const getAssignedConcepts = handle(async (req: SqlRequest, res: Response)
 });
 
 export const putAssignedConcepts = handle(async (req: SqlRequest, res: Response) => {
-  const data = await updatePhotographerConcepts(
-    actor(req),
-    req.params.id,
-    req.body?.conceptIds,
-  );
+  const data = await updatePhotographerConcepts(actor(req), req.params.id, req.body?.conceptIds);
   sendResponse(res, 200, true, 'Đã cập nhật phân công concept cho thợ.', data);
 });
 
@@ -70,12 +66,7 @@ export const getPortfolioReview = handle(async (req: SqlRequest, res: Response) 
 
 export const decidePortfolioReview = (decision: 'approve' | 'reject') =>
   handle(async (req: SqlRequest, res: Response) => {
-    const state = await reviewPortfolioSubmission(
-      actor(req),
-      decision,
-      req.params.id,
-      req.body,
-    );
+    const state = await reviewPortfolioSubmission(actor(req), decision, req.params.id, req.body);
     sendResponse(
       res,
       200,

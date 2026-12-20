@@ -64,8 +64,18 @@ export function portfolioRoutes() {
   router.put('/:id/concepts', sqlProtect, roles(1), putAssignedConcepts);
   router.get('/portfolio-reviews', sqlProtect, roles(1), getPortfolioReviews);
   router.get('/portfolio-reviews/:id', sqlProtect, roles(1), getPortfolioReview);
-  router.post('/portfolio-reviews/:id/approve', sqlProtect, roles(1), decidePortfolioReview('approve'));
-  router.post('/portfolio-reviews/:id/reject', sqlProtect, roles(1), decidePortfolioReview('reject'));
+  router.post(
+    '/portfolio-reviews/:id/approve',
+    sqlProtect,
+    roles(1),
+    decidePortfolioReview('approve'),
+  );
+  router.post(
+    '/portfolio-reviews/:id/reject',
+    sqlProtect,
+    roles(1),
+    decidePortfolioReview('reject'),
+  );
 
   return router;
 }

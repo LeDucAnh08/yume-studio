@@ -32,13 +32,7 @@ export const getConceptCalendarHolds = handle(async (req: SqlRequest, res: Respo
 });
 
 export const getConceptOrder = handle(async (req: SqlRequest, res: Response) => {
-  sendResponse(
-    res,
-    200,
-    true,
-    'OK',
-    await getConceptOrderById(actor(req), String(req.params.id)),
-  );
+  sendResponse(res, 200, true, 'OK', await getConceptOrderById(actor(req), String(req.params.id)));
 });
 
 export const postConceptCommand = handle(async (req: SqlRequest, res: Response) => {
@@ -59,13 +53,7 @@ export const postConceptCommand = handle(async (req: SqlRequest, res: Response) 
 
 export const getDiscoveryPhotographerPortfolio = handle(async (req: SqlRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  sendResponse(
-    res,
-    200,
-    true,
-    'OK',
-    await getConceptPhotographerPortfolio(String(req.params.id)),
-  );
+  sendResponse(res, 200, true, 'OK', await getConceptPhotographerPortfolio(String(req.params.id)));
 });
 
 export const getDiscoveryAvailability = handle(async (req: SqlRequest, res: Response) => {

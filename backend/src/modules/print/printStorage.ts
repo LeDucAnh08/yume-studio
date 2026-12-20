@@ -24,7 +24,8 @@ export const printMediaDirectory = () => {
 
 export const printCatalogMediaDirectory = () =>
   path.resolve(
-    process.env.PRINT_CATALOG_MEDIA_DIR || path.join(__dirname, '../../../../.data/print-catalog-media'),
+    process.env.PRINT_CATALOG_MEDIA_DIR ||
+      path.join(__dirname, '../../../../.data/print-catalog-media'),
   );
 
 export function printStoragePath(storageId: string) {
@@ -65,8 +66,7 @@ export async function storePrintImageBuffer(buffer: Buffer) {
     );
   }
   const ext = metadata.format === 'png' ? 'png' : metadata.format === 'webp' ? 'webp' : 'jpg';
-  const mimeType =
-    ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   const baseId = randomUUID();
   const storageId = `${baseId}.${ext}`;
   const thumbStorageId = `${baseId}-thumb.webp`;
@@ -97,11 +97,7 @@ export async function storePrintImageBuffer(buffer: Buffer) {
   }
 }
 
-export async function sendPrintStoredFile(
-  res: Response,
-  storageId: string,
-  downloadName?: string,
-) {
+export async function sendPrintStoredFile(res: Response, storageId: string, downloadName?: string) {
   const file = printStoragePath(storageId);
   try {
     await stat(file);

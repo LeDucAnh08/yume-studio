@@ -46,9 +46,7 @@ export const handleSePayWebhook = async (req: Request, res: Response) => {
     res.status(status).json({
       success: false,
       message:
-        status >= 500
-          ? 'Payment processing unavailable; retry delivery'
-          : (error as Error).message,
+        status >= 500 ? 'Payment processing unavailable; retry delivery' : (error as Error).message,
     });
   }
 };

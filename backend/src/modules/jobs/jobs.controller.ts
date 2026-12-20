@@ -10,8 +10,8 @@ import {
   submitSqlAlbumOperation,
 } from './jobs.service';
 
-export const queueAlbumOperation = (service: AlbumService) =>
-  (req: SqlRequest, res: Response, next: NextFunction) => {
+export const queueAlbumOperation =
+  (service: AlbumService) => (req: SqlRequest, res: Response, next: NextFunction) => {
     if (
       sqlJobConfig().mode !== 'bullmq' ||
       !['configure', 'sync', 'delivery-sync'].includes(req.params.operation) ||

@@ -50,13 +50,7 @@ export const createBooking = handle(async (req: SqlRequest, res: Response) => {
 });
 
 export const getWorkflow = handle(async (req: SqlRequest, res: Response) => {
-  sendResponse(
-    res,
-    200,
-    true,
-    'OK',
-    await getYearbookWorkflowById(actor(req), req.params.id),
-  );
+  sendResponse(res, 200, true, 'OK', await getYearbookWorkflowById(actor(req), req.params.id));
 });
 
 export const postWorkflowAction = handle(async (req: SqlRequest, res: Response) => {
@@ -65,12 +59,7 @@ export const postWorkflowAction = handle(async (req: SqlRequest, res: Response) 
     200,
     true,
     'Đã cập nhật workflow.',
-    await runYearbookAction(
-      req.params.id,
-      actor(req),
-      req.body,
-      req.get('Idempotency-Key') || '',
-    ),
+    await runYearbookAction(req.params.id, actor(req), req.body, req.get('Idempotency-Key') || ''),
   );
 });
 

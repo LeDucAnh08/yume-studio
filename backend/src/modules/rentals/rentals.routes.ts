@@ -2,12 +2,7 @@ import { Router } from 'express';
 import { sqlProtect } from '../accounts/accounts.service';
 import { roles } from '../../mysql/http';
 import { requireClientPortal } from '../../middleware/featureFlags';
-import {
-  createRental,
-  getRental,
-  getRentals,
-  postRentalAction,
-} from './rentals.controller';
+import { createRental, getRental, getRentals, postRentalAction } from './rentals.controller';
 
 export function rentalRoutes() {
   const router = Router();

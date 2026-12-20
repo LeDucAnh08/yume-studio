@@ -1,4 +1,11 @@
-import { SqlProblem, integer, json, readJson, externalAliases, type SqlUnit } from '../../mysql/database';
+import {
+  SqlProblem,
+  integer,
+  json,
+  readJson,
+  externalAliases,
+  type SqlUnit,
+} from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { conceptRange, CONCEPT_SETTINGS } from '../catalog/catalog';
 import { paymentRequestsForOrder } from '../payments/payments';

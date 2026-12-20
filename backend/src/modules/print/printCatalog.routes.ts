@@ -2,12 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { sqlProtect } from '../accounts/accounts.service';
 import { roles } from '../../mysql/http';
-import {
-  listCatalog,
-  removeOption,
-  saveOption,
-  uploadImage,
-} from './printCatalog.controller';
+import { listCatalog, removeOption, saveOption, uploadImage } from './printCatalog.controller';
 
 const upload = multer({
   storage: multer.memoryStorage(),

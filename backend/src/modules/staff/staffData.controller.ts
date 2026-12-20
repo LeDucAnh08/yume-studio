@@ -34,10 +34,7 @@ export const getClasses = handle(async (req: SqlRequest, res: Response) => {
 });
 
 export const getClassStudents = handle(async (req: SqlRequest, res: Response) => {
-  const result = await listClassStudents(
-    req.params.id,
-    req.query.bookingId || req.query.orderId,
-  );
+  const result = await listClassStudents(req.params.id, req.query.bookingId || req.query.orderId);
   sendResponse(res, 200, true, 'OK', result);
 });
 

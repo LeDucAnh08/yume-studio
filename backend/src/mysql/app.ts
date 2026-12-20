@@ -3,7 +3,10 @@ import cors from 'cors';
 import { accountsRoutes } from '../modules/accounts/accounts.routes';
 import { catalogRoutes } from '../modules/catalog/catalog.routes';
 import { portfolioRoutes } from '../modules/portfolio/portfolio.routes';
-import { conceptOrderRoutes, conceptDiscoveryRoutes } from '../modules/conceptOrders/conceptOrders.routes';
+import {
+  conceptOrderRoutes,
+  conceptDiscoveryRoutes,
+} from '../modules/conceptOrders/conceptOrders.routes';
 import { rentalRoutes } from '../modules/rentals/rentals.routes';
 import { yearbookRoutes } from '../modules/yearbook/yearbook.routes';
 import { albumRoutes, sharedAlbumRoutes } from '../modules/albums/albums.routes';

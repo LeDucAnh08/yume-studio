@@ -380,7 +380,11 @@ export async function createClass(currentActor: SqlActor, body: Record<string, a
   });
 }
 
-export async function updateClass(currentActor: SqlActor, classId: string, body: Record<string, any>) {
+export async function updateClass(
+  currentActor: SqlActor,
+  classId: string,
+  body: Record<string, any>,
+) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]);
     const row = await classRow(unit, classId, true);
@@ -542,9 +546,10 @@ export async function linkClassFolder(
 
   if (!folderUrl) {
     const latestSched = await readSql((unit) =>
-      unit.one('SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date DESC,id DESC LIMIT 1', [
-        cls.id,
-      ]),
+      unit.one(
+        'SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date DESC,id DESC LIMIT 1',
+        [cls.id],
+      ),
     );
     const drive = await createFolderAndLog({
       scheduleId: String(latestSched?.id || cls.id),

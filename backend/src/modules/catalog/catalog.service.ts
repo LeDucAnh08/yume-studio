@@ -1,4 +1,11 @@
-import { json, readJson, readSql, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
+import {
+  json,
+  readJson,
+  readSql,
+  SqlProblem,
+  transaction,
+  type SqlUnit,
+} from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest } from '../../mysql/commands';
 import { integer } from '../../mysql/database';
@@ -58,7 +65,11 @@ export function parsePrintGift(raw: unknown): PrintGiftConfig | undefined {
     throw new SqlProblem(400, 'Số lượng ảnh in được tặng phải là số nguyên từ 1 đến 500.');
   }
   const extraPrintPrice = Number(input.extraPrintPrice ?? 0);
-  if (!Number.isSafeInteger(extraPrintPrice) || extraPrintPrice < 0 || extraPrintPrice > 100_000_000) {
+  if (
+    !Number.isSafeInteger(extraPrintPrice) ||
+    extraPrintPrice < 0 ||
+    extraPrintPrice > 100_000_000
+  ) {
     throw new SqlProblem(400, 'Phí ảnh in thêm phải là số nguyên không âm.');
   }
   let validDays: number | null = null;
@@ -370,7 +381,9 @@ export async function savePackage(
           : text(body.description, 4000, false),
       is_popular: body.isPopular === undefined ? undefined : body.isPopular === true,
       ...(rawBody.printGift !== undefined
-        ? { print_gift: rawBody.printGift === null ? null : json(parsePrintGift(rawBody.printGift)) }
+        ? {
+            print_gift: rawBody.printGift === null ? null : json(parsePrintGift(rawBody.printGift)),
+          }
         : {}),
       updated_at: new Date(),
     };
@@ -438,10 +451,7 @@ export async function saveConceptCatalogItem(
   idempotencyHeader: string | undefined,
 ) {
   if (kind === 'settings')
-    throw new SqlProblem(
-      410,
-      'Studio đang dùng bộ quy tắc mặc định; không hỗ trợ chỉnh cấu hình.',
-    );
+    throw new SqlProblem(410, 'Studio đang dùng bộ quy tắc mặc định; không hỗ trợ chỉnh cấu hình.');
   if (kind === 'profile')
     throw new SqlProblem(410, 'Hồ sơ do thợ gửi và quản trị duyệt tại Quản lý thợ.');
   if (!['concept', 'package'].includes(kind)) throw new SqlProblem(404, 'Không có danh mục này.');

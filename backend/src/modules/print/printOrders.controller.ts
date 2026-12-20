@@ -61,11 +61,7 @@ export const postQuote = handle(async (req: SqlRequest, res: Response) => {
 });
 
 export const postCreatePrintOrder = handle(async (req: SqlRequest, res: Response) => {
-  const detail = await createPrintOrder(
-    actor(req),
-    req.body || {},
-    req.get('Idempotency-Key'),
-  );
+  const detail = await createPrintOrder(actor(req), req.body || {}, req.get('Idempotency-Key'));
   sendResponse(res, 201, true, 'Đã tạo đơn in ảnh.', detail);
 });
 
@@ -85,9 +81,7 @@ export const getOrderItemImage = handle(async (req: SqlRequest, res: Response) =
     await sendPrintStoredFile(
       res,
       req.query.size === 'thumb' ? found.file.thumb_storage_id : found.file.storage_id,
-      req.query.download === 'true'
-        ? found.item.file_name || found.file.original_name
-        : undefined,
+      req.query.download === 'true' ? found.item.file_name || found.file.original_name : undefined,
     );
   } catch (error) {
     if (error instanceof SqlProblem) throw error;

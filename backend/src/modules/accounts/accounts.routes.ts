@@ -29,14 +29,32 @@ export function accountsRoutes() {
   auth.post('/refresh', sqlProtect, refreshToken);
   auth.patch('/change-password', sqlProtect, changePassword);
   auth.patch('/profile', sqlProtect, updateProfile);
-  auth.post('/email/request', requireClientPortal, sqlProtect, roles(6), authRateLimit, requestEmailVerification);
-  auth.post('/email/confirm', requireClientPortal, sqlProtect, roles(6), authRateLimit, confirmEmailVerification);
+  auth.post(
+    '/email/request',
+    requireClientPortal,
+    sqlProtect,
+    roles(6),
+    authRateLimit,
+    requestEmailVerification,
+  );
+  auth.post(
+    '/email/confirm',
+    requireClientPortal,
+    sqlProtect,
+    roles(6),
+    authRateLimit,
+    confirmEmailVerification,
+  );
 
   const users = Router();
   users.use(sqlProtect);
   users.get('/photographers', roles(1, 3, 7), listUsersFiltered('WHERE role_id=3 AND is_active=1'));
   users.get('/photographers/manage', roles(1), getManagedPhotographers);
-  users.get('/coordinators', roles(1, 7), listUsersFiltered('WHERE role_id IN (1,7) AND is_active=1'));
+  users.get(
+    '/coordinators',
+    roles(1, 7),
+    listUsersFiltered('WHERE role_id IN (1,7) AND is_active=1'),
+  );
   users.use(roles(1));
   users.get('/', listUsersFiltered(''));
   users.get('/:id', getUser);

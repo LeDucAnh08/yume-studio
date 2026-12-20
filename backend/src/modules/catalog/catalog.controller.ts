@@ -71,11 +71,6 @@ export const getConceptsCatalog = (manage: boolean) =>
   });
 
 export const postConceptCatalogItem = handle(async (req: SqlRequest, res: Response) => {
-  await saveConceptCatalogItem(
-    actor(req),
-    req.params.kind,
-    req.body,
-    req.get('Idempotency-Key'),
-  );
+  await saveConceptCatalogItem(actor(req), req.params.kind, req.body, req.get('Idempotency-Key'));
   sendResponse(res, 200, true, 'Đã lưu.');
 });

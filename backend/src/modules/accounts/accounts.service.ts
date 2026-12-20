@@ -165,10 +165,7 @@ export async function registerCustomer(body: Record<string, any>) {
     name = trimmedText(body.name, 100);
   if (!username) throw new SqlProblem(400, 'Tên đăng nhập gồm 3–40 chữ, số hoặc ._-.');
   if (!name)
-    throw new SqlProblem(
-      400,
-      'Họ tên phải có từ 1 đến 100 ký tự và không chỉ gồm khoảng trắng.',
-    );
+    throw new SqlProblem(400, 'Họ tên phải có từ 1 đến 100 ký tự và không chỉ gồm khoảng trắng.');
   const hash = await bcrypt.hash(passwordInput(body.password), 12),
     email = normalizedEmail(body.email);
   await transaction((unit) =>
@@ -187,7 +184,11 @@ export async function registerCustomer(body: Record<string, any>) {
 
 export async function loginAccount(body: Record<string, any>) {
   const username = normalizeUsername(body.username);
-  if (!username || typeof body.password !== 'string' || Buffer.byteLength(body.password, 'utf8') > 72)
+  if (
+    !username ||
+    typeof body.password !== 'string' ||
+    Buffer.byteLength(body.password, 'utf8') > 72
+  )
     throw new SqlProblem(401, 'Invalid credentials');
   const found = await readSql(async (unit) => {
     const row = await unit.one<UserRow>(
@@ -209,7 +210,8 @@ export async function loginAccount(body: Record<string, any>) {
 
 export async function changeOwnPassword(user: SqlActor, body: Record<string, any>) {
   const next = passwordInput(body.newPassword);
-  if (typeof body.currentPassword !== 'string') throw new SqlProblem(400, 'Nhập mật khẩu hiện tại.');
+  if (typeof body.currentPassword !== 'string')
+    throw new SqlProblem(400, 'Nhập mật khẩu hiện tại.');
   await transaction(async (unit) => {
     const row = await loadUser(unit, user._id, { lock: true, password: true });
     if (!row || !row.is_active || !(await bcrypt.compare(body.currentPassword, row.password_hash)))
@@ -258,7 +260,10 @@ export async function listUsersByFilter(filter: string, values: unknown[] = []) 
   return readSql(async (unit) =>
     Promise.all(
       (
-        await unit.rows<UserRow>(`SELECT ${publicColumns} FROM users ${filter} ORDER BY username,id`, values)
+        await unit.rows<UserRow>(
+          `SELECT ${publicColumns} FROM users ${filter} ORDER BY username,id`,
+          values,
+        )
       ).map(async (row) => publicUser(await userDto(unit, row))),
     ),
   );

@@ -386,7 +386,9 @@ export async function getPhotographerCalendar(
             ? dto.conceptTitle || 'Chụp concept'
             : dto.customer?.className || dto.package?.name || 'Chụp kỉ yếu',
           role: row.role,
-          ...(!mine ? { workflowBooking: dto.workflowBooking, conceptOrder: dto.conceptOrder } : {}),
+          ...(!mine
+            ? { workflowBooking: dto.workflowBooking, conceptOrder: dto.conceptOrder }
+            : {}),
         };
       }),
     );
@@ -533,7 +535,9 @@ export function buildScheduleContractPdf(
 }
 
 export async function getScheduleById(currentActor: SqlActor, scheduleId: string) {
-  return readSql(async (unit) => scheduleDto(unit, await scheduleRow(unit, scheduleId, currentActor)));
+  return readSql(async (unit) =>
+    scheduleDto(unit, await scheduleRow(unit, scheduleId, currentActor)),
+  );
 }
 
 export async function createSchedule(currentActor: SqlActor, body: Record<string, any>) {

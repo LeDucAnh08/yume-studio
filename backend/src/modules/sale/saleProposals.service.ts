@@ -224,7 +224,10 @@ export async function listSaleProposals(user: SqlActor, page: number) {
   return readSql(async (unit) => {
     const where = isOperator(user) ? '' : "WHERE client_id=? AND status<>'draft'";
     const params = isOperator(user) ? [] : [user.sqlId];
-    const count = await unit.one('SELECT COUNT(*) AS n FROM sales_order_proposals ' + where, params);
+    const count = await unit.one(
+      'SELECT COUNT(*) AS n FROM sales_order_proposals ' + where,
+      params,
+    );
     const rows = await unit.rows(
       `SELECT p.id,p.client_id,p.service_type,p.version,p.status,p.updated_at,u.name AS client_name,u.username AS client_username FROM sales_order_proposals p JOIN users u ON u.id=p.client_id ${where} ORDER BY p.updated_at DESC,p.id DESC LIMIT 20 OFFSET ${(page - 1) * 20}`,
       params,
@@ -282,7 +285,11 @@ export async function getSaleProposal(user: SqlActor, id: string) {
   return readSql(async (unit) => proposalDto(unit, await loadProposal(unit, id, user), user));
 }
 
-export async function deleteSaleProposal(currentActor: SqlActor, id: string, expectedVersion: unknown) {
+export async function deleteSaleProposal(
+  currentActor: SqlActor,
+  id: string,
+  expectedVersion: unknown,
+) {
   await transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]);
     const row = await loadProposal(unit, id, user, true);
@@ -307,7 +314,8 @@ export async function executeSaleProposalAction(
 ) {
   if (!['save', 'send', 'withdraw', 'decline', 'confirm', 'complete'].includes(action))
     throw new SqlProblem(404, 'Thao tác không hợp lệ.');
-  const pending = action === 'complete' ? await readSql((unit) => loadProposal(unit, id, currentActor)) : null;
+  const pending =
+    action === 'complete' ? await readSql((unit) => loadProposal(unit, id, currentActor)) : null;
   return transaction(async (unit) => {
     const user = await lockActor(
       unit,
@@ -361,7 +369,10 @@ export async function executeSaleProposalAction(
       if (!['draft', 'sent', 'declined'].includes(row.status))
         throw new SqlProblem(409, 'Chỉnh sửa và lưu nháp trước khi tạo đơn.');
       if (body.accepted !== true)
-        throw new SqlProblem(400, 'Kiểm tra thông tin, giá và điều khoản trước khi tạo đơn đặt hộ.');
+        throw new SqlProblem(
+          400,
+          'Kiểm tra thông tin, giá và điều khoản trước khi tạo đơn đặt hộ.',
+        );
       const payload = readJson<any>(row.payload, {});
       const summary = revision
         ? readJson<Record<string, any>>(revision.summary, {})

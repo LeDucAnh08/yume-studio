@@ -849,12 +849,14 @@ export async function resolveRentalSePayReceipt(
     if (!request) throw new SqlProblem(409, 'Đơn thuê không có mã thanh toán.');
     const codes = [
       ...new Set<string>(
-        (receipt.content || '')
-          .toUpperCase()
-          .match(/\b(?:YUME|CONC|RENT|RENB)[A-F0-9]{16}\b/g) || [],
+        (receipt.content || '').toUpperCase().match(/\b(?:YUME|CONC|RENT|RENB)[A-F0-9]{16}\b/g) ||
+          [],
       ),
     ];
-    if (codes.length && (codes.length !== 1 || codes[0].replace(/^RENB/, 'RENT') !== request.reference))
+    if (
+      codes.length &&
+      (codes.length !== 1 || codes[0].replace(/^RENB/, 'RENT') !== request.reference)
+    )
       throw new SqlProblem(409, 'Không chuyển tiền đã khớp mã khác sang đơn này.');
     if (!(await applyRental(unit, receipt, request, codes[0] || request.reference, true)))
       throw new SqlProblem(409, 'Chưa thể đối soát giao dịch.');

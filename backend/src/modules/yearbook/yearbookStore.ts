@@ -1,4 +1,11 @@
-import { integer, json, readJson, externalAliases, SqlProblem, type SqlUnit } from '../../mysql/database';
+import {
+  integer,
+  json,
+  readJson,
+  externalAliases,
+  SqlProblem,
+  type SqlUnit,
+} from '../../mysql/database';
 import { isOperator } from '../sale/salePolicy';
 import type { SqlActor } from '../../mysql/http';
 import { vietnamDate } from '../catalog/catalog';
