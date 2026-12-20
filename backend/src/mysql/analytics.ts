@@ -150,7 +150,7 @@ export function analyticsRoutes() {
   const dashboard = Router(),
     reports = Router();
   dashboard.use(sqlProtect);
-  reports.use(sqlProtect, roles(0, 1));
+  reports.use(sqlProtect, roles(1));
   dashboard.get(
     '/photographer',
     roles(3),
@@ -189,10 +189,10 @@ export function analyticsRoutes() {
   );
   dashboard.get(
     '/',
-    roles(0, 1, 3),
+    roles(1, 3),
     handle(async (req, res) => {
       const user = actor(req),
-        admin = user.roles.some((role) => role === 0 || role === 1),
+        admin = user.roles.some((role) => role === 1),
         months = integer(req.query.months ?? 12, 'Số tháng', 1, 24),
         now = new Date(),
         local = new Date(+now + VN);

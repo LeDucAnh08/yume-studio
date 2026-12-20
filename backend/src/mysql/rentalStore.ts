@@ -408,7 +408,7 @@ export async function loadRental(
   if (
     !row ||
     (by &&
-      !by.roles.some((role) => role === 0 || role === 1 || role === 7) &&
+      !by.roles.some((role) => role === 1 || role === 7) &&
       (!by.roles.includes(6) || String(row.client_id) !== by.sqlId))
   )
     throw new SqlProblem(404, 'Không tìm thấy đơn thuê.');
@@ -542,7 +542,7 @@ const cleanLine = ({ costumeSqlId: _sql, ...line }: any) => line;
 const cleanQuote = (quote: any): any =>
   quote ? { ...quote, _sqlId: undefined, lines: quote.lines.map(cleanLine) } : null;
 export async function rentalDto(unit: SqlUnit, order: any, by: SqlActor) {
-  const finance = by.roles.some((role) => [0, 1, 6, 7].includes(role));
+  const finance = by.roles.some((role) => [1, 6, 7].includes(role));
   let depositPayment = order.paymentRequests.find((p: any) => p.kind === 'deposit');
   if (order.autoCheckout && order.quote) {
     const raw = await unit.one(

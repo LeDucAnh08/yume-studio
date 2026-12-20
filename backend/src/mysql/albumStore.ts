@@ -3,7 +3,7 @@ import { SqlProblem, SqlUnit, readJson } from './database';
 import { SqlActor } from './http';
 
 export type AlbumService = 'yearbook' | 'concept';
-export const isAdmin = (user: SqlActor) => user.roles.some((r) => r === 0 || r === 1);
+export const isAdmin = (user: SqlActor) => user.roles.some((r) => r === 1);
 export async function albumAccess(
   unit: SqlUnit,
   service: AlbumService,

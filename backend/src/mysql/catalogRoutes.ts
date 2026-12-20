@@ -74,8 +74,8 @@ async function protectInventory(unit: SqlUnit, id: string, next: CostumeInventor
 
 export function catalogRoutes() {
   const types = Router();
-  types.use(sqlProtect, roles(0, 1, 7));
-  types.use((req, res, next) => (req.method === 'GET' ? next() : roles(0, 1)(req, res, next)));
+  types.use(sqlProtect, roles(1, 7));
+  types.use((req, res, next) => (req.method === 'GET' ? next() : roles(1)(req, res, next)));
   types.get(
     '/',
     handle(async (_req, res) => sendResponse(res, 200, true, 'OK', await readSql(costumeTypes))),
@@ -85,7 +85,7 @@ export function catalogRoutes() {
       const name = text(req.body.name, 255),
         description = text(req.body.description, 2000, false);
       const saved = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = editing
           ? await unit.resolve('costume_types', req.params.id, ['costumetypes'])
           : await unit.insert('costume_types', {
@@ -113,7 +113,7 @@ export function catalogRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = await unit.resolve('costume_types', req.params.id, ['costumetypes']);
         await unit.execute('DELETE FROM costume_types WHERE id=?', [id]);
       }, true);
@@ -122,8 +122,8 @@ export function catalogRoutes() {
   );
 
   const costumes = Router();
-  costumes.use(sqlProtect, roles(0, 1, 7));
-  costumes.use((req, res, next) => (req.method === 'GET' ? next() : roles(0, 1)(req, res, next)));
+  costumes.use(sqlProtect, roles(1, 7));
+  costumes.use((req, res, next) => (req.method === 'GET' ? next() : roles(1)(req, res, next)));
   costumes.get(
     '/',
     handle(async (_req, res) =>
@@ -149,7 +149,7 @@ export function catalogRoutes() {
       if (!parsed.ok) throw new SqlProblem(400, parsed.error);
       const value = parsed.value;
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = editing ? await unit.resolve('costumes', req.params.id, ['costumes']) : null;
         const old = id
           ? await unit.one('SELECT * FROM costumes WHERE id=? FOR UPDATE', [id])
@@ -215,7 +215,7 @@ export function catalogRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = await unit.resolve('costumes', req.params.id, ['costumes']);
         if (await unit.one('SELECT id FROM costume_reservations WHERE costume_id=? LIMIT 1', [id]))
           throw new SqlProblem(409, 'Trang phục đã có lịch sử sử dụng; không thể xóa.');
@@ -228,8 +228,8 @@ export function catalogRoutes() {
   );
 
   const packages = Router();
-  packages.use(sqlProtect, roles(0, 1, 7));
-  packages.use((req, res, next) => (req.method === 'GET' ? next() : roles(0, 1)(req, res, next)));
+  packages.use(sqlProtect, roles(1, 7));
+  packages.use((req, res, next) => (req.method === 'GET' ? next() : roles(1)(req, res, next)));
   packages.get(
     '/',
     handle(async (_req, res) => {
@@ -258,7 +258,7 @@ export function catalogRoutes() {
   const savePackage = (editing: boolean) =>
     handle(async (req, res) => {
       const saved = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = editing
           ? await unit.resolve('yearbook_packages', req.params.id, ['packages'])
           : null;
@@ -354,7 +354,7 @@ export function catalogRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const id = await unit.resolve('yearbook_packages', req.params.id, ['packages']);
         if (
           (await unit.one('SELECT order_id FROM yearbook_orders WHERE package_id=? LIMIT 1', [
@@ -395,10 +395,10 @@ export function catalogRoutes() {
       sendResponse(res, 200, true, 'OK', result);
     });
   concepts.get('/', catalog(false));
-  concepts.get('/manage', roles(0, 1), catalog(true));
+  concepts.get('/manage', roles(1), catalog(true));
   concepts.post(
     '/:kind',
-    roles(0, 1),
+    roles(1),
     handle(async (req, res) => {
       if (req.params.kind === 'settings')
         throw new SqlProblem(
@@ -412,7 +412,7 @@ export function catalogRoutes() {
       const body = req.body,
         key = commandKey(req.get('Idempotency-Key'));
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         if (
           !(await claimCommand(unit, {
             scope: 'catalog',

@@ -283,21 +283,21 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
   const key = commandKey(keyValue),
     action = body.action;
   const allowed: Record<string, number[]> = {
-    'quote.propose': [0, 1],
-    reject: [0, 1],
+    'quote.propose': [1],
+    reject: [1],
     'quote.accept': [6],
     withdraw: [6],
-    'resources.confirm': [0, 1],
-    'payment.record': [0, 1],
-    'fulfillment.refund': [0, 1],
-    handover: [0, 1],
-    return: [0, 1],
-    'settlement.propose': [0, 1],
+    'resources.confirm': [1],
+    'payment.record': [1],
+    'fulfillment.refund': [1],
+    handover: [1],
+    return: [1],
+    'settlement.propose': [1],
     'settlement.accept': [6],
     'change.request': [6],
-    'change.propose': [0, 1],
+    'change.propose': [1],
     'change.accept': [6],
-    'change.decline': [0, 1, 6],
+    'change.decline': [1, 6],
     'feedback.submit': [6],
   };
   for (const operation of saleRentalActions) allowed[operation].push(7);
@@ -796,7 +796,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
 }
 export function rentalRoutes() {
   const router = Router();
-  router.use(requireClientPortal, sqlProtect, roles(0, 1, 6, 7));
+  router.use(requireClientPortal, sqlProtect, roles(1, 6, 7));
   router.get(
     '/',
     handle(async (req, res) => {

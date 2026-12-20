@@ -11,8 +11,8 @@ import { sendResponse } from '../utils/response';
 
 export function packageContentRoutes() {
   const router = Router();
-  router.use(sqlProtect, roles(0, 1, 7));
-  router.use((req, res, next) => (req.method === 'GET' ? next() : roles(0, 1)(req, res, next)));
+  router.use(sqlProtect, roles(1, 7));
+  router.use((req, res, next) => (req.method === 'GET' ? next() : roles(1)(req, res, next)));
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { files: 10, fileSize: 5 * 1024 * 1024, fields: 1, fieldSize: 100 * 1024 },
@@ -75,7 +75,7 @@ export function packageContentRoutes() {
           caption: image.caption,
         }));
         const result = await transaction(async (unit) => {
-          await lockActor(unit, actor(req), [0, 1]);
+          await lockActor(unit, actor(req), [1]);
           const row = await unit.one('SELECT * FROM yearbook_packages WHERE id=? FOR UPDATE', [
             previous.id,
           ]);

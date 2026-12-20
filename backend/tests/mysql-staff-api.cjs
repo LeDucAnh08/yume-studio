@@ -95,7 +95,7 @@ before(async () => {
   const password = await require('bcryptjs').hash('Staff-Test-123!', 4);
   await db.transaction(async (u) => {
     for (const [name, role] of [
-      ['admin', 0],
+      ['admin', 1],
       ['photo', 3],
       ['photo2', 3],
       ['owner', 6],

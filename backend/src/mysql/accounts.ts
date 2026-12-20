@@ -12,7 +12,7 @@ import { requestSqlEmailVerification } from './email';
 
 type UserRow = {
   id: string;
-  role_id: 0 | 1 | 3 | 6 | 7;
+  role_id: 1 | 3 | 6 | 7;
   username: string;
   name: string | null;
   email: string | null;
@@ -25,8 +25,8 @@ type UserRow = {
 };
 const publicColumns =
   'CAST(id AS CHAR) AS id,role_id,username,name,email,is_active,email_verified_at,notification_read_at,created_at,updated_at';
-export const ACTIVE_ROLES = [0, 1, 3, 6, 7] as const;
-export function oneRole(value: unknown): 0 | 1 | 3 | 6 | 7 {
+export const ACTIVE_ROLES = [1, 3, 6, 7] as const;
+export function oneRole(value: unknown): 1 | 3 | 6 | 7 {
   if (!Array.isArray(value) || value.length !== 1 || !ACTIVE_ROLES.includes(value[0]))
     throw new SqlProblem(400, 'Chọn đúng một vai trò hợp lệ cho tài khoản.');
   return value[0];
@@ -324,10 +324,10 @@ export function accountsRoutes() {
       );
       sendResponse(res, 200, true, 'OK', rows);
     });
-  users.get('/photographers', roles(0, 1, 3, 7), list('WHERE role_id=3 AND is_active=1'));
+  users.get('/photographers', roles(1, 3, 7), list('WHERE role_id=3 AND is_active=1'));
   users.get(
     '/photographers/manage',
-    roles(0, 1),
+    roles(1),
     handle(async (_req, res) => {
       const day = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
       const result = await readSql(async (unit) => {
@@ -366,8 +366,8 @@ export function accountsRoutes() {
       sendResponse(res, 200, true, 'OK', result);
     }),
   );
-  users.get('/coordinators', roles(0, 1, 7), list('WHERE role_id IN (0,1,7) AND is_active=1'));
-  users.use(roles(0, 1));
+  users.get('/coordinators', roles(1, 7), list('WHERE role_id IN (1,7) AND is_active=1'));
+  users.use(roles(1));
   users.get('/', list(''));
   users.get(
     '/:id',
@@ -394,7 +394,7 @@ export function accountsRoutes() {
       if (!editing && !hash) throw new SqlProblem(400, 'Nhập mật khẩu cho tài khoản mới.');
       const user = await transaction(async (unit) => {
         const targetId = editing ? await unit.resolve('users', req.params.id, ['users']) : null;
-        await lockActor(unit, actor(req), [0, 1], targetId ? [targetId] : []);
+        await lockActor(unit, actor(req), [1], targetId ? [targetId] : []);
         const row = targetId ? await loadUser(unit, targetId) : null;
         if (editing && !row) throw new SqlProblem(404, 'Not found');
         const values = {
@@ -424,7 +424,7 @@ export function accountsRoutes() {
     handle(async (req, res) => {
       await transaction(async (unit) => {
         const target = await unit.resolve('users', req.params.id, ['users']);
-        await lockActor(unit, actor(req), [0, 1], [target]);
+        await lockActor(unit, actor(req), [1], [target]);
         const row = await loadUser(unit, target);
         if (!row) throw new SqlProblem(404, 'Not found');
         if (row.id === actor(req).sqlId)
@@ -438,10 +438,10 @@ export function accountsRoutes() {
   roleRouter.get(
     '/',
     sqlProtect,
-    roles(0, 1),
+    roles(1),
     handle(async (_req, res) => {
       const rows = await readSql((unit) =>
-        unit.rows('SELECT id AS _id,name,description FROM roles ORDER BY id'),
+        unit.rows('SELECT id AS _id,name,description FROM roles WHERE id IN (1,3,6,7) ORDER BY id'),
       );
       sendResponse(res, 200, true, 'OK', rows);
     }),

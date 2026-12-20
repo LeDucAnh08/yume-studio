@@ -335,6 +335,12 @@ describe('Print Orders UI', () => {
 
     expect(screen.getByRole('tab', { name: 'In ảnh' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('IN-20261204-001')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Tiến độ đơn' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '1 ảnh · 1 bản in' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Xem hồ sơ đầy đủ/i })).toHaveAttribute(
+      'href',
+      '/account/print/po-1',
+    );
   });
 
   it('supports album print selection and free gift checkout in PrintOrderWizardPage', async () => {

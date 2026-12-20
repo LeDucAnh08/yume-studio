@@ -213,8 +213,8 @@ function studentInput(body: any) {
 export function classStudentRoutes() {
   const customers = Router(),
     students = Router();
-  customers.use(sqlProtect, roles(0, 1, 7));
-  students.use(sqlProtect, roles(0, 1));
+  customers.use(sqlProtect, roles(1, 7));
+  students.use(sqlProtect, roles(1));
   customers.get(
     '/',
     handle(async (req, res) => {
@@ -319,7 +319,7 @@ export function classStudentRoutes() {
     '/:id/public-link',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const row = await classRow(unit, req.params.id, true);
         if (
           await unit.one('SELECT order_id FROM yearbook_orders WHERE class_id=? LIMIT 1', [row.id])
@@ -339,7 +339,7 @@ export function classStudentRoutes() {
     '/:id/feedback-link',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1, 7]);
+        await lockActor(unit, actor(req), [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         const stage = (row.pipeline_stage || 'not_started') as ClassPipelineStage;
         if (!CLASS_AFTER_SHOOT_STAGES.has(stage)) {
@@ -379,7 +379,7 @@ export function classStudentRoutes() {
     '/',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]),
+        const user = await lockActor(unit, actor(req), [1, 7]),
           row = classInput(req.body);
         for (const key of ['class_name', 'contact_name', 'contact_phone', 'contact_address'])
           if (!row[key]) throw new SqlProblem(400, 'Vui lòng nhập đầy đủ thông tin lớp.');
@@ -417,7 +417,7 @@ export function classStudentRoutes() {
     '/:id',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         const updates = classInput(req.body);
         if ('assignedSale' in req.body) {
@@ -451,7 +451,7 @@ export function classStudentRoutes() {
       const requestedStage = normalizePipelineStage(body.stage);
       const isOverride = body.adminOverride === true;
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), isOverride ? [0, 1] : [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), isOverride ? [1] : [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         const fromStage = (row.pipeline_stage || 'not_started') as ClassPipelineStage;
         const noteText = text(body.note || '', 2000, false);
@@ -560,7 +560,7 @@ export function classStudentRoutes() {
     handle(async (req, res) => {
       const noteText = text(req.body?.note || '', 2000, true);
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         await unit.update('classYearbook', 'id', row.id, {
           activity_logs: appendActivity(row.activity_logs, {
@@ -621,7 +621,7 @@ export function classStudentRoutes() {
       }
 
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         await unit.update('classYearbook', 'id', row.id, {
           drive_folder_id: folderId || row.drive_folder_id || '',
@@ -647,7 +647,7 @@ export function classStudentRoutes() {
     '/:id/contract',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        const user = await lockActor(unit, actor(req), [0, 1, 7]);
+        const user = await lockActor(unit, actor(req), [1, 7]);
         const row = await classRow(unit, req.params.id, true);
         const stage = (row.pipeline_stage || 'not_started') as ClassPipelineStage;
         if (!CONTRACT_ELIGIBLE_STAGES.has(stage) && Number(row.deposit_amount || 0) <= 0) {
@@ -726,7 +726,7 @@ export function classStudentRoutes() {
     '/:id',
     handle(async (req, res) => {
       await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const row = await classRow(unit, req.params.id, true);
         if (
           await unit.one(
@@ -806,7 +806,7 @@ export function classStudentRoutes() {
     '/',
     handle(async (req, res) => {
       const result = await transaction(async (unit) => {
-        await lockActor(unit, actor(req), [0, 1]);
+        await lockActor(unit, actor(req), [1]);
         const cls = await classRow(unit, req.body.customer, true),
           row = studentInput(req.body);
         if (!row.name) throw new SqlProblem(400, 'Vui lòng nhập họ tên học sinh.');
@@ -831,7 +831,7 @@ export function classStudentRoutes() {
       '/:id',
       handle(async (req, res) => {
         const result = await transaction(async (unit) => {
-          await lockActor(unit, actor(req), [0, 1]);
+          await lockActor(unit, actor(req), [1]);
           const row = await load(unit, req.params.id, true);
           if (row.order_id)
             throw new SqlProblem(409, 'Học sinh liên kết với đơn phải sửa qua luồng kỉ yếu.');

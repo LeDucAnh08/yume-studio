@@ -33,6 +33,9 @@ import {
 } from '../utils/classCrmConstants';
 import { scheduleService } from '../services/scheduleService';
 import { packageService } from '../services/packageService';
+
+const apiError = (err: unknown, fallback: string) =>
+  (err as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 import { userService } from '../services/userService';
 import { formatDate } from '../utils/format';
 import type { ClassPipelineStage, Customer, Package, ScheduleResponse, User } from '../types';
@@ -420,8 +423,8 @@ const CustomerDetailPage = () => {
       setStageModal((prev) => ({ ...prev, open: false }));
       toast.success('Đã chuyển trạng thái lớp!');
       loadData();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Không thể chuyển trạng thái.');
+    } catch (err) {
+      toast.error(apiError(err, 'Không thể chuyển trạng thái.'));
     } finally {
       setBusy(false);
     }
@@ -437,8 +440,8 @@ const CustomerDetailPage = () => {
       setNoteText('');
       setNoteModalOpen(false);
       toast.success('Đã lưu ghi chú.');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Không thể lưu ghi chú.');
+    } catch (err) {
+      toast.error(apiError(err, 'Không thể lưu ghi chú.'));
     } finally {
       setBusy(false);
     }
@@ -470,8 +473,8 @@ const CustomerDetailPage = () => {
       setCustomer(updated);
       setFolderModalOpen(false);
       toast.success('Đã lưu liên kết Google Drive.');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Không thể lưu folder Drive.');
+    } catch (err) {
+      toast.error(apiError(err, 'Không thể lưu folder Drive.'));
     } finally {
       setBusy(false);
     }
@@ -556,8 +559,8 @@ const CustomerDetailPage = () => {
       setContractModalOpen(false);
       setContractViewOpen(true);
       toast.success('Đã tạo hợp đồng thành công!');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Không thể tạo hợp đồng.');
+    } catch (err) {
+      toast.error(apiError(err, 'Không thể tạo hợp đồng.'));
     } finally {
       setBusy(false);
     }
