@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sqlProtect } from '../accounts/accounts.service';
 import { roles } from '../../mysql/http';
-import type { AlbumService } from '../albums/albumStore';
+import type { AlbumService } from '../albums/albums.dto';
 import {
   getJobsHealth,
   getLatestOperation,

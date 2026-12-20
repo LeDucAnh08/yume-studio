@@ -114,10 +114,10 @@ async function audit(name = 'audit-before.json') {
 const SEED = 'manual-test:mysql:v1',
   DAY = 86400000,
   HOUR = 3600000;
-const { postPayment, createPaymentRequest } = require('../backend/src/modules/payments/payments');
-const { conceptPackageDto, packageDto } = require('../backend/src/modules/catalog/catalog');
-const { rentalPolicy, dayString } = require('../backend/src/modules/rentals/rentalStore');
-const { loadYearbook } = require('../backend/src/modules/yearbook/yearbookStore');
+const { postPayment, createPaymentRequest } = require('../backend/src/modules/payments/payments.service');
+const { conceptPackageDto, packageDto } = require('../backend/src/modules/catalog/catalog.dto');
+const { rentalPolicy, dayString } = require('../backend/src/modules/rentals/rentals.dto');
+const { loadYearbook } = require('../backend/src/modules/yearbook/yearbook.repository');
 const { replaceYearbookRoster, yearbookClass } = require('../backend/src/modules/yearbook/yearbookRoster');
 const { deliveryFile, deliveryDirectory } = require('../backend/src/modules/albums/albumTransport');
 const J = JSON.stringify,
@@ -1252,7 +1252,7 @@ async function seedConcept(spec, code = spec[0]) {
         acceptedAt: created,
       };
     if (awaiting) {
-      const resources = require('../backend/src/modules/conceptOrders/conceptOrderStore');
+      const resources = require('../backend/src/modules/conceptOrders/conceptOrders.service');
       if (
         !(await resources.studioAvailable(u, start, end, id)) ||
         !(await resources.photographerFree(u, accounts.an.id, start, end, id))
@@ -1423,7 +1423,7 @@ async function seedRental(spec, code = spec[0]) {
               ? 'returned'
               : state;
     if (awaiting)
-      await require('../backend/src/modules/rentals/rentalStore').ensureRentalStock(
+      await require('../backend/src/modules/rentals/rentals.service').ensureRentalStock(
         u,
         {
           pricingMode: 'daily',

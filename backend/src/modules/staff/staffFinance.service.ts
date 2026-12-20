@@ -2,101 +2,34 @@ import type { Request } from 'express';
 import { integer, readSql, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { lockActor } from '../accounts/accounts.service';
-import { text } from '../catalog/catalog';
-import { classDto, classRow, staffDate, staffPage, staffPerson } from './staffData.service';
+import { text } from '../catalog/catalog.dto';
+import { classRow, staffDate, staffPage } from './staffData.service';
+import { categoryDto, transactionDto, transactionSummaryDto } from './staffFinance.dto';
+import {
+  categoryRow,
+  deleteFinanceCategory,
+  deleteFinanceTransaction,
+  findFinanceTransactionById,
+  findUserExists,
+  hasFinanceCategoryTransactions,
+  insertFinanceCategory,
+  insertFinanceTransaction,
+  listFinanceCategories,
+  queryFinanceTransactions,
+  queryTransactionSummaryByClass,
+  resolveFinanceFilterTarget,
+  resolveFinanceTransactionId,
+  resolveUserId,
+  updateFinanceCategory,
+  updateFinanceTransaction,
+} from './staffFinance.repository';
+
+export { categoryDto, transactionDto };
 
 function financeType(value: unknown) {
   if (!['income', 'expense'].includes(String(value)))
     throw new SqlProblem(400, 'Loại thu chi không hợp lệ.');
   return String(value);
-}
-
-export async function categoryDto(unit: SqlUnit, row: Record<string, any>) {
-  return {
-    _id: await unit.external('finance_categories', row.id, 'categories'),
-    name: row.name,
-    type: row.type,
-    isDefault: !!row.is_default,
-    createdBy: row.created_by ? await unit.external('users', row.created_by, 'users') : undefined,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-async function categoryRow(unit: SqlUnit, value: unknown, lock = false) {
-  const id = await unit.resolve('finance_categories', value, ['categories']),
-    row = await unit.one(
-      `SELECT * FROM finance_categories WHERE id=?${lock ? ' FOR UPDATE' : ''}`,
-      [id],
-    );
-  if (!row) throw new SqlProblem(404, 'Không tìm thấy danh mục.');
-  return row;
-}
-
-export async function transactionDto(unit: SqlUnit, row: Record<string, any>, populate = true) {
-  const cls = row.class_id
-      ? await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.class_id])
-      : null,
-    cat = await unit.one('SELECT * FROM finance_categories WHERE id=?', [row.category_id]),
-    order = row.order_id
-      ? await unit.one('SELECT service_type FROM orders WHERE id=?', [row.order_id])
-      : null;
-  const service = order?.service_type,
-    paymentField =
-      service === 'yearbook'
-        ? 'workflowPayment'
-        : service === 'rental'
-          ? 'rentalPayment'
-          : 'conceptPayment',
-    orderField =
-      service === 'yearbook'
-        ? 'workflowBooking'
-        : service === 'rental'
-          ? 'rentalOrder'
-          : 'conceptOrder';
-  return {
-    _id: await unit.external('finance_transactions', row.id, 'transactions'),
-    customer: cls
-      ? populate
-        ? await classDto(unit, cls)
-        : await unit.external('classYearbook', row.class_id, 'classes')
-      : null,
-    type: row.type,
-    amount: integer(row.amount),
-    categoryId: cat
-      ? populate
-        ? await categoryDto(unit, cat)
-        : await unit.external('finance_categories', cat.id, 'categories')
-      : null,
-    description: row.description,
-    date: row.transaction_at,
-    createdBy: populate
-      ? await staffPerson(unit, row.created_by)
-      : row.created_by
-        ? await unit.external('users', row.created_by, 'users')
-        : undefined,
-    accountantRefunded: !!row.refund_processed,
-    paymentSource: row.payment_source,
-    providerReceipt: row.provider_receipt_id
-      ? await unit.external('sepay_receipts', row.provider_receipt_id, 'sepayreceipts')
-      : undefined,
-    ...(row.order_id
-      ? {
-          [orderField]: await unit.external(
-            'orders',
-            row.order_id,
-            service === 'yearbook'
-              ? 'bookings'
-              : service === 'rental'
-                ? 'rentalorders'
-                : 'conceptorders',
-          ),
-        }
-      : {}),
-    ...(row.payment_id ? { [paymentField]: await unit.external('payments', row.payment_id) } : {}),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
 }
 
 async function financeFilter(unit: SqlUnit, query: Record<string, any>) {
@@ -109,7 +42,7 @@ async function financeFilter(unit: SqlUnit, query: Record<string, any>) {
   ] as const)
     if (query[input]) {
       where.push(`${column}=?`);
-      args.push(await unit.resolve(table, query[input], [...collections]));
+      args.push(await resolveFinanceFilterTarget(unit, table, collections, query[input]));
     }
   if (query.type) {
     where.push('type=?');
@@ -161,8 +94,8 @@ async function transactionInput(unit: SqlUnit, body: any) {
     row.refund_processed = body.accountantRefunded;
   }
   if ('createdBy' in body) {
-    row.created_by = body.createdBy ? await unit.resolve('users', body.createdBy, ['users']) : null;
-    if (row.created_by && !(await unit.one('SELECT id FROM users WHERE id=?', [row.created_by])))
+    row.created_by = body.createdBy ? await resolveUserId(unit, body.createdBy) : null;
+    if (row.created_by && !(await findUserExists(unit, row.created_by)))
       throw new SqlProblem(400, 'Không tìm thấy người tạo.');
   }
   return row;
@@ -171,10 +104,7 @@ async function transactionInput(unit: SqlUnit, body: any) {
 export async function listCategories(rawType: unknown) {
   return readSql(async (unit) => {
     const type = rawType ? financeType(rawType) : null,
-      rows = await unit.rows(
-        `SELECT * FROM finance_categories${type ? ' WHERE type=?' : ''} ORDER BY type,name,id`,
-        type ? [type] : [],
-      );
+      rows = await listFinanceCategories(unit, type);
     return Promise.all(rows.map((row) => categoryDto(unit, row)));
   });
 }
@@ -182,7 +112,7 @@ export async function listCategories(rawType: unknown) {
 export async function createCategory(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1]),
-      id = await unit.insert('finance_categories', {
+      id = await insertFinanceCategory(unit, {
         name: text(body.name, 255),
         type: financeType(body.type),
         is_default: body.isDefault === true,
@@ -206,7 +136,7 @@ export async function updateCategory(
     if ('name' in body) update.name = text(body.name, 255);
     if ('type' in body) update.type = financeType(body.type);
     if ('isDefault' in body) update.is_default = body.isDefault === true;
-    await unit.update('finance_categories', 'id', row.id, update);
+    await updateFinanceCategory(unit, row.id, update);
     return categoryDto(unit, await categoryRow(unit, row.id));
   });
 }
@@ -215,33 +145,17 @@ export async function deleteCategory(currentActor: SqlActor, categoryId: string)
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const row = await categoryRow(unit, categoryId, true);
-    if (await unit.one('SELECT id FROM finance_transactions WHERE category_id=? LIMIT 1', [row.id]))
+    if (await hasFinanceCategoryTransactions(unit, row.id))
       throw new SqlProblem(409, 'Danh mục đang có giao dịch nên không thể xóa.');
-    await unit.execute('DELETE FROM finance_categories WHERE id=?', [row.id]);
+    await deleteFinanceCategory(unit, row.id);
   });
 }
 
 export async function getTransactionSummary(query: Record<string, any>) {
   return readSql(async (unit) => {
     const { where, args } = await financeFilter(unit, query),
-      totals = await unit.rows(
-        `SELECT class_id AS id,SUM(IF(type='income',amount,0)) AS income,SUM(IF(type='expense',amount,0)) AS expense FROM finance_transactions WHERE ${where} GROUP BY class_id`,
-        args,
-      );
-    return Promise.all(
-      totals.map(async (row) => {
-        const cls = row.id
-          ? await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id])
-          : null;
-        return {
-          _id: cls ? await unit.external('classYearbook', cls.id, 'classes') : null,
-          customer: cls ? await classDto(unit, cls) : undefined,
-          income: Number(row.income),
-          expense: Number(row.expense),
-          profit: Number(row.income) - Number(row.expense),
-        };
-      }),
-    );
+      totals = await queryTransactionSummaryByClass(unit, where, args);
+    return Promise.all(totals.map((row) => transactionSummaryDto(unit, row)));
   });
 }
 
@@ -250,13 +164,13 @@ export async function listTransactions(req: Request) {
   return readSql(async (unit) => {
     const { where, args } = await financeFilter(unit, req.query as Record<string, any>),
       sort = req.query.sort === 'date_asc' ? 'ASC' : 'DESC',
-      summary = await unit.one(
-        `SELECT COUNT(*) AS total,COALESCE(SUM(IF(type='income',amount,0)),0) AS income,COALESCE(SUM(type='income'),0) AS incomeCount,COALESCE(SUM(IF(type='expense',amount,0)),0) AS expense,COALESCE(SUM(type='expense'),0) AS expenseCount,COALESCE(SUM(IF(type='expense' AND refund_processed=0,amount,0)),0) AS unrefundedAmount,COALESCE(SUM(type='expense' AND refund_processed=0),0) AS unrefundedCount FROM finance_transactions WHERE ${where}`,
+      { summary, rows } = await queryFinanceTransactions(
+        unit,
+        where,
         args,
-      ),
-      rows = await unit.rows(
-        `SELECT * FROM finance_transactions WHERE ${where} ORDER BY transaction_at ${sort},id ${sort} LIMIT ? OFFSET ?`,
-        [...args, paging.limit, paging.offset],
+        sort,
+        paging.limit,
+        paging.offset,
       ),
       totals = Object.fromEntries(
         Object.entries(summary!)
@@ -276,11 +190,8 @@ export async function listTransactions(req: Request) {
 }
 
 async function loadTransaction(unit: SqlUnit, value: unknown, lock = false) {
-  const id = await unit.resolve('finance_transactions', value, ['transactions']),
-    row = await unit.one(
-      `SELECT * FROM finance_transactions WHERE id=?${lock ? ' FOR UPDATE' : ''}`,
-      [id],
-    );
+  const id = await resolveFinanceTransactionId(unit, value),
+    row = await findFinanceTransactionById(unit, id, lock);
   if (!row) throw new SqlProblem(404, 'Không tìm thấy giao dịch.');
   return row;
 }
@@ -296,7 +207,7 @@ export async function createTransaction(currentActor: SqlActor, body: Record<str
     for (const key of ['type', 'amount', 'category_id', 'transaction_at'])
       if (row[key] === undefined)
         throw new SqlProblem(400, 'Vui lòng nhập đầy đủ thông tin giao dịch.');
-    const id = await unit.insert('finance_transactions', {
+    const id = await insertFinanceTransaction(unit, {
       ...row,
       created_by: row.created_by ?? user.sqlId,
       refund_processed: row.refund_processed || false,
@@ -319,10 +230,10 @@ export async function mutateTransaction(
     if (row.payment_id)
       throw new SqlProblem(409, 'Bản ghi thanh toán phải thay đổi qua luồng của đơn.');
     if (method === 'delete') {
-      await unit.execute('DELETE FROM finance_transactions WHERE id=?', [row.id]);
+      await deleteFinanceTransaction(unit, row.id);
       return null;
     }
-    await unit.update('finance_transactions', 'id', row.id, {
+    await updateFinanceTransaction(unit, row.id, {
       ...(await transactionInput(unit, body)),
       updated_at: new Date(),
     });

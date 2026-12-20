@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { sqlProtect } from '../accounts/accounts.service';
-import type { AlbumService } from './albumStore';
+import type { AlbumService } from './albums.dto';
 import { createRateLimit } from '../../middleware/authRateLimit';
 import {
   downloadAlbumZip,

@@ -1,141 +1,27 @@
-import {
-  integer,
-  json,
-  readJson,
-  externalAliases,
-  SqlProblem,
-  type SqlUnit,
-} from '../../mysql/database';
-import { isOperator } from '../sale/salePolicy';
+import { externalAliases, integer, readJson, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { vietnamDate } from '../catalog/catalog';
-import { paymentRequestsForOrder } from '../payments/payments';
+import { paymentRequestsForOrder } from '../payments/payments.dto';
+import { isOperator } from '../sale/salePolicy';
+import {
+  allowedYearbookCostumes,
+  findYearbookBookingEvents,
+  findYearbookCrewWithUsers,
+  findYearbookDeliveries,
+  findYearbookDeliveryItems,
+  findYearbookEvents,
+  findYearbookFeedback,
+  findYearbookIntakeHolds,
+  findYearbookRevisions,
+  findYearbookSchedule,
+  findYearbookWorkflowCostumes,
+  yearbookAccess,
+  yearbookChanges,
+  yearbookPayments,
+  yearbookQuote,
+  yearbookRoster,
+  type YearbookRow,
+} from './yearbook.repository';
 
-export type YearbookRow = Record<string, any>;
-export const isYearbookAdmin = (user: SqlActor) => user.roles.some((role) => role === 1);
-export async function loadYearbook(
-  unit: SqlUnit,
-  value: unknown,
-  lock = false,
-): Promise<YearbookRow> {
-  const id = await unit.resolve('orders', value, ['bookings', 'bookingworkflows']);
-  const row = await unit.one(
-    `SELECT o.*,y.* FROM orders o JOIN yearbook_orders y ON y.order_id=o.id WHERE o.id=? AND o.service_type='yearbook'${lock ? ' FOR UPDATE' : ''}`,
-    [id],
-  );
-  if (!row) throw new SqlProblem(404, 'Không tìm thấy booking');
-  row.packageSnapshot = readJson(row.package_snapshot, {});
-  row.agreement = readJson(row.agreement_snapshot, null);
-  row.intakeStudents = readJson(row.intake_students_snapshot, []);
-  return row;
-}
-export async function yearbookAccess(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
-  const admin = isYearbookAdmin(user),
-    owner = String(row.client_id) === user.sqlId;
-  const assigned =
-    user.roles.includes(3) &&
-    !!(await unit.one(
-      "SELECT id FROM order_crew WHERE order_id=? AND user_id=? AND phase IN ('assigned','resource') LIMIT 1",
-      [row.id, user.sqlId],
-    ));
-  if (!isOperator(user) && !owner && !assigned) throw new SqlProblem(404, 'Không tìm thấy booking');
-  return { admin, owner, assigned, operator: isOperator(user) };
-}
-export async function yearbookEvent(
-  unit: SqlUnit,
-  row: YearbookRow,
-  action: string,
-  message: string,
-  audience = 'client',
-  user?: SqlActor,
-  source = 'workflow',
-) {
-  await unit.insert('order_events', {
-    order_id: row.id,
-    source,
-    action,
-    message: user?.roles.includes(7) ? `Sale ${user.name || user.username}: ${message}` : message,
-    audience,
-    actor_id: user?.sqlId || null,
-    occurred_at: new Date(),
-  });
-}
-export async function yearbookQuote(unit: SqlUnit, orderId: string) {
-  const rows = await unit.rows(
-    'SELECT * FROM quotes WHERE order_id=? ORDER BY is_current DESC,version DESC,id DESC',
-    [orderId],
-  );
-  const result: YearbookRow[] = [];
-  for (const row of rows) {
-    const lines = (
-      await unit.rows(
-        'SELECT label,quantity,unit_price FROM quote_lines WHERE quote_id=? ORDER BY position,id',
-        [row.id],
-      )
-    ).map((line) => ({
-      label: line.label,
-      quantity: Number(line.quantity),
-      unitPrice: integer(line.unit_price),
-    }));
-    result.push({
-      ...row,
-      _id: String(row.id),
-      currency: row.currency,
-      lines,
-      total: lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0),
-      depositRequired: integer(row.deposit_required),
-      proposedSchedule: readJson(row.proposed_schedule, null),
-      delivery: readJson(row.delivery_terms, {}),
-      editingTerms: readJson(row.editing_terms, []),
-      terms: readJson(row.terms, []),
-      paymentInstructions: readJson(row.payment_instructions, {}),
-      proposedAt: row.proposed_at,
-      acceptedAt: row.accepted_at,
-    });
-  }
-  return {
-    current: result.find((row) => !!row.is_current) || null,
-    history: result.filter((row) => !row.is_current),
-  };
-}
-export async function saveYearbookQuote(
-  unit: SqlUnit,
-  row: YearbookRow,
-  quote: Record<string, any>,
-  user: SqlActor,
-  accepted = false,
-) {
-  const previous = await unit.one(
-    'SELECT COALESCE(MAX(version),0) AS version FROM quotes WHERE order_id=?',
-    [row.id],
-  );
-  await unit.execute('UPDATE quotes SET is_current=0 WHERE order_id=? AND is_current=1', [row.id]);
-  const id = await unit.insert('quotes', {
-    order_id: row.id,
-    version: Number(previous!.version) + 1,
-    is_current: true,
-    currency: 'VND',
-    deposit_required: quote.depositRequired,
-    proposed_schedule: json(quote.proposedSchedule),
-    delivery_terms: json(quote.delivery || {}),
-    editing_terms: json(quote.editingTerms || []),
-    terms: json(quote.terms || []),
-    payment_instructions: json(quote.paymentInstructions || paymentInstructions()),
-    proposed_by: user.sqlId,
-    proposed_at: new Date(),
-    accepted_by: accepted ? row.client_id : null,
-    accepted_at: accepted ? new Date(row.agreement?.acceptedAt || Date.now()) : null,
-  });
-  for (const [position, line] of quote.lines.entries())
-    await unit.insert('quote_lines', {
-      quote_id: id,
-      position,
-      label: line.label,
-      quantity: line.quantity,
-      unit_price: line.unitPrice,
-    });
-  return id;
-}
 export function paymentInstructions() {
   return {
     bankName: process.env.PAYMENT_BANK_NAME?.trim() || '',
@@ -144,114 +30,7 @@ export function paymentInstructions() {
     transferTemplate: process.env.PAYMENT_TRANSFER_TEMPLATE?.trim() || 'YUME {bookingId}',
   };
 }
-export async function yearbookPayments(unit: SqlUnit, id: string) {
-  const rows = await unit.rows('SELECT * FROM payments WHERE order_id=? ORDER BY received_at,id', [
-    id,
-  ]);
-  const entries = await Promise.all(
-    rows.map(async (row) => ({
-      _id: await unit.external('payments', row.id, 'bookingworkflows'),
-      kind: row.kind,
-      amount: integer(row.amount),
-      method: row.method || undefined,
-      reference: row.reference || undefined,
-      source: row.source || undefined,
-      receivedAt: row.received_at,
-    })),
-  );
-  const totalReceived = entries.reduce(
-      (sum, row) => sum + (row.kind !== 'refund' ? row.amount : 0),
-      0,
-    ),
-    totalRefunded = entries.reduce((sum, row) => sum + (row.kind === 'refund' ? row.amount : 0), 0);
-  return { entries, totalReceived, totalRefunded, netReceived: totalReceived - totalRefunded };
-}
-export async function yearbookChanges(unit: SqlUnit, id: string) {
-  const rows = await unit.rows(
-    'SELECT * FROM order_changes WHERE order_id=? ORDER BY is_current DESC,id DESC',
-    [id],
-  );
-  const result: YearbookRow[] = await Promise.all(
-    rows.map(async (row) => ({
-      ...row,
-      _id: await unit.external('order_changes', row.id, 'bookingworkflows'),
-      requested: readJson(row.requested, {}),
-      proposed: readJson(row.proposed, {}),
-      terms: readJson(row.terms, []),
-      previousLifecycle: row.previous_lifecycle,
-      finalPayable: row.final_payable === null ? undefined : integer(row.final_payable),
-      refundDue: row.refund_due === null ? undefined : integer(row.refund_due),
-      priceDelta: row.price_delta === null ? undefined : Number(row.price_delta),
-      at: row.requested_at,
-    })),
-  );
-  return {
-    current: result.find((row) => !!row.is_current) || null,
-    history: result.filter((row) => !row.is_current),
-  };
-}
-export async function yearbookRoster(unit: SqlUnit, row: YearbookRow) {
-  if (!row.workflow_created_at)
-    return row.intakeStudents.map((member: any, position: number) => ({
-      ...member,
-      _id: String(member._id || `intake-${position}`),
-      contact: member.contact ?? member.phone ?? '',
-      costumeSizes: [],
-    }));
-  const members = await unit.rows(
-    'SELECT * FROM studentYearbook WHERE order_id=? ORDER BY position,id',
-    [row.id],
-  );
-  const ids = members.map((member) => String(member.id));
-  const workflowIds = await externalAliases(unit, 'studentYearbook', ids, 'bookingworkflows');
-  const studentIds = await externalAliases(unit, 'studentYearbook', ids, 'students');
-  return Promise.all(
-    members.map(async (member) => ({
-      _id: workflowIds.get(String(member.id))!,
-      sqlId: member.id,
-      studentId: member.class_id ? studentIds.get(String(member.id))! : null,
-      name: member.name,
-      gender: member.gender || undefined,
-      contact: member.contact || '',
-      height: member.height_cm === null ? undefined : Number(member.height_cm),
-      weight: member.weight_kg === null ? undefined : Number(member.weight_kg),
-      pantsSize: member.pants_size || '',
-      shirtSize: member.shirt_size || '',
-      notes: member.notes || '',
-      requestId: member.request_id || undefined,
-      requestFingerprint: member.request_fingerprint || undefined,
-      costumeSizes: [],
-    })),
-  );
-}
-export async function allowedYearbookCostumes(unit: SqlUnit, row: YearbookRow) {
-  const ids: string[] = [];
-  for (const value of row.packageSnapshot.costumeIds || [])
-    ids.push(await unit.resolve('costume_types', String(value), ['costumetypes']));
-  if (!ids.length) return [];
-  const rows = await unit.rows(
-    `SELECT c.id,c.name FROM costumes c WHERE costume_type_id IN (${ids.map(() => '?').join(',')}) ORDER BY c.name,c.id`,
-    ids,
-  );
-  if (!rows.length) return [];
-  const costumeIds = await externalAliases(
-    unit,
-    'costumes',
-    rows.map((costume) => String(costume.id)),
-    'costumes',
-  );
-  const sizes = await unit.rows<{ costume_id: string; size: string }>(
-    `SELECT DISTINCT costume_id,size FROM costume_inventory WHERE costume_id IN (${rows.map(() => '?').join(',')}) AND \`condition\`='good' AND quantity>0 ORDER BY size`,
-    rows.map((costume) => costume.id),
-  );
-  return rows.map((costume) => ({
-    costumeId: costumeIds.get(String(costume.id))!,
-    name: costume.name,
-    sizes: sizes
-      .filter((value) => String(value.costume_id) === String(costume.id))
-      .map((value) => value.size),
-  }));
-}
+
 export function yearbookStage(
   row: YearbookRow,
   schedule: YearbookRow | null,
@@ -292,15 +71,14 @@ export function yearbookStage(
     )[lifecycle] || 'awaiting_confirmation'
   );
 }
+
 export function yearbookStageSql(y = 'y', s = 's') {
   const lifecycle = `(CASE WHEN ${y}.lifecycle='change_pending' THEN COALESCE((SELECT c.previous_lifecycle FROM order_changes c WHERE c.order_id=${y}.order_id AND c.is_current=1 LIMIT 1),CASE WHEN ${s}.id IS NOT NULL THEN 'confirmed' ELSE 'intake' END) ELSE COALESCE(${y}.lifecycle,'intake') END)`;
   return `CASE WHEN ${y}.intake_status='rejected' THEN 'rejected' WHEN ${y}.intake_status='cancelled' OR ${y}.lifecycle='cancelled' THEN 'cancelled' WHEN ${y}.intake_status='pending' THEN 'pending' WHEN ${lifecycle} IN ('delivered','accepted') THEN 'delivered' WHEN ${lifecycle}='completed' THEN 'completed' WHEN ${lifecycle} IN ('confirmed','shooting','editing','revision_requested') THEN CASE WHEN ${s}.start_at IS NOT NULL AND ${s}.end_at>${s}.start_at THEN CASE WHEN UTC_TIMESTAMP(3)<${s}.start_at THEN 'confirmed' WHEN UTC_TIMESTAMP(3)<${s}.end_at THEN 'active' ELSE 'editing' END WHEN ${lifecycle} IN ('editing','revision_requested') THEN 'editing' ELSE 'confirmed' END ELSE 'awaiting_confirmation' END`;
 }
-async function photoList(unit: SqlUnit, deliveryId: string, orderId: string) {
-  const rows = await unit.rows(
-    'SELECT i.*,u.name,u.width,u.height,u.original_photo_id,a.drive_metadata,a.version AS photo_version FROM delivery_items i LEFT JOIN uploaded_delivery_files u ON u.id=i.uploaded_file_id LEFT JOIN album_photos a ON a.id=i.album_photo_id WHERE i.delivery_id=? ORDER BY i.position,i.id',
-    [deliveryId],
-  );
+
+export async function photoList(unit: SqlUnit, deliveryId: string, orderId: string) {
+  const rows = await findYearbookDeliveryItems(unit, deliveryId);
   return Promise.all(
     rows.map(async (item) => {
       if (item.uploaded_file_id)
@@ -327,6 +105,7 @@ async function photoList(unit: SqlUnit, deliveryId: string, orderId: string) {
     }),
   );
 }
+
 export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
   const access = await yearbookAccess(unit, row, user),
     monetary = access.operator || access.owner;
@@ -346,17 +125,12 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
     yearbookPayments(unit, row.id),
     yearbookChanges(unit, row.id),
     yearbookRoster(unit, row),
-    unit.one('SELECT * FROM schedules WHERE order_id=?', [row.id]),
-    unit.rows('SELECT * FROM order_events WHERE order_id=? ORDER BY occurred_at,id', [row.id]),
-    unit.rows(
-      "SELECT c.*,u.name,u.username FROM order_crew c JOIN users u ON u.id=c.user_id WHERE c.order_id=? ORDER BY CASE c.phase WHEN 'resource' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END,c.id",
-      [row.id],
-    ),
-    unit.rows('SELECT * FROM deliveries WHERE order_id=? ORDER BY version', [row.id]),
-    unit.rows("SELECT * FROM revision_requests WHERE order_id=? AND kind='yearbook' ORDER BY id", [
-      row.id,
-    ]),
-    unit.one('SELECT * FROM feedback WHERE order_id=?', [row.id]),
+    findYearbookSchedule(unit, row.id),
+    findYearbookEvents(unit, row.id),
+    findYearbookCrewWithUsers(unit, row.id),
+    findYearbookDeliveries(unit, row.id),
+    findYearbookRevisions(unit, row.id),
+    findYearbookFeedback(unit, row.id),
   ]);
   const crewIds = await externalAliases(
     unit,
@@ -374,10 +148,7 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
     team = resourceCrew.length ? resourceCrew : assigned;
   const lead = team.find((entry) => entry.role === 'lead') || team[0];
   const support = team.filter((entry) => entry !== lead);
-  const costumes = await unit.rows(
-    "SELECT * FROM costume_reservations WHERE order_id=? AND phase='workflow' AND status NOT IN ('released','expired') ORDER BY id",
-    [row.id],
-  );
+  const costumes = await findYearbookWorkflowCostumes(unit, row.id);
   const costumeDto = await Promise.all(
     costumes.map(async (item) => ({
       costumeId: await unit.external('costumes', item.costume_id, 'costumes'),
@@ -546,4 +317,140 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
       updatedAt: row.workflow_updated_at,
     },
   };
+}
+
+export async function bookingRecordDto(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
+  const dto = await yearbookDto(unit, row, user),
+    access = await yearbookAccess(unit, row, user),
+    holds = await findYearbookIntakeHolds(unit, row.id);
+  return {
+    ...dto.booking,
+    client: await unit.external('users', row.client_id, 'users'),
+    package: await unit.external('yearbook_packages', row.package_id, 'packages'),
+    packageSnapshot: row.packageSnapshot,
+    students: row.intakeStudents,
+    reviewNote: row.review_note || '',
+    assignedPhotographer: dto.workflow.assignedPhotographer,
+    assignedSupportPhotographers: dto.workflow.assignedSupportPhotographers,
+    events: (await findYearbookBookingEvents(unit, row.id, access.admin ? 'admin' : 'client')).map(
+      (event) => ({
+        _id: String(event.id),
+        audience: event.audience,
+        message: event.message,
+        at: event.occurred_at,
+      }),
+    ),
+    costumeSelections: await Promise.all(
+      holds.map(async (hold) => ({
+        costumeId: await unit.external('costumes', hold.costume_id, 'costumes'),
+        name: hold.name_snapshot || '',
+        typeId: hold.type_id_snapshot || undefined,
+        typeName: hold.type_name_snapshot || '',
+        size: hold.size,
+        quantity: hold.quantity,
+      })),
+    ),
+    costumeHold: holds[0]
+      ? {
+          status:
+            holds[0].status === 'temporary' && +new Date(holds[0].expires_at) <= Date.now()
+              ? 'expired'
+              : holds[0].status,
+          receiveDate: holds[0].receive_date,
+          returnDate: holds[0].return_date,
+          expiresAt: holds[0].expires_at,
+          releasedAt: holds[0].released_at,
+          releaseReason: holds[0].release_reason,
+        }
+      : null,
+  };
+}
+
+export function yearbookFeedDto(
+  rows: YearbookRow[],
+  crew: YearbookRow[],
+  orderIds: Map<string, string>,
+  userIds: Map<string, string>,
+  user: SqlActor,
+) {
+  return rows.map((row) => {
+    const snapshot = readJson<Record<string, any>>(row.package_snapshot, {}),
+      details = readJson<Record<string, any>>(row.details, {}),
+      proposed = readJson<Record<string, any>>(row.proposed_schedule, {}),
+      team = crew.filter((person) => String(person.order_id) === String(row.id));
+    const person = (value: any) =>
+      value
+        ? {
+            _id: userIds.get(String(value.id))!,
+            name: value.name || value.username,
+            username: value.username,
+          }
+        : null;
+    const lead = team.find((value) => value.role === 'lead'),
+      image = details.gallery?.[0]?.id,
+      net = integer(row.net_received),
+      payable = integer(row.payable);
+    return {
+      _id: orderIds.get(String(row.id))!,
+      bookingId: orderIds.get(String(row.id))!,
+      service: 'yearbook',
+      type: 'yearbook',
+      clientId: userIds.get(String(row.client_id))!,
+      contactName: row.contact_name,
+      phone: row.phone,
+      packageName: snapshot.name || '',
+      className: row.class_name,
+      school: row.school,
+      startAt: row.requested_start_at,
+      endAt: row.requested_end_at,
+      shootDate: row.shoot_date || proposed.shootDate || row.requested_start_at,
+      startTime: row.confirmed_start
+        ? new Date(+new Date(row.confirmed_start) + 25200000).toISOString().slice(11, 16)
+        : row.legacy_start_time || proposed.startTime,
+      updatedAt: row.workflow_updated_at || row.updated_at,
+      createdAt: row.created_at,
+      bookingStatus: row.intake_status,
+      status: row.intake_status,
+      lifecycle: row.lifecycle || 'intake',
+      orderStage: row.stage,
+      shootWindow:
+        row.confirmed_start && row.confirmed_end
+          ? {
+              startAt: new Date(row.confirmed_start).toISOString(),
+              endAt: new Date(row.confirmed_end).toISOString(),
+            }
+          : null,
+      progressStatus: row.progress_status,
+      version: row.version,
+      assignedPhotographer: person(lead),
+      assignedSupportPhotographers: team.filter((value) => value.role === 'support').map(person),
+      packageReservation: row.package_reservation_status
+        ? { status: row.package_reservation_status, expiresAt: row.package_reservation_expires_at }
+        : null,
+      thumbnailUrl: image ? '/api/media/packages/' + encodeURIComponent(image) : undefined,
+      ...(isOperator(user) || String(row.client_id) === user.sqlId
+        ? {
+            payment: {
+              netReceived: net,
+              totalDue: Math.max(0, payable - net),
+              refundDue: Math.max(0, net - payable),
+            },
+          }
+        : {}),
+    };
+  });
+}
+
+export function yearbookNotificationDto(
+  events: YearbookRow[],
+  bookingIds: string[],
+  user: SqlActor,
+) {
+  return events.map((event, index) => ({
+    _id: String(event.id),
+    bookingId: bookingIds[index],
+    message: event.message,
+    at: event.occurred_at,
+    unread: +new Date(event.occurred_at) > +(user.notificationReadAt || 0),
+  }));
 }

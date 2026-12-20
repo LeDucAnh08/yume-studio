@@ -12,7 +12,10 @@ const migrations = require('../src/mysql/migrations');
 const accounts = require('../src/modules/accounts/accounts.routes');
 const accountsService = require('../src/modules/accounts/accounts.service');
 const { catalogRoutes } = require('../src/modules/catalog/catalog.routes');
-const catalog = require('../src/modules/catalog/catalog');
+const catalog = {
+  ...require('../src/modules/catalog/catalog.dto'),
+  ...require('../src/modules/catalog/catalog.service'),
+};
 const { portfolioRoutes } = require('../src/modules/portfolio/portfolio.routes');
 const { sqlError } = require('../src/mysql/http');
 const root = path.resolve(__dirname, '../..');

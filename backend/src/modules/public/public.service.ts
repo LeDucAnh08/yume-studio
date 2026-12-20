@@ -4,12 +4,38 @@ import type { SqlActor } from '../../mysql/http';
 import { digest } from '../../mysql/commands';
 import { publicFeedbackError, publicStudentError } from '../../utils/publicFormValidation';
 import { lockActor } from '../accounts/accounts.service';
-import { costumesDto, costumeTypes, packageDto, text } from '../catalog/catalog';
-import { photographerFree } from '../conceptOrders/conceptOrderStore';
-import { DAY, rentalCatalogStock, rentalPeriod, rentalPolicy } from '../rentals/rentalStore';
+import { costumesDto, costumeTypes, packageDto, text } from '../catalog/catalog.dto';
+import { photographerFree } from '../conceptOrders/conceptOrders.service';
+import { DAY, rentalPeriod, rentalPolicy } from '../rentals/rentals.dto';
+import { rentalCatalogStock } from '../rentals/rentals.service';
 import { classRow, studentDto } from '../staff/staffData.service';
 import { scheduleDto } from '../staff/staffSchedules.service';
 import { normalizeYearbookMember } from '../yearbook/yearbookRoster';
+import {
+  photographerAvailabilityDto,
+  portfolioStatsDto,
+  publicCostumeDto,
+  publicCustomerInfoDto,
+  publicCustomerScheduleDto,
+  publicPackageCostumeDto,
+} from './public.dto';
+import {
+  countStudentsByClassId,
+  findActivePhotographers,
+  findAllYearbookPackages,
+  findFirstScheduleByClassId,
+  findNextUnlinkedStudentPosition,
+  findPackageClothingCostumes,
+  findPortfolioStatsCounts,
+  findRentalCostumes,
+  findStudentById,
+  findUsedRentalCostumeTypeIds,
+  findYearbookPackageById,
+  insertPublicFeedback,
+  insertPublicStudent,
+  resolveBookingOrderId,
+  resolveCostumeTypeId,
+} from './public.repository';
 
 async function classAccess(unit: SqlUnit, id: unknown, token: unknown) {
   const row = await classRow(unit, id);
@@ -45,19 +71,15 @@ async function availableCostumes(
 
 export async function getPortfolioStats() {
   return readSql(async (unit) => {
-    const row = await unit.one(
-      "SELECT COUNT(*) AS classes,COUNT(DISTINCT NULLIF(TRIM(school),'')) AS schools FROM classYearbook",
-    );
-    return { classes: Number(row!.classes), schools: Number(row!.schools) };
+    const row = await findPortfolioStatsCounts(unit);
+    return portfolioStatsDto(row!);
   });
 }
 
 export async function listPublicCostumeTypes() {
   return readSql(async (unit) => {
     const types = await costumeTypes(unit),
-      used = await unit.rows(
-        'SELECT DISTINCT costume_type_id FROM costumes WHERE is_rental_item=1 AND costume_type_id IS NOT NULL',
-      );
+      used = await findUsedRentalCostumeTypeIds(unit);
     const allowed = await Promise.all(
       used.map((row) => unit.external('costume_types', row.costume_type_id, 'costumetypes')),
     );
@@ -79,7 +101,7 @@ export async function listPublicCostumes(query: Record<string, any>) {
     }
     if (query.categoryId) {
       where.push('costume_type_id=?');
-      args.push(await unit.resolve('costume_types', query.categoryId, ['costumetypes']));
+      args.push(await resolveCostumeTypeId(unit, query.categoryId));
     }
     for (const [key, operator] of [
       ['minPrice', '>='],
@@ -89,10 +111,7 @@ export async function listPublicCostumes(query: Record<string, any>) {
         where.push('rental_daily_price>0 AND rental_daily_price' + operator + '?');
         args.push(integer(query[key], 'Giá thuê', 0, 100000000));
       }
-    const rows = await unit.rows(
-        'SELECT * FROM costumes WHERE ' + where.join(' AND ') + ' ORDER BY name,id',
-        args,
-      ),
+    const rows = await findRentalCostumes(unit, where, args),
       data = [];
     const available = await availableCostumes(
       unit,
@@ -103,23 +122,7 @@ export async function listPublicCostumes(query: Record<string, any>) {
     for (const { row, dto, availableBySize } of available) {
       const sizes = Object.keys(availableBySize).sort();
       if (!sizes.length || (query.size && !availableBySize[String(query.size)])) continue;
-      data.push({
-        _id: dto._id,
-        name: dto.name,
-        description: dto.description,
-        imageUrl: row.image_url || undefined,
-        gender: dto.gender,
-        itemKind: dto.itemKind,
-        categoryId: dto.type?._id || null,
-        category: dto.type?.name || null,
-        rentalPrice: dto.rentalPrice,
-        rentalDailyPrice: dto.rentalDailyPrice,
-        rentalSecurityDeposit: dto.rentalSecurityDeposit,
-        compensationPrice: dto.compensationPrice,
-        rentalDays: period.rentalDays,
-        availableBySize,
-        sizes,
-      });
+      data.push(publicCostumeDto(row, dto, availableBySize, period.rentalDays));
     }
     return data;
   });
@@ -127,18 +130,13 @@ export async function listPublicCostumes(query: Record<string, any>) {
 
 export async function listPublicPackages() {
   return readSql(async (unit) =>
-    Promise.all(
-      (await unit.rows('SELECT * FROM yearbook_packages ORDER BY price_per_member,id')).map((row) =>
-        packageDto(unit, row, false),
-      ),
-    ),
+    Promise.all((await findAllYearbookPackages(unit)).map((row) => packageDto(unit, row, false))),
   );
 }
 
 export async function getPublicPackage(packageId: string) {
   return readSql(async (unit) => {
-    const id = await unit.resolve('yearbook_packages', packageId, ['packages']),
-      row = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [id]);
+    const row = await findYearbookPackageById(unit, packageId);
     if (!row) throw new SqlProblem(404, 'Gói dịch vụ không còn tồn tại.');
     return packageDto(unit, row);
   });
@@ -160,23 +158,10 @@ export async function listPublicPackageCostumes(
   )
     throw new SqlProblem(400, 'Chọn gói và thời gian trong tương lai, tối đa 7 ngày.');
   return readSql(async (unit) => {
-    const id = await unit.resolve('yearbook_packages', packageId, ['packages']),
-      rows = await unit.rows(
-        "SELECT c.* FROM costumes c JOIN yearbook_package_costume_types t ON t.costume_type_id=c.costume_type_id WHERE t.package_id=? AND c.item_kind='clothing' ORDER BY c.name,c.id",
-        [id],
-      ),
+    const rows = await findPackageClothingCostumes(unit, packageId),
       data = [];
     for (const { dto, availableBySize } of await availableCostumes(unit, rows, start, end)) {
-      data.push({
-        _id: dto._id,
-        name: dto.name,
-        description: dto.description,
-        gender: dto.gender,
-        typeId: dto.type?._id,
-        typeName: dto.type?.name,
-        availableBySize,
-        sizes: Object.keys(availableBySize),
-      });
+      data.push(publicPackageCostumeDto(dto, availableBySize));
     }
     return data;
   });
@@ -185,21 +170,14 @@ export async function listPublicPackageCostumes(
 export async function getPublicCustomerInfo(customerId: string, access: unknown) {
   return readSql(async (unit) => {
     const row = await classAccess(unit, customerId, access);
-    return {
-      _id: await unit.external('classYearbook', row.id, 'classes'),
-      className: row.class_name,
-      school: row.school,
-    };
+    return publicCustomerInfoDto(unit, row);
   });
 }
 
 export async function countPublicStudents(customerId: unknown, access: unknown) {
   return readSql(async (unit) => {
     const cls = await classAccess(unit, customerId, access);
-    return Number(
-      (await unit.one('SELECT COUNT(*) AS total FROM studentYearbook WHERE class_id=?', [cls.id]))!
-        .total,
-    );
+    return Number((await countStudentsByClassId(unit, cls.id))!.total);
   });
 }
 
@@ -211,13 +189,8 @@ export async function createPublicStudent(currentActor: SqlActor, body: Record<s
     const cls = await classAccess(unit, body.customer, body.access),
       input = normalizeYearbookMember(body),
       now = new Date();
-    const position = Number(
-      (await unit.one(
-        'SELECT COALESCE(MAX(position),-1)+1 AS position FROM studentYearbook WHERE class_id=? AND order_id IS NULL',
-        [cls.id],
-      ))!.position,
-    );
-    const id = await unit.insert('studentYearbook', {
+    const position = Number((await findNextUnlinkedStudentPosition(unit, cls.id))!.position);
+    const id = await insertPublicStudent(unit, {
       ...input,
       class_id: cls.id,
       order_id: null,
@@ -225,34 +198,17 @@ export async function createPublicStudent(currentActor: SqlActor, body: Record<s
       created_at: now,
       updated_at: now,
     });
-    return studentDto(unit, (await unit.one('SELECT * FROM studentYearbook WHERE id=?', [id]))!);
+    return studentDto(unit, (await findStudentById(unit, id))!);
   }, true);
 }
 
 export async function getPublicCustomerSchedule(customerId: string, access: unknown) {
   return readSql(async (unit) => {
     const cls = await classAccess(unit, customerId, access),
-      row = await unit.one(
-        'SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date,id LIMIT 1',
-        [cls.id],
-      );
+      row = await findFirstScheduleByClassId(unit, cls.id);
     if (!row) return null;
     const dto = await scheduleDto(unit, row);
-    return {
-      _id: dto._id,
-      shootDate: dto.shootDate,
-      startTime: dto.startTime,
-      endTime: dto.endTime,
-      location: dto.location,
-      status: dto.status,
-      package: dto.package ? { _id: dto.package._id, name: dto.package.name } : null,
-      customer: {
-        _id: await unit.external('classYearbook', cls.id, 'classes'),
-        className: cls.class_name,
-        school: cls.school,
-      },
-      costumes: dto.costumes.map(({ inventory: _inventory, ...value }) => value),
-    };
+    return publicCustomerScheduleDto(unit, cls, dto);
   });
 }
 
@@ -263,7 +219,7 @@ export async function submitPublicFeedback(currentActor: SqlActor, body: Record<
     await lockActor(unit, currentActor);
     const cls = body.customer ? await classAccess(unit, body.customer, body.access) : null,
       now = new Date();
-    return unit.insert('feedback', {
+    return insertPublicFeedback(unit, {
       class_id: cls?.id || null,
       phone: text(body.phone || '', 40, false),
       crew_rating: integer(body.crewFeedback?.rating, 'Đánh giá ekip', 1, 5),
@@ -290,18 +246,12 @@ export async function listPhotographerAvailability(
   if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || +end - +start > 7 * DAY)
     throw new SqlProblem(400, 'Khoảng thời gian chụp không hợp lệ.');
   return readSql(async (unit) => {
-    const exclude = bookingId ? await unit.resolve('orders', bookingId, ['bookings']) : undefined,
-      rows = await unit.rows('SELECT id,name,username FROM users WHERE role_id=3 AND is_active=1'),
+    const exclude = bookingId ? await resolveBookingOrderId(unit, bookingId) : undefined,
+      rows = await findActivePhotographers(unit),
       data = [];
     for (const row of rows) {
       const available = await photographerFree(unit, String(row.id), start, end, exclude);
-      data.push({
-        _id: await unit.external('users', row.id, 'users'),
-        name: row.name || row.username,
-        status: available ? 'available' : 'busy',
-        conflicts: available ? [] : ['Thợ có lịch hoặc đang giữ lịch trong khoảng này.'],
-        schedules: [],
-      });
+      data.push(await photographerAvailabilityDto(unit, row, available));
     }
     return data.sort(
       (a, b) =>

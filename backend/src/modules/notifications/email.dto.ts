@@ -1,0 +1,192 @@
+import { readJson } from '../../mysql/database';
+
+export type OrderNotice = 'schedule_confirmed' | 'order_changed' | 'order_cancelled';
+
+const escape = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+
+export function emailMessageDto(
+  from: string,
+  to: string,
+  subject: string,
+  text: string,
+  href: string,
+  label: string,
+) {
+  return {
+    from,
+    to: [to],
+    subject,
+    text: `${text}\n\n${label}: ${href}`,
+    html: `<div lang="vi" style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;line-height:1.6"><h1>${escape(subject)}</h1><p>${escape(text).replace(/\n/g, '<br>')}</p><p><a href="${escape(href)}">${escape(label)}</a></p></div>`,
+  };
+}
+
+export function serviceEmailPayloadDto(input: {
+  from: string;
+  origin: string;
+  namespace: string;
+  orderId: string;
+  externalOrderId: string;
+  serviceType: string;
+  clientId: string;
+  recipientName: string;
+  to: string;
+  event: 'service_approved' | 'photos_delivered';
+  version?: number;
+  yearbookOrder?: Record<string, any> | null;
+}) {
+  const service = input.serviceType === 'yearbook' ? 'chụp kỉ yếu' : 'chụp concept';
+  let text = `Xin chào ${input.recipientName},\n`,
+    label = 'Xem đơn dịch vụ';
+  let awaitingDeposit = false;
+  const href = `${input.origin}/account/${input.serviceType === 'yearbook' ? 'bookings' : 'concept-orders'}/${input.externalOrderId}${input.event === 'photos_delivered' ? '/delivery?version=' + input.version : ''}`;
+  if (input.event === 'service_approved') {
+    const order = input.yearbookOrder;
+    if (!order) throw new Error('Approval email requires a yearbook order');
+    text += `Studio đã duyệt yêu cầu ${service} của bạn (mã ${input.externalOrderId}).`;
+    if (order.lifecycle === 'awaiting_deposit') {
+      awaitingDeposit = true;
+      const agreement = readJson<Record<string, any>>(order.agreement_snapshot, {});
+      text += `\nTiền cọc theo thỏa thuận: ${Number(agreement.depositRequired || 0).toLocaleString('vi-VN')} đ.`;
+      if (order.package_reservation_expires_at)
+        text += `\nHạn đặt cọc: ${new Date(order.package_reservation_expires_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} (giờ Việt Nam).`;
+      text +=
+        '\nLịch đang được giữ tạm và chỉ được xác nhận khi đủ điều kiện đặt cọc. Đăng nhập để xem hướng dẫn thanh toán và tình trạng mới nhất.';
+    } else
+      text +=
+        '\nStudio sẽ liên hệ tư vấn và xác nhận lịch chính thức. Vui lòng đăng nhập để xem chi tiết.';
+  } else {
+    if (!Number.isSafeInteger(input.version) || input.version! < 1)
+      throw new Error('Delivery email requires an immutable version');
+    text += `Thợ chụp đã bàn giao album ${service} của bạn (mã ${input.externalOrderId}), phiên bản ${input.version}.\nVui lòng đăng nhập để xem ảnh và phản hồi hoặc nghiệm thu theo trạng thái hiện tại của đơn.`;
+    label = 'Xem ảnh bàn giao';
+  }
+  return {
+    kind: input.event,
+    userId: input.clientId,
+    orderId: input.orderId,
+    to: input.to,
+    key: `mysql-${input.namespace.split(':').pop()}:${input.event}:${input.orderId}${input.event === 'photos_delivered' ? ':' + input.version : ''}`,
+    message: emailMessageDto(
+      input.from,
+      input.to,
+      input.event === 'service_approved'
+        ? 'Yêu cầu dịch vụ đã được duyệt — Yume Studio'
+        : 'Album ảnh của bạn đã được bàn giao — Yume Studio',
+      text,
+      href,
+      label,
+    ),
+    event: { service: input.serviceType, deliveryVersion: input.version, awaitingDeposit },
+  };
+}
+
+export function orderStateEmailPayloadDto(input: {
+  from: string;
+  origin: string;
+  fingerprint: string;
+  orderId: string;
+  externalOrderId: string;
+  service: 'yearbook' | 'concept' | 'rental';
+  clientId: string;
+  recipientName: string;
+  to: string;
+  event: OrderNotice;
+  identityHash: string;
+  reason: string;
+  expired: boolean;
+  schedule: Record<string, any> | null;
+  crew: Record<string, any>[];
+  quote: Record<string, any> | null;
+  scheduleFingerprint: string;
+  changeFingerprint: string;
+}) {
+  const route = { yearbook: 'bookings', concept: 'concept-orders', rental: 'rentals' }[
+    input.service
+  ];
+  const name = { yearbook: 'chụp kỉ yếu', concept: 'chụp concept', rental: 'thuê trang phục' }[
+    input.service
+  ];
+  const action =
+    input.event === 'schedule_confirmed'
+      ? 'Lịch chụp đã được chốt chính thức'
+      : input.event === 'order_changed'
+        ? 'Thay đổi đơn dịch vụ đã có hiệu lực'
+        : input.expired
+          ? 'Đơn dịch vụ đã hết hạn'
+          : 'Đơn dịch vụ đã hủy';
+  let text = `Xin chào ${input.recipientName},\n${action} cho dịch vụ ${name} của bạn (mã ${input.externalOrderId}).`;
+  if (input.reason) text += `\nNội dung: ${input.reason}`;
+  if (input.event !== 'order_cancelled') {
+    if (input.schedule) {
+      const date = (value: any) =>
+        new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+      text +=
+        input.schedule.start_at && input.schedule.end_at
+          ? `\nLịch chụp: ${date(input.schedule.start_at)} – ${date(input.schedule.end_at)} (giờ Việt Nam).`
+          : `\nNgày chụp: ${input.schedule.shoot_date}; ${input.schedule.legacy_start_time || ''} – ${input.schedule.legacy_end_time || ''} (giờ Việt Nam).`;
+      if (input.schedule.location) text += `\nĐịa điểm: ${input.schedule.location}.`;
+      if (input.crew.length)
+        text += `\nEkip: ${input.crew.map((person) => `${person.name || person.username}${person.role === 'lead' ? ' (chính)' : ' (hỗ trợ)'}`).join(', ')}.`;
+    } else if (input.service === 'rental' && input.quote) {
+      const date = (value: any) => String(value).slice(0, 10).split('-').reverse().join('/');
+      text += `\nNgày nhận: ${date(input.quote.receive_date)}.\nNgày trả: ${date(input.quote.return_date)}.`;
+    } else text += '\nLịch chụp chính thức sẽ được xác nhận khi đơn đủ điều kiện.';
+  }
+  text += '\nĐăng nhập để xem chi tiết hiện hành và các khoản thanh toán hoặc cần hoàn trong đơn.';
+  return {
+    kind: input.event,
+    userId: input.clientId,
+    orderId: input.orderId,
+    to: input.to,
+    key: `mysql-${input.fingerprint}:${input.event}:${input.orderId}:${input.identityHash}`,
+    message: emailMessageDto(
+      input.from,
+      input.to,
+      `${action} — Yume Studio`,
+      text,
+      `${input.origin}/account/${route}/${input.externalOrderId}`,
+      input.event === 'schedule_confirmed' ? 'Xem lịch chụp' : 'Xem chi tiết đơn',
+    ),
+    event: {
+      service: input.service,
+      terminalStatus: input.expired ? 'expired' : 'cancelled',
+      stateFingerprint:
+        input.event === 'schedule_confirmed' ? input.scheduleFingerprint : input.changeFingerprint,
+    },
+  };
+}
+
+export function verifyEmailPayloadDto(input: {
+  from: string;
+  origin: string;
+  fingerprint: string;
+  userId: string;
+  email: string;
+  token: string;
+  tokenHash: string;
+}) {
+  return {
+    kind: 'verify_email',
+    userId: input.userId,
+    to: input.email,
+    key: `mysql-verify:${input.fingerprint}:${input.userId}:${input.token}`,
+    message: emailMessageDto(
+      input.from,
+      input.email,
+      'Xác minh địa chỉ email của bạn — Yume Studio',
+      'Đăng nhập bằng tài khoản đã yêu cầu để xác minh email nhận thông báo. Liên kết có hiệu lực trong 1 giờ, chỉ dùng một lần. Nếu không thực hiện yêu cầu này, hãy bỏ qua email.',
+      `${input.origin}/account/verify-email#token=${input.token}`,
+      'Xác minh email',
+    ),
+    event: { tokenHash: input.tokenHash },
+  };
+}
+
+export function verificationRequestDto(email: string, testMode: boolean) {
+  return { email, emailVerifiedAt: null, testMode };
+}

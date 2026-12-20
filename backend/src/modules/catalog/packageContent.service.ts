@@ -1,9 +1,15 @@
-import { json, readJson, readSql, SqlProblem, transaction } from '../../mysql/database';
+import { json, readSql, SqlProblem, transaction } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import type { PackageImage } from '../../types/packageContent';
 import { readPackageContent } from '../../utils/packageContentInput';
 import { lockActor } from '../accounts/accounts.service';
-import { packageDto } from './catalog';
+import { extractPackageGallery, packageContentDto } from './packageContent.dto';
+import {
+  findPackageForContent,
+  findPackageForContentUpdate,
+  resolvePackageContentId,
+  updatePackageContentDetails,
+} from './packageContent.repository';
 import { deletePackageImages, storePackageImage } from './packageMedia';
 
 export async function updatePackageContent(
@@ -25,12 +31,12 @@ export async function updatePackageContent(
   const stored: PackageImage[] = [];
   try {
     const previous = await readSql(async (unit) => {
-      const id = await unit.resolve('yearbook_packages', packageId, ['packages']);
-      const row = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [id]);
+      const id = await resolvePackageContentId(unit, packageId);
+      const row = await findPackageForContent(unit, id);
       if (!row) throw new SqlProblem(404, 'Gói dịch vụ không còn tồn tại.');
       if (row.details_version !== parsed.version)
         throw new SqlProblem(409, 'Nội dung đã thay đổi. Hãy tải lại trước khi lưu.');
-      return { id, gallery: readJson<Record<string, any>>(row.details, {}).gallery || [] };
+      return { id, gallery: extractPackageGallery(row) };
     });
 
     if (
@@ -58,20 +64,16 @@ export async function updatePackageContent(
 
     return await transaction(async (unit) => {
       await lockActor(unit, user, [1]);
-      const row = await unit.one('SELECT * FROM yearbook_packages WHERE id=? FOR UPDATE', [
-        previous.id,
-      ]);
+      const row = await findPackageForContentUpdate(unit, previous.id);
       if (!row || row.details_version !== parsed.version)
         throw new SqlProblem(409, 'Nội dung đã thay đổi. Hãy tải lại trước khi lưu.');
-      await unit.update('yearbook_packages', 'id', previous.id, {
-        details: json({ ...parsed.details, gallery }),
-        details_version: parsed.version + 1,
-        updated_at: new Date(),
-      });
-      return packageDto(
+      await updatePackageContentDetails(
         unit,
-        (await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [previous.id]))!,
+        previous.id,
+        json({ ...parsed.details, gallery }),
+        parsed.version + 1,
       );
+      return packageContentDto(unit, (await findPackageForContent(unit, previous.id))!);
     });
   } catch (error) {
     if (!(error instanceof SqlProblem && error.code === 'COMMIT_UNKNOWN'))

@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
 import { sendResponse } from '../../utils/response';
+import { publicUser } from './accounts.dto';
 import {
   changeOwnPassword,
   confirmOwnEmailVerification,
@@ -10,7 +11,6 @@ import {
   listManagedPhotographers,
   listUsersByFilter,
   loginAccount,
-  publicUser,
   registerCustomer,
   requestOwnEmailVerification,
   saveManagedUser,

@@ -16,7 +16,11 @@ import { expireRentalOrdersSql } from '../modules/rentals/rentals.service';
 import { expireYearbookBookings } from '../modules/yearbook/yearbook.service';
 import { cleanupSqlDeliveryPhotos } from '../modules/albums/deliveries.service';
 import { expireSqlPrintOrders } from '../modules/print/printOrders.service';
-import { dispatchSqlEmails, processSqlEmail, sqlEmailConfig } from '../modules/notifications/email';
+import {
+  dispatchSqlEmails,
+  processSqlEmail,
+  sqlEmailConfig,
+} from '../modules/notifications/email.service';
 
 export async function sqlMaintenance() {
   await assertSqlRuntime();

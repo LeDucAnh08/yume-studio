@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
-import type { AlbumService } from './albumStore';
+import type { AlbumService } from './albums.dto';
 import {
   deleteDraftDeliveryPhoto,
   listUndeliveredPhotos,

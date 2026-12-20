@@ -1,0 +1,219 @@
+import { json, type SqlUnit } from '../../mysql/database';
+
+export async function insertEmailOutbox(
+  unit: SqlUnit,
+  input: {
+    kind: string;
+    userId: string;
+    orderId?: string;
+    to: string;
+    key: string;
+    mode: string;
+    namespace: string;
+    message: Record<string, any>;
+    event?: Record<string, any>;
+  },
+) {
+  const now = new Date();
+  return unit.execute(
+    `INSERT INTO email_outbox (dedupe_key,kind,user_id,order_id,recipient,mode,payload,status,next_attempt_at,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,'pending',?,?,?) ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`,
+    [
+      input.key,
+      input.kind,
+      input.userId,
+      input.orderId || null,
+      input.to,
+      input.mode,
+      json({
+        schemaVersion: 2,
+        namespace: input.namespace,
+        message: input.message,
+        ...input.event,
+      }),
+      now,
+      now,
+      now,
+    ],
+  );
+}
+
+export async function findOrderClientForServiceEmail(unit: SqlUnit, orderId: string) {
+  return unit.one(
+    'SELECT o.service_type,o.client_id,u.name,u.username,u.email,u.email_verified_at,u.is_active FROM orders o JOIN users u ON u.id=o.client_id WHERE o.id=?',
+    [orderId],
+  );
+}
+
+export async function findYearbookApprovalSnapshot(unit: SqlUnit, orderId: string) {
+  return unit.one(
+    'SELECT lifecycle,package_reservation_expires_at,agreement_snapshot FROM yearbook_orders WHERE order_id=?',
+    [orderId],
+  );
+}
+
+export async function findOrderById(unit: SqlUnit, orderId: string) {
+  return unit.one('SELECT * FROM orders WHERE id=?', [orderId]);
+}
+
+export async function findOrderDetailByServiceTable(
+  unit: SqlUnit,
+  table: 'yearbook_orders' | 'concept_orders' | 'rental_orders',
+  orderId: string,
+) {
+  return unit.one(`SELECT * FROM ${table} WHERE order_id=?`, [orderId]);
+}
+
+export async function findScheduleByOrderId(unit: SqlUnit, orderId: string) {
+  return unit.one('SELECT * FROM schedules WHERE order_id=?', [orderId]);
+}
+
+export async function findScheduleCrewWithUsers(unit: SqlUnit, scheduleId: string) {
+  return unit.rows(
+    "SELECT c.user_id,c.role,u.name,u.username FROM schedule_crew c JOIN users u ON u.id=c.user_id WHERE c.schedule_id=? ORDER BY CASE c.role WHEN 'lead' THEN 0 ELSE 1 END,c.user_id",
+    [scheduleId],
+  );
+}
+
+export async function findCurrentAcceptedQuote(unit: SqlUnit, orderId: string) {
+  return unit.one(
+    'SELECT * FROM quotes WHERE order_id=? AND is_current=1 AND accepted_at IS NOT NULL',
+    [orderId],
+  );
+}
+
+export async function findLatestAppliedOrderChangeId(unit: SqlUnit, orderId: string) {
+  return unit.one(
+    "SELECT id FROM order_changes WHERE order_id=? AND status='applied' ORDER BY accepted_at DESC,id DESC LIMIT 1",
+    [orderId],
+  );
+}
+
+export async function findActiveVerifiedUserById(unit: SqlUnit, userId: string) {
+  return unit.one(
+    'SELECT * FROM users WHERE id=? AND is_active=1 AND email_verified_at IS NOT NULL',
+    [userId],
+  );
+}
+
+export async function findActiveUserForUpdate(unit: SqlUnit, userId: string) {
+  return unit.one('SELECT * FROM users WHERE id=? AND is_active=1 FOR UPDATE', [userId]);
+}
+
+export async function updateUserEmailVerification(
+  unit: SqlUnit,
+  userId: string,
+  values: Record<string, unknown>,
+) {
+  return unit.update('users', 'id', userId, values);
+}
+
+export async function claimNextEmailOutboxJob(
+  unit: SqlUnit,
+  mode: string,
+  namespace: string,
+  lease: string,
+  id?: string,
+) {
+  const row = await unit.one(
+    `SELECT * FROM email_outbox WHERE mode=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.namespace'))=?
+       AND JSON_EXTRACT(payload,'$.schemaVersion')=2 ${id ? 'AND id=?' : ''}
+       AND ((status='pending' AND next_attempt_at<=UTC_TIMESTAMP(3)) OR (status='sending' AND locked_until<=UTC_TIMESTAMP(3)))
+       ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`,
+    [mode, namespace, ...(id ? [id] : [])],
+  );
+  if (!row) return null;
+  await unit.update('email_outbox', 'id', row.id, {
+    status: 'sending',
+    lease_token: lease,
+    locked_until: new Date(Date.now() + 60000),
+    attempts: row.attempts + 1,
+    updated_at: new Date(),
+  });
+  return row;
+}
+
+export async function finishEmailOutboxJob(
+  unit: SqlUnit,
+  jobId: string,
+  lease: string,
+  status: string,
+  values: Record<string, unknown> = {},
+) {
+  const current = await unit.one(
+    "SELECT id FROM email_outbox WHERE id=? AND lease_token=? AND status='sending' FOR UPDATE",
+    [jobId, lease],
+  );
+  if (current)
+    await unit.update('email_outbox', 'id', jobId, {
+      status,
+      lease_token: null,
+      locked_until: null,
+      updated_at: new Date(),
+      ...values,
+    });
+}
+
+export async function findActiveUserWithEmail(unit: SqlUnit, userId: string, email: string) {
+  return unit.one('SELECT * FROM users WHERE id=? AND is_active=1 AND email=?', [userId, email]);
+}
+
+export async function findOrderForClient(unit: SqlUnit, orderId: string, clientId: string) {
+  return unit.one('SELECT * FROM orders WHERE id=? AND client_id=?', [orderId, clientId]);
+}
+
+export async function isYearbookApprovalStillValid(
+  unit: SqlUnit,
+  orderId: string,
+  awaitingDeposit: boolean,
+) {
+  return !!(await unit.one(
+    "SELECT order_id FROM yearbook_orders WHERE order_id=? AND intake_status='approved' AND lifecycle<>'cancelled' AND (?=0 OR (lifecycle='awaiting_deposit' AND package_reservation_expires_at>UTC_TIMESTAMP(3)))",
+    [orderId, awaitingDeposit],
+  ));
+}
+
+export async function isPhotoDeliveryStillCurrent(
+  unit: SqlUnit,
+  serviceType: string,
+  orderId: string,
+  version: number,
+) {
+  const current =
+    serviceType === 'yearbook'
+      ? await unit.one(
+          "SELECT order_id FROM yearbook_orders WHERE order_id=? AND delivery_version=? AND lifecycle IN ('delivered','accepted','completed')",
+          [orderId, version],
+        )
+      : await unit.one(
+          "SELECT a.order_id FROM albums a JOIN concept_orders c ON c.order_id=a.order_id WHERE a.order_id=? AND a.delivery_version=? AND a.status IN ('delivered','completed') AND c.status IN ('shot','completed')",
+          [orderId, version],
+        );
+  return (
+    !!current &&
+    !!(await unit.one('SELECT id FROM deliveries WHERE order_id=? AND version=?', [
+      orderId,
+      version,
+    ]))
+  );
+}
+
+export async function stampEmailOutboxAttempt(
+  unit: SqlUnit,
+  jobId: string,
+  lease: string,
+  retryCutoff: Date,
+) {
+  return unit.execute(
+    "UPDATE email_outbox SET first_attempt_at=COALESCE(first_attempt_at,UTC_TIMESTAMP(3)),delivery_uncertain=1 WHERE id=? AND lease_token=? AND status='sending' AND locked_until>UTC_TIMESTAMP(3) AND (first_attempt_at IS NULL OR first_attempt_at>?)",
+    [jobId, lease, retryCutoff],
+  );
+}
+
+export async function findPendingDispatchEmailIds(unit: SqlUnit, mode: string, namespace: string) {
+  return unit.rows(
+    `SELECT id FROM email_outbox WHERE mode=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.namespace'))=? AND JSON_EXTRACT(payload,'$.schemaVersion')=2
+     AND ((status='pending' AND next_attempt_at<=UTC_TIMESTAMP(3)) OR (status='sending' AND locked_until<=UTC_TIMESTAMP(3))) ORDER BY next_attempt_at,id LIMIT 100`,
+    [mode, namespace],
+  );
+}

@@ -1,6 +1,6 @@
 import type { NextFunction, Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
-import type { AlbumService } from '../albums/albumStore';
+import type { AlbumService } from '../albums/albums.dto';
 import { sendResponse } from '../../utils/response';
 import {
   getBackgroundJobsHealth,

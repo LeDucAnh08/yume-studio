@@ -3,8 +3,21 @@ import type { SqlActor } from '../../mysql/http';
 import { lockActor } from '../accounts/accounts.service';
 import type { PrintCatalogLookup } from './printPricing';
 import { storePrintCatalogImage } from './printStorage';
+import { optionDto } from './printCatalog.dto';
+import {
+  countPrintCatalogOptions,
+  findPrintCatalogRowById,
+  findPrintCatalogRowForUpdate,
+  insertPrintCatalogOption,
+  listPrintCatalogRows,
+  loadSqlPrintCatalogLookupRows,
+  resolvePrintCatalogId,
+  TABLES,
+  updatePrintCatalogOption,
+  type PrintCatalogKind,
+} from './printCatalog.repository';
 
-export type PrintCatalogKind = 'materials' | 'sizes' | 'frames' | 'glasses' | 'products';
+export { optionDto, type PrintCatalogKind };
 
 export const DEFAULT_PRINT_CATALOG = {
   materials: [
@@ -37,22 +50,6 @@ export const DEFAULT_PRINT_CATALOG = {
   ],
 } as const;
 
-const TABLES: Record<PrintCatalogKind, string> = {
-  materials: 'print_materials',
-  sizes: 'print_sizes',
-  frames: 'print_frames',
-  glasses: 'print_glasses',
-  products: 'print_products',
-};
-
-const COLLECTIONS: Record<PrintCatalogKind, string> = {
-  materials: 'print_materials',
-  sizes: 'print_sizes',
-  frames: 'print_frames',
-  glasses: 'print_glasses',
-  products: 'print_products',
-};
-
 function parseKind(raw: string): PrintCatalogKind {
   if (!(raw in TABLES)) throw new SqlProblem(404, 'Không có danh mục sản phẩm in này.');
   return raw as PrintCatalogKind;
@@ -71,56 +68,13 @@ function safeImageUrl(raw: unknown) {
   throw new SqlProblem(400, 'Chỉ nhận ảnh minh họa tải lên hoặc URL HTTPS.');
 }
 
-async function optionDto(unit: SqlUnit, kind: PrintCatalogKind, row: Record<string, any>) {
-  const table = TABLES[kind];
-  const base = {
-    _id: await unit.external(table, String(row.id), COLLECTIONS[kind]),
-    name: row.name,
-    imageUrl: row.image_url || '',
-    active: !!row.active,
-    displayOrder: Number(row.display_order || 0),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-  if (kind === 'products') {
-    return {
-      ...base,
-      description: row.description || '',
-      basePrice: integer(row.base_price),
-      defaultMaterial: row.default_material_id
-        ? await unit.external('print_materials', String(row.default_material_id), 'print_materials')
-        : null,
-      defaultSize: row.default_size_id
-        ? await unit.external('print_sizes', String(row.default_size_id), 'print_sizes')
-        : null,
-      defaultFrame: row.default_frame_id
-        ? await unit.external('print_frames', String(row.default_frame_id), 'print_frames')
-        : null,
-      defaultGlass: row.default_glass_id
-        ? await unit.external('print_glasses', String(row.default_glass_id), 'print_glasses')
-        : null,
-    };
-  }
-  return {
-    ...base,
-    extraPrice: integer(row.extra_price),
-    ...(kind === 'sizes'
-      ? {
-          widthCm: row.width_cm != null ? Number(row.width_cm) : undefined,
-          heightCm: row.height_cm != null ? Number(row.height_cm) : undefined,
-        }
-      : {}),
-  };
-}
-
 export async function ensureSqlPrintCatalog(unit: SqlUnit) {
   const now = new Date();
   for (const kind of ['materials', 'sizes', 'frames', 'glasses'] as const) {
-    const table = TABLES[kind];
-    const count = await unit.one<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM ${table}`);
-    if (!Number(count?.cnt || 0)) {
+    const count = await countPrintCatalogOptions(unit, kind);
+    if (!count) {
       for (const row of DEFAULT_PRINT_CATALOG[kind] as readonly Record<string, any>[]) {
-        await unit.insert(table, {
+        await insertPrintCatalogOption(unit, kind, {
           name: row.name,
           image_url: '',
           extra_price: row.extraPrice,
@@ -137,45 +91,15 @@ export async function ensureSqlPrintCatalog(unit: SqlUnit) {
 }
 
 export async function loadSqlPrintCatalogLookup(unit: SqlUnit): Promise<PrintCatalogLookup> {
-  const toMap = async (kind: 'materials' | 'sizes' | 'frames' | 'glasses') => {
-    const rows = await unit.rows(`SELECT * FROM ${TABLES[kind]}`);
-    const entries = await Promise.all(
-      rows.map(async (row) => {
-        const ext = await unit.external(TABLES[kind], String(row.id), COLLECTIONS[kind]);
-        return [
-          ext,
-          {
-            id: ext,
-            name: row.name,
-            extraPrice: integer(row.extra_price),
-            active: !!row.active,
-            deletedAt: row.deleted_at,
-          },
-        ] as const;
-      }),
-    );
-    return new Map(entries);
-  };
-  const [materials, sizes, frames, glasses] = await Promise.all([
-    toMap('materials'),
-    toMap('sizes'),
-    toMap('frames'),
-    toMap('glasses'),
-  ]);
-  return { materials, sizes, frames, glasses };
+  return loadSqlPrintCatalogLookupRows(unit);
 }
 
 export async function getPrintCatalog(currentActor: SqlActor, includeInactiveRequested: boolean) {
   const includeInactive = currentActor.roles.some((r) => r === 1) && includeInactiveRequested;
   return transaction(async (unit) => {
     await ensureSqlPrintCatalog(unit);
-    const where = includeInactive
-      ? 'WHERE deleted_at IS NULL'
-      : 'WHERE deleted_at IS NULL AND active=1';
     const load = async (kind: PrintCatalogKind) => {
-      const rows = await unit.rows(
-        `SELECT * FROM ${TABLES[kind]} ${where} ORDER BY display_order, name, id`,
-      );
+      const rows = await listPrintCatalogRows(unit, kind, includeInactive);
       return Promise.all(rows.map((r) => optionDto(unit, kind, r)));
     };
     return {
@@ -217,13 +141,9 @@ export async function savePrintCatalogOption(
 
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const table = TABLES[kind];
-    const id = editing ? await unit.resolve(table, paramId!, [COLLECTIONS[kind]]) : null;
+    const id = editing ? await resolvePrintCatalogId(unit, kind, paramId!) : null;
     if (id) {
-      const old = await unit.one(
-        `SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
-        [id],
-      );
+      const old = await findPrintCatalogRowForUpdate(unit, kind, id);
       if (!old) throw new SqlProblem(404, 'Không tìm thấy mục danh mục in.');
     }
     const now = new Date();
@@ -239,16 +159,16 @@ export async function savePrintCatalogOption(
         typeof body.description === 'string' ? body.description.trim().slice(0, 1000) : '';
       row.base_price = price;
       row.default_material_id = body.defaultMaterial
-        ? await unit.resolve('print_materials', entityId(body.defaultMaterial), ['print_materials'])
+        ? await resolvePrintCatalogId(unit, 'materials', entityId(body.defaultMaterial))
         : null;
       row.default_size_id = body.defaultSize
-        ? await unit.resolve('print_sizes', entityId(body.defaultSize), ['print_sizes'])
+        ? await resolvePrintCatalogId(unit, 'sizes', entityId(body.defaultSize))
         : null;
       row.default_frame_id = body.defaultFrame
-        ? await unit.resolve('print_frames', entityId(body.defaultFrame), ['print_frames'])
+        ? await resolvePrintCatalogId(unit, 'frames', entityId(body.defaultFrame))
         : null;
       row.default_glass_id = body.defaultGlass
-        ? await unit.resolve('print_glasses', entityId(body.defaultGlass), ['print_glasses'])
+        ? await resolvePrintCatalogId(unit, 'glasses', entityId(body.defaultGlass))
         : null;
     } else {
       row.extra_price = price;
@@ -263,9 +183,11 @@ export async function savePrintCatalogOption(
             : null;
       }
     }
-    const target = id || (await unit.insert(table, { ...row, deleted_at: null, created_at: now }));
-    if (id) await unit.update(table, 'id', id, row);
-    return optionDto(unit, kind, (await unit.one(`SELECT * FROM ${table} WHERE id=?`, [target]))!);
+    const target =
+      id ||
+      (await insertPrintCatalogOption(unit, kind, { ...row, deleted_at: null, created_at: now }));
+    if (id) await updatePrintCatalogOption(unit, kind, id, row);
+    return optionDto(unit, kind, (await findPrintCatalogRowById(unit, kind, target))!);
   }, true);
 }
 
@@ -277,14 +199,10 @@ export async function deletePrintCatalogOption(
   const kind = parseKind(rawKind);
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const table = TABLES[kind];
-    const id = await unit.resolve(table, paramId, [COLLECTIONS[kind]]);
-    const old = await unit.one(
-      `SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL FOR UPDATE`,
-      [id],
-    );
+    const id = await resolvePrintCatalogId(unit, kind, paramId);
+    const old = await findPrintCatalogRowForUpdate(unit, kind, id);
     if (!old) throw new SqlProblem(404, 'Không tìm thấy mục danh mục in.');
-    await unit.update(table, 'id', id, {
+    await updatePrintCatalogOption(unit, kind, id, {
       deleted_at: new Date(),
       active: false,
       updated_at: new Date(),

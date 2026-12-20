@@ -1,8 +1,20 @@
-import { integer, SqlProblem, type SqlUnit } from '../../mysql/database';
-import { rentalPolicy, rentalPeriod, rentalLines } from '../rentals/rentalStore';
 import { digest } from '../../mysql/commands';
-import { text, packageDto } from '../catalog/catalog';
+import { integer, readJson, SqlProblem, type SqlUnit } from '../../mysql/database';
+import type { SqlActor } from '../../mysql/http';
+import { packageDto, text } from '../catalog/catalog.dto';
+import { rentalPeriod, rentalPolicy } from '../rentals/rentals.dto';
+import { rentalLines } from '../rentals/rentals.service';
 import { readAgreement } from '../yearbook/yearbook.service';
+import { isOperator } from './salePolicy';
+import {
+  findActiveConceptById,
+  findActivePhotographerById,
+  findOrderSummaryById,
+  findProposalRevisionsWithSender,
+  findUserNameById,
+  findYearbookPackageById,
+} from './saleProposals.repository';
+
 export function saleSummaryFingerprint(value: unknown) {
   // MySQL JSON canonicalizes object key order; array order remains significant.
   const sort = (entry: any): any =>
@@ -17,6 +29,7 @@ export function saleSummaryFingerprint(value: unknown) {
         : entry;
   return digest(sort(JSON.parse(JSON.stringify(value))));
 }
+
 export async function saleSummary(unit: SqlUnit, service: string, input: any) {
   text(input.contactName, service === 'rental' ? 120 : 100);
   const phone = text(input.phone, 25);
@@ -34,7 +47,7 @@ export async function saleSummary(unit: SqlUnit, service: string, input: any) {
   };
   if (service === 'yearbook') {
     const id = await unit.resolve('yearbook_packages', input.packageId, ['packages']);
-    const pkg = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [id]);
+    const pkg = await findYearbookPackageById(unit, id);
     if (!pkg) throw new SqlProblem(400, 'Gói chụp không còn khả dụng.');
     const agreement = readAgreement(
       input.packageAgreement,
@@ -67,14 +80,11 @@ export async function saleSummary(unit: SqlUnit, service: string, input: any) {
       'concept_details',
       'concepts',
     ]);
-    const pkg = await unit.one('SELECT * FROM concepts WHERE id=? AND active=1', [id]);
+    const pkg = await findActiveConceptById(unit, id);
     if (!pkg || pkg.version !== input.packageVersion)
       throw new SqlProblem(409, 'Concept đã thay đổi. Vui lòng chọn lại trước khi gửi.');
     const photoId = await unit.resolve('users', input.photographerId, ['users']);
-    const photo = await unit.one(
-      'SELECT name,username FROM users WHERE id=? AND is_active=1 AND role_id=3',
-      [photoId],
-    );
+    const photo = await findActivePhotographerById(unit, photoId);
     if (!photo) throw new SqlProblem(409, 'Thợ chụp không còn hoạt động.');
     const total = integer(pkg.price);
     return {
@@ -106,5 +116,68 @@ export async function saleSummary(unit: SqlUnit, service: string, input: any) {
     days,
     lines,
     policy: rentalPolicy(),
+  };
+}
+
+export async function proposalDto(unit: SqlUnit, row: any, user: SqlActor) {
+  const client = await findUserNameById(unit, row.client_id);
+  const revisions = await findProposalRevisionsWithSender(unit, row.id);
+  const current = revisions.find((r) => r.version === row.version);
+  let previewSummary = current ? readJson<Record<string, any>>(current.summary, {}) : undefined;
+  let previewError: string | undefined;
+  if (isOperator(user) && !current && row.status !== 'confirmed') {
+    try {
+      previewSummary = await saleSummary(unit, row.service_type, readJson(row.payload, {}));
+    } catch (error) {
+      if (!(error instanceof SqlProblem)) throw error;
+      previewError = error.message;
+    }
+  }
+  const order = current?.order_id ? await findOrderSummaryById(unit, current.order_id) : null;
+  const orderId = order
+    ? await unit.external(
+        'orders',
+        order.id,
+        row.service_type === 'yearbook'
+          ? 'bookings'
+          : row.service_type === 'concept'
+            ? 'conceptorders'
+            : 'rentalorders',
+      )
+    : null;
+  return {
+    _id: String(row.id),
+    serviceType: row.service_type,
+    clientId: await unit.external('users', row.client_id, 'users'),
+    clientName: client?.name || client?.username || '',
+    version: row.version,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(isOperator(user)
+      ? {
+          payload: readJson(row.payload, {}),
+          editorState: readJson(row.editor_state, null),
+          previewSummary,
+          previewError,
+          previewFingerprint: previewSummary ? saleSummaryFingerprint(previewSummary) : null,
+        }
+      : {}),
+    revisions: revisions.map((r) => ({
+      version: r.version,
+      payload: readJson(r.payload, {}),
+      summary: readJson(r.summary, {}),
+      sentBy: r.sender_name || r.sender_username,
+      sentAt: r.sent_at,
+      respondedAt: r.responded_at,
+      responseNote: r.response_note,
+    })),
+    orderPath: orderId
+      ? row.service_type === 'yearbook'
+        ? `/account/bookings/${orderId}`
+        : row.service_type === 'concept'
+          ? `/account/concept-orders/${orderId}?payment=deposit`
+          : `/account/rentals/${orderId}?payment=deposit`
+      : null,
   };
 }

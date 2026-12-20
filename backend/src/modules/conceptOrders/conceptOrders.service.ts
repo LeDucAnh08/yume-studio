@@ -1,4 +1,5 @@
 import {
+  externalAliases,
   integer,
   json,
   readJson,
@@ -11,26 +12,85 @@ import {
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
 import { lockActor } from '../accounts/accounts.service';
-import { conceptRange, loadConceptPackage, text } from '../catalog/catalog';
+import { conceptRange, text } from '../catalog/catalog.dto';
+import { loadConceptPackage } from '../catalog/catalog.service';
+import { enqueueOrderStateEmail } from '../notifications/email.service';
+import { paymentProviderConfig, paymentRequestsForOrder } from '../payments/payments.dto';
+import { createPaymentRequest, postPayment } from '../payments/payments.service';
+import { publicPortfolio } from '../portfolio/portfolio.service';
+import { dayString } from '../rentals/rentals.dto';
+import { ensureRentalStock, rentalStockAvailable } from '../rentals/rentals.service';
+import { isOperator, saleConceptActions } from '../sale/salePolicy';
 import {
   adminConcept,
   assignedConcept,
-  availableConceptSlots,
   cancellationConcept,
   canRescheduleConcept,
   conceptEvent,
   conceptOrderDto,
   conceptStatuses,
-  loadConceptOrder,
   netConcept,
   ownerConcept,
-  saveConceptOrder,
-  validateConceptResources,
-} from './conceptOrderStore';
-import { createPaymentRequest, paymentProviderConfig, postPayment } from '../payments/payments';
-import { publicPortfolio } from '../portfolio/portfolio.service';
-import { dayString, rentalStockAvailable } from '../rentals/rentalStore';
-import { isOperator, saleConceptActions } from '../sale/salePolicy';
+} from './conceptOrders.dto';
+import {
+  countActivePendingConceptOrders,
+  countConceptOrders,
+  findActiveConceptCalendarHoldOrderIds,
+  findActivePhotographers,
+  findAssignedOrderCrew,
+  findBusyStudioConceptOrders,
+  findConceptClothingCostume,
+  findConceptClothingCostumes,
+  findConceptCostumeReservations,
+  findConceptOrderIds,
+  findConceptOrderRow,
+  findConceptParticipants,
+  findExpiredConceptOrderIds,
+  findGoodCostumeInventorySizes,
+  findOrderCrewHoldsForUsersInRange,
+  findOrderEvents,
+  findOrderPayments,
+  findPermittedPortfolioImagesForContents,
+  findPermittedPortfolioImagesForProfile,
+  findPhotographersUnavailabilityInRange,
+  findPreviousConceptOrderState,
+  findPriorConceptOrderByKey,
+  findPublishedConceptPhotographers,
+  findScheduleIdByOrderId,
+  findSchedulesForUsersInRange,
+  findUserDisplayName,
+  findUserEmailVerification,
+  hasConflictingOrderCrewHold,
+  hasConflictingScheduleForUser,
+  hasOverlappingStudioConceptOrder,
+  hasPhotographerUnavailability,
+  insertConceptCostumeReservation,
+  insertConceptOrderBase,
+  insertConceptOrderDetail,
+  insertConceptParticipant,
+  insertConceptPhotographerCrew,
+  insertConfirmedConceptSchedule,
+  insertOrderEvent,
+  insertScheduleCostume,
+  insertScheduleCrewLead,
+  lockActivePhotographerById,
+  lockLatestPendingBalanceRequest,
+  lockPaymentRequestWithReceived,
+  lockSepayReceiptById,
+  markRevisionRequestPaidByPayment,
+  requeueAwaitingExtraAlbum,
+  sumNetPaymentsForOrder,
+  updateConceptCostumeReservations,
+  updateConceptOrderState,
+  updateConceptSchedule,
+  updateOrderVersion,
+  updatePhotographerCrewWindow,
+  updateRevisionPaymentRequestId,
+  updateSepayReceiptFields,
+  upsertConceptEditorCrew,
+  voidPaymentRequest,
+  voidPendingPaymentRequests,
+} from './conceptOrders.repository';
 
 function assert(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
@@ -45,22 +105,409 @@ function referenceLink(value: unknown) {
   throw new SqlProblem(400, 'Dùng đường dẫn HTTPS hợp lệ.');
 }
 
+export async function studioAvailable(unit: SqlUnit, start: Date, end: Date, exclude?: string) {
+  return !(await hasOverlappingStudioConceptOrder(unit, start, end, exclude));
+}
+
+export async function photographerFree(
+  unit: SqlUnit,
+  userId: string,
+  start: Date,
+  end: Date,
+  exclude?: string,
+) {
+  if (await hasPhotographerUnavailability(unit, userId, start, end)) return false;
+  const bufferStart = new Date(+start - 3600000),
+    bufferEnd = new Date(+end + 3600000);
+  if (
+    await hasConflictingScheduleForUser(
+      unit,
+      userId,
+      bufferStart,
+      bufferEnd,
+      dayString(bufferStart),
+      dayString(bufferEnd),
+      exclude,
+    )
+  )
+    return false;
+  if (await hasConflictingOrderCrewHold(unit, userId, bufferStart, bufferEnd, exclude))
+    return false;
+  return true;
+}
+
+/** Day availability is advisory; checkout still locks and rechecks resources. */
+export async function availableConceptSlots(
+  unit: SqlUnit,
+  conceptId: string,
+  pkg: { durationMinutes: number },
+  day: string,
+) {
+  const ranges: Array<{ start: Date; end: Date }> = [];
+  for (let minutes = 540; minutes + pkg.durationMinutes <= 1140; minutes += 30) {
+    const at = `${day}T${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00+07:00`;
+    try {
+      const { start, end } = conceptRange(pkg, at);
+      ranges.push({ start, end });
+    } catch (error) {
+      if (!(error instanceof SqlProblem) || error.status !== 400) throw error;
+    }
+  }
+  if (!ranges.length) return [];
+  const people = await findPublishedConceptPhotographers(unit, conceptId);
+  if (!people.length) return [];
+  const ids = people.map((person) => String(person.id)),
+    first = ranges[0].start,
+    last = ranges[ranges.length - 1].end,
+    paddedStart = new Date(+first - 3600000),
+    paddedEnd = new Date(+last + 3600000);
+  const studio = await findBusyStudioConceptOrders(unit, paddedStart, paddedEnd);
+  const absent = await findPhotographersUnavailabilityInRange(unit, ids, first, last);
+  const schedules = await findSchedulesForUsersInRange(
+    unit,
+    ids,
+    paddedStart,
+    paddedEnd,
+    dayString(paddedStart),
+    dayString(paddedEnd),
+  );
+  const holds = await findOrderCrewHoldsForUsersInRange(unit, ids, paddedStart, paddedEnd);
+  const pictures = await findPermittedPortfolioImagesForContents(
+    unit,
+    people.map((person) => person.content_id),
+    conceptId,
+  );
+  const aliases = await externalAliases(unit, 'users', ids, 'users');
+  const overlaps = (row: Record<string, any>, start: Date, end: Date) =>
+    +new Date(row.start_at) < +end && +new Date(row.end_at) > +start;
+  const profiles = people.map((person) => {
+    const content = readJson<Record<string, any>>(person.content, {});
+    return {
+      id: String(person.id),
+      public: {
+        _id: aliases.get(String(person.id))!,
+        name: person.name || person.username,
+        title: content.title || '',
+        tagline: content.tagline || '',
+        portraitUrl: content.portraitUrl || '',
+        coverUrl: content.coverUrl || '',
+        bio: content.bio || '',
+        portfolio: pictures
+          .filter((picture) => String(picture.content_id) === String(person.content_id))
+          .map(({ url, caption }) => ({ url, caption })),
+      },
+    };
+  });
+  const slots = [];
+  for (const { start, end } of ranges) {
+    const before = new Date(+start - 3600000),
+      after = new Date(+end + 3600000);
+    if (studio.some((row) => overlaps(row, before, after))) continue;
+    const photographers = profiles
+      .filter(
+        (person) =>
+          !absent.some((row) => String(row.user_id) === person.id && overlaps(row, start, end)) &&
+          !schedules.some(
+            (row) =>
+              String(row.user_id) === person.id &&
+              (row.start_at === null || row.end_at === null
+                ? row.shoot_date >= dayString(before) && row.shoot_date <= dayString(after)
+                : overlaps(row, before, after)),
+          ) &&
+          !holds.some((row) => String(row.user_id) === person.id && overlaps(row, before, after)),
+      )
+      .map((person) => person.public);
+    if (photographers.length)
+      slots.push({ startAt: start.toISOString(), endAt: end.toISOString(), photographers });
+  }
+  return slots;
+}
+
+export async function availableConceptPhotographers(
+  unit: SqlUnit,
+  conceptId: string,
+  start: Date,
+  end: Date,
+  exclude?: string,
+) {
+  const rows = await findPublishedConceptPhotographers(unit, conceptId);
+  const result = [];
+  for (const row of rows)
+    if (await photographerFree(unit, String(row.id), start, end, exclude)) {
+      const content = readJson<Record<string, any>>(row.content, {}),
+        portfolio = await findPermittedPortfolioImagesForProfile(unit, row.profile_id, conceptId);
+      result.push({
+        _id: await unit.external('users', row.id, 'users'),
+        sqlId: String(row.id),
+        name: row.name || row.username,
+        title: content.title || '',
+        tagline: content.tagline || '',
+        portraitUrl: content.portraitUrl || '',
+        coverUrl: content.coverUrl || '',
+        bio: content.bio || '',
+        portfolio,
+      });
+    }
+  return result;
+}
+
+export async function validateConceptResources(unit: SqlUnit, order: any, existing = false) {
+  const { start, end } = conceptRange(
+    order.snapshot,
+    new Date(order.startAt).toISOString(),
+    new Date(),
+    !existing,
+  );
+  if (!(await studioAvailable(unit, start, end, order._sqlId)))
+    throw new SqlProblem(409, 'Studio vừa được đặt. Chọn khung giờ khác.');
+  const photographers = await availableConceptPhotographers(
+    unit,
+    order.conceptSqlId,
+    start,
+    end,
+    order._sqlId,
+  );
+  if (!photographers.some((p) => p.sqlId === order.photographerSqlId))
+    throw new SqlProblem(409, 'Thợ không còn trống hoặc không phù hợp concept.');
+  let total = 0;
+  for (const row of order.costumes) {
+    const costume = await findConceptClothingCostume(unit, row.costumeSqlId, order.conceptSqlId);
+    if (!costume) throw new SqlProblem(409, 'Trang phục không thuộc gói hoặc đã ngừng sử dụng.');
+    row.name = costume.name;
+    total += row.quantity;
+  }
+  if (total > order.snapshot.costumeCount)
+    throw new SqlProblem(400, 'Số bộ trang phục vượt giới hạn gói.');
+  if (order.costumes.length)
+    await ensureRentalStock(
+      unit,
+      { receiveDate: start, returnDate: end, turnaroundDays: 0, lines: order.costumes },
+      order._sqlId,
+    );
+}
+
+export async function loadConceptOrder(
+  unit: SqlUnit,
+  value: string,
+  by?: SqlActor,
+  lock = false,
+): Promise<any> {
+  const id = await unit.resolve('orders', value, ['conceptorders']);
+  const row = await findConceptOrderRow(unit, id, lock);
+  if (!row) throw new SqlProblem(404, 'Không tìm thấy đơn concept.');
+  const crew = await findAssignedOrderCrew(unit, id),
+    photographer = crew.find((c) => c.role === 'photographer' || c.role === 'lead'),
+    editor = crew.find((c) => c.role === 'editor');
+  const snapshot = readJson<Record<string, any>>(row.snapshot, {}),
+    schedule = await findScheduleIdByOrderId(unit, id);
+  const result: any = {
+    _sqlId: id,
+    _id: await unit.external('orders', id, 'conceptorders'),
+    clientSqlId: String(row.client_id),
+    client: await unit.external('users', row.client_id, 'users'),
+    conceptSqlId: String(row.concept_id),
+    concept: await unit.external('concepts', row.concept_id, 'concepts'),
+    package: typeof snapshot._id === 'string' ? snapshot._id : String(row.concept_id),
+    snapshot,
+    contactName: row.contact_name,
+    phone: row.phone,
+    people: row.people,
+    brief: row.brief || '',
+    references: readJson(row.reference_links, []),
+    photographerSqlId: photographer ? String(photographer.user_id) : undefined,
+    editorSqlId: editor ? String(editor.user_id) : undefined,
+    photographer: photographer
+      ? await unit.external('users', photographer.user_id, 'users')
+      : undefined,
+    editor: editor ? await unit.external('users', editor.user_id, 'users') : undefined,
+    startAt: row.start_at,
+    endAt: row.end_at,
+    originalStartAt: row.original_start_at,
+    status: row.status,
+    reservation: { status: row.reservation_status, expiresAt: row.reservation_expires_at },
+    wardrobe: row.wardrobe_status,
+    shotAt: row.shot_at || undefined,
+    rescheduleCount: row.reschedule_count,
+    refundDue: integer(row.refund_due),
+    retained: integer(row.retained),
+    version: row.version,
+    scheduleSqlId: schedule ? String(schedule.id) : undefined,
+    schedule: schedule ? await unit.external('schedules', schedule.id, 'schedules') : undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+  if (
+    by &&
+    !adminConcept(by) &&
+    !by.roles.includes(7) &&
+    !ownerConcept(result, by) &&
+    !(by.roles.includes(3) && assignedConcept(result, by))
+  )
+    throw new SqlProblem(404, 'Không tìm thấy đơn concept.');
+  result.wardrobeMeasurements = (await findConceptParticipants(unit, id)).map((p) => ({
+    size: p.size,
+    heightCm: Number(p.height_cm),
+    weightKg: Number(p.weight_kg),
+  }));
+  result.costumes = await Promise.all(
+    (await findConceptCostumeReservations(unit, id)).map(async (c) => ({
+      costumeSqlId: String(c.costume_id),
+      costumeId: await unit.external('costumes', c.costume_id, 'costumes'),
+      name: c.name,
+      size: c.size,
+      quantity: integer(c.quantity),
+    })),
+  );
+  result.paymentRequests = await paymentRequestsForOrder(unit, id);
+  result.payments = await Promise.all(
+    (await findOrderPayments(unit, id)).map(async (p) => ({
+      _id: await unit.external('payments', p.id),
+      kind: p.kind,
+      amount: integer(p.amount),
+      reference: p.reference || undefined,
+      receipt: p.provider_receipt_id
+        ? await unit.external('sepay_receipts', p.provider_receipt_id, 'sepayreceipts')
+        : undefined,
+      actor: p.recorded_by ? await unit.external('users', p.recorded_by, 'users') : undefined,
+      at: p.received_at,
+    })),
+  );
+  result.events = await Promise.all(
+    (await findOrderEvents(unit, id)).map(async (e) => ({
+      _sqlId: String(e.id),
+      action: e.action,
+      message: e.message,
+      at: e.occurred_at,
+      actor: e.actor_id ? await unit.external('users', e.actor_id, 'users') : undefined,
+    })),
+  );
+  return result;
+}
+
+export async function saveConceptOrder(unit: SqlUnit, order: any) {
+  const previous =
+    process.env.EMAIL_ENABLED !== 'false'
+      ? await findPreviousConceptOrderState(unit, order._sqlId)
+      : null;
+  const cancellationReason = order.events.find(
+    (event: any) => !event._sqlId && event.action === 'exception-cancel',
+  )?.message;
+  await updateOrderVersion(unit, order._sqlId, order.version);
+  await updateConceptOrderState(unit, order._sqlId, {
+    status: order.status,
+    start_at: order.startAt,
+    end_at: order.endAt,
+    reservation_status: order.reservation.status,
+    reservation_expires_at: order.reservation.expiresAt,
+    wardrobe_status: order.wardrobe,
+    shot_at: order.shotAt || null,
+    reschedule_count: order.rescheduleCount,
+    refund_due: order.refundDue,
+    retained: order.retained,
+  });
+  if (order.editorSqlId) await upsertConceptEditorCrew(unit, order._sqlId, order.editorSqlId);
+  if (order.scheduleSqlId)
+    await updateConceptSchedule(unit, order.scheduleSqlId, {
+      shoot_date: dayString(order.startAt),
+      start_at: order.startAt,
+      end_at: order.endAt,
+      legacy_start_time: new Date(+order.startAt + 7 * 3600000).toISOString().slice(11, 16),
+      legacy_end_time: new Date(+order.endAt + 7 * 3600000).toISOString().slice(11, 16),
+      status:
+        order.status === 'cancelled'
+          ? 'cancelled'
+          : ['shot', 'completed'].includes(order.status)
+            ? 'completed'
+            : 'confirmed',
+      updated_at: new Date(),
+    });
+  await updatePhotographerCrewWindow(unit, order._sqlId, order.startAt, order.endAt);
+  await updateConceptCostumeReservations(
+    unit,
+    order._sqlId,
+    dayString(order.startAt),
+    dayString(order.endAt),
+    ['cancelled', 'expired'].includes(order.status)
+      ? 'released'
+      : order.scheduleSqlId
+        ? 'confirmed'
+        : 'held',
+    order.reservation.expiresAt,
+    order.scheduleSqlId || null,
+  );
+  for (const event of order.events.filter((e: any) => !e._sqlId))
+    event._sqlId = await insertOrderEvent(unit, {
+      order_id: order._sqlId,
+      source: 'concept',
+      action: event.action,
+      message: event.message || '',
+      actor_id: event.actorSqlId || null,
+      occurred_at: event.at || new Date(),
+    });
+  if (previous) {
+    if (previous.status === 'awaiting_deposit' && order.status === 'confirmed')
+      await enqueueOrderStateEmail(unit, order._sqlId, 'schedule_confirmed');
+    if (['cancelled', 'expired'].includes(order.status) && previous.status !== order.status)
+      await enqueueOrderStateEmail(
+        unit,
+        order._sqlId,
+        'order_cancelled',
+        `${order.status}:${order.version}`,
+        cancellationReason ||
+          (order.status === 'expired'
+            ? 'Hết thời hạn đặt cọc; giữ chỗ đã được giải phóng.'
+            : 'Yêu cầu hủy đã được áp dụng.'),
+      );
+    else if (
+      +new Date(previous.start_at) !== +order.startAt ||
+      +new Date(previous.end_at) !== +order.endAt
+    )
+      await enqueueOrderStateEmail(
+        unit,
+        order._sqlId,
+        'order_changed',
+        `reschedule:${order.rescheduleCount}`,
+        'Lịch chụp mới đã có hiệu lực.',
+      );
+  }
+}
+
+export async function confirmConceptOrder(unit: SqlUnit, order: any) {
+  if (order.scheduleSqlId || order.status !== 'awaiting_deposit') return;
+  await validateConceptResources(unit, order, true);
+  const now = new Date();
+  order.scheduleSqlId = await insertConfirmedConceptSchedule(unit, {
+    order_id: order._sqlId,
+    class_id: null,
+    yearbook_package_id: null,
+    shoot_date: dayString(order.startAt),
+    start_at: order.startAt,
+    end_at: order.endAt,
+    legacy_start_time: new Date(+order.startAt + 7 * 3600000).toISOString().slice(11, 16),
+    legacy_end_time: new Date(+order.endAt + 7 * 3600000).toISOString().slice(11, 16),
+    location: 'Studio',
+    concept_title: `${order.snapshot.conceptName} · ${order.contactName}`,
+    status: 'confirmed',
+    created_at: now,
+    updated_at: now,
+  });
+  await insertScheduleCrewLead(unit, order.scheduleSqlId, order.photographerSqlId);
+  for (const costumeId of [...new Set<string>(order.costumes.map((c: any) => c.costumeSqlId))])
+    await insertScheduleCostume(unit, order.scheduleSqlId, costumeId);
+  order.status = 'confirmed';
+  order.reservation.status = 'transferred';
+}
+
 export async function expireConceptOrdersSql(now = new Date()) {
   return transaction(async (unit) => {
-    const rows = await unit.rows(
-      "SELECT order_id FROM concept_orders WHERE status='awaiting_deposit' AND reservation_status='held' AND reservation_expires_at<=?",
-      [now],
-    );
+    const rows = await findExpiredConceptOrderIds(unit, now);
     for (const row of rows) {
       const order = await loadConceptOrder(unit, String(row.order_id), undefined, true);
       order.status = 'expired';
       order.reservation.status = 'released';
       order.refundDue = netConcept(order);
       order.version++;
-      await unit.execute(
-        "UPDATE payment_requests SET status='void' WHERE order_id=? AND status='pending'",
-        [order._sqlId],
-      );
+      await voidPendingPaymentRequests(unit, order._sqlId);
       conceptEvent(order, 'expired', 'Hết thời hạn cọc; đã giải phóng giữ chỗ.');
       await saveConceptOrder(unit, order);
     }
@@ -80,10 +527,7 @@ export async function checkoutConceptSql(
   return transaction(
     async (unit) => {
       await lockActor(unit, by, [6]);
-      const prior = await unit.one(
-        "SELECT id,creation_fingerprint FROM orders WHERE client_id=? AND service_type='concept' AND creation_key=? FOR UPDATE",
-        [by.sqlId, key],
-      );
+      const prior = await findPriorConceptOrderByKey(unit, by.sqlId, key);
       if (prior) {
         assert(prior.creation_fingerprint === fingerprint, 'Khóa checkout đã được dùng.');
         return {
@@ -92,15 +536,10 @@ export async function checkoutConceptSql(
         };
       }
       if (process.env.CUSTOMER_EMAIL_VERIFICATION_ENABLED === 'true') {
-        const user = await unit.one('SELECT email,email_verified_at FROM users WHERE id=?', [
-          by.sqlId,
-        ]);
+        const user = await findUserEmailVerification(unit, by.sqlId);
         assert(user?.email && user.email_verified_at, 'Xác thực email trước khi đặt cọc.', 403);
       }
-      const pending = await unit.one<{ count: string }>(
-        "SELECT COUNT(*) AS count FROM concept_orders c JOIN orders o ON o.id=c.order_id WHERE o.client_id=? AND c.status='awaiting_deposit' AND c.reservation_status='held' AND c.reservation_expires_at>UTC_TIMESTAMP(3)",
-        [by.sqlId],
-      );
+      const pending = await countActivePendingConceptOrders(unit, by.sqlId);
       assert(integer(pending!.count) < 2, 'Bạn đang có hai đơn chờ cọc.');
       const { row, pkg } = await loadConceptPackage(unit, body.packageId);
       assert(
@@ -191,7 +630,7 @@ export async function checkoutConceptSql(
         costumes,
       };
       await validateConceptResources(unit, draft);
-      const id = await unit.insert('orders', {
+      const id = await insertConceptOrderBase(unit, {
         service_type: 'concept',
         client_id: by.sqlId,
         creation_key: key,
@@ -203,22 +642,20 @@ export async function checkoutConceptSql(
         created_at: now,
         updated_at: now,
       });
-      await unit.execute(
-        "INSERT INTO concept_orders (order_id,service_type,concept_id,snapshot,people,brief,reference_links,start_at,end_at,original_start_at,status,reservation_status,reservation_expires_at,wardrobe_status,reschedule_count,refund_due,retained) VALUES (?,'concept',?,?,?,?,?,?,?,?,'awaiting_deposit','held',?,'pending',0,0,0)",
-        [
-          id,
-          row.id,
-          json(snapshot),
-          people,
-          text(body.brief, 4000, false),
-          json(body.references.map(referenceLink)),
-          start,
-          end,
-          start,
-          expiresAt,
-        ],
+      await insertConceptOrderDetail(
+        unit,
+        id,
+        row.id,
+        json(snapshot),
+        people,
+        text(body.brief, 4000, false),
+        json(body.references.map(referenceLink)),
+        start,
+        end,
+        start,
+        expiresAt,
       );
-      await unit.insert('order_crew', {
+      await insertConceptPhotographerCrew(unit, {
         order_id: id,
         user_id: photographerSqlId,
         role: 'photographer',
@@ -227,7 +664,7 @@ export async function checkoutConceptSql(
         end_at: end,
       });
       for (const [position, person] of measurements.entries())
-        await unit.insert('concept_participants', {
+        await insertConceptParticipant(unit, {
           order_id: id,
           position,
           size: person.size,
@@ -235,7 +672,7 @@ export async function checkoutConceptSql(
           weight_kg: person.weightKg,
         });
       for (const costume of costumes)
-        await unit.insert('costume_reservations', {
+        await insertConceptCostumeReservation(unit, {
           order_id: id,
           costume_id: costume.costumeSqlId,
           size: costume.size,
@@ -253,7 +690,7 @@ export async function checkoutConceptSql(
         amount: snapshot.deposit,
         expiresAt,
       });
-      await unit.insert('order_events', {
+      await insertOrderEvent(unit, {
         order_id: id,
         source: 'concept',
         action: 'checkout',
@@ -331,14 +768,7 @@ export async function conceptCommandSql(
           403,
         );
         const id = await unit.resolve('users', body.editorId, ['users']);
-        assert(
-          await unit.one(
-            'SELECT id FROM users WHERE id=? AND role_id=3 AND is_active=1 FOR UPDATE',
-            [id],
-          ),
-          'Chọn thợ đang hoạt động.',
-          400,
-        );
+        assert(await lockActivePhotographerById(unit, id), 'Chọn thợ đang hoạt động.', 400);
         order.editorSqlId = id;
         break;
       }
@@ -379,16 +809,10 @@ export async function conceptCommandSql(
           'Chỉ tạo mã thanh toán phần còn lại sau khi đã chụp.',
         );
         const config = paymentProviderConfig();
-        const receivedRow = await unit.one<{ net: string }>(
-            "SELECT COALESCE(SUM(CASE WHEN kind='refund' THEN -amount ELSE amount END),0) AS net FROM payments WHERE order_id=?",
-            [order._sqlId],
-          ),
+        const receivedRow = await sumNetPaymentsForOrder(unit, order._sqlId),
           remaining = Math.max(0, order.snapshot.price - integer(receivedRow!.net));
         assert(remaining > 0, 'Đơn đã thanh toán đủ.');
-        const active = await unit.one(
-          "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
-          [order._sqlId],
-        );
+        const active = await lockLatestPendingBalanceRequest(unit, order._sqlId);
         const usable =
           active &&
           integer(active.amount) === remaining &&
@@ -399,8 +823,7 @@ export async function conceptCommandSql(
           active.bank_gateway === config.bankGateway &&
           active.account_number === config.accountNumber;
         if (usable) break;
-        if (active)
-          await unit.update('payment_requests', 'id', String(active.id), { status: 'void' });
+        if (active) await voidPaymentRequest(unit, String(active.id));
         await createPaymentRequest(unit, {
           orderId: order._sqlId,
           kind: 'balance',
@@ -412,10 +835,7 @@ export async function conceptCommandSql(
       case 'renew-payment': {
         assert(ownerConcept(order, by) || adminConcept(by), 'Không được tạo khoản thu.', 403);
         const id = await unit.resolve('payment_requests', body.paymentId),
-          request = await unit.one(
-            "SELECT r.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.request_id=r.id AND p.kind<>'refund'),0) AS received FROM payment_requests r WHERE r.id=? AND r.order_id=? FOR UPDATE",
-            [id, order._sqlId],
-          );
+          request = await lockPaymentRequestWithReceived(unit, id, order._sqlId);
         assert(
           request &&
             request.kind !== 'deposit' &&
@@ -425,7 +845,7 @@ export async function conceptCommandSql(
             ['shot', 'completed'].includes(order.status),
           'Khoản thu không thể gia hạn.',
         );
-        await unit.update('payment_requests', 'id', id, { status: 'void' });
+        await voidPaymentRequest(unit, id);
         const next = await createPaymentRequest(unit, {
           orderId: order._sqlId,
           kind: request.kind,
@@ -433,17 +853,14 @@ export async function conceptCommandSql(
           expiresAt: new Date(+now + 7 * 86400000),
         });
         if (request.kind === 'revision')
-          await unit.execute(
-            'UPDATE revision_requests SET payment_request_id=? WHERE order_id=? AND payment_request_id=?',
-            [next.id, order._sqlId, id],
-          );
+          await updateRevisionPaymentRequestId(unit, order._sqlId, id, next.id);
         break;
       }
       case 'reconcile': {
         assert(adminConcept(by), 'Chỉ quản trị viên đối soát.', 403);
         const id = await unit.resolve('sepay_receipts', body.receiptId, ['sepayreceipts']),
           note = text(body.note, 1000),
-          receipt = await unit.one('SELECT * FROM sepay_receipts WHERE id=? FOR UPDATE', [id]),
+          receipt = await lockSepayReceiptById(unit, id),
           config = paymentProviderConfig();
         assert(
           receipt &&
@@ -468,7 +885,7 @@ export async function conceptCommandSql(
               order.paymentRequests.some((request: any) => request.reference === codes[0])),
           'Không chuyển tiền đã khớp mã khác sang đơn này.',
         );
-        await unit.update('sepay_receipts', 'id', id, { order_id: order._sqlId });
+        await updateSepayReceiptFields(unit, id, { order_id: order._sqlId });
         if (['cancelled', 'expired'].includes(order.status)) {
           await postPayment(unit, {
             orderId: order._sqlId,
@@ -481,10 +898,7 @@ export async function conceptCommandSql(
           order.refundDue += integer(receipt.amount);
         } else {
           const requestId = await unit.resolve('payment_requests', body.paymentId),
-            request = await unit.one(
-              "SELECT r.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.request_id=r.id AND p.kind<>'refund'),0) AS received FROM payment_requests r WHERE r.id=? AND r.order_id=? FOR UPDATE",
-              [requestId, order._sqlId],
-            );
+            request = await lockPaymentRequestWithReceived(unit, requestId, order._sqlId);
           assert(
             request &&
               request.kind !== 'deposit' &&
@@ -505,19 +919,12 @@ export async function conceptCommandSql(
             receivedAt: receipt.transaction_at,
           });
           if (integer(request.received) + integer(receipt.amount) === integer(request.amount)) {
-            if (request.kind === 'extra')
-              await unit.execute(
-                "UPDATE albums SET status='queued',version=version+1 WHERE order_id=? AND status='awaiting_extra'",
-                [order._sqlId],
-              );
+            if (request.kind === 'extra') await requeueAwaitingExtraAlbum(unit, order._sqlId);
             if (request.kind === 'revision')
-              await unit.execute(
-                "UPDATE revision_requests SET status='paid' WHERE order_id=? AND payment_request_id=?",
-                [order._sqlId, requestId],
-              );
+              await markRevisionRequestPaidByPayment(unit, order._sqlId, requestId);
           }
         }
-        await unit.update('sepay_receipts', 'id', id, {
+        await updateSepayReceiptFields(unit, id, {
           status: 'applied',
           resolved_by: by.sqlId,
           resolution_note: note,
@@ -565,10 +972,7 @@ export async function conceptCommandSql(
         throw new SqlProblem(404, 'Không có thao tác này.');
     }
     if (['cancelled', 'expired'].includes(order.status))
-      await unit.execute(
-        "UPDATE payment_requests SET status='void' WHERE order_id=? AND status='pending'",
-        [order._sqlId],
-      );
+      await voidPendingPaymentRequests(unit, order._sqlId);
     conceptEvent(
       order,
       operation,
@@ -611,14 +1015,8 @@ export async function listConceptOrders(by: SqlActor, query: Record<string, any>
       params.push(...statuses);
     }
     const where = clauses.join(' AND '),
-      total = await unit.one<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM orders o JOIN concept_orders c ON c.order_id=o.id WHERE ${where}`,
-        params,
-      ),
-      rows = await unit.rows(
-        `SELECT o.id FROM orders o JOIN concept_orders c ON c.order_id=o.id WHERE ${where} ORDER BY o.created_at DESC,o.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
-        params,
-      ),
+      total = await countConceptOrders(unit, where, params),
+      rows = await findConceptOrderIds(unit, where, params, limit, (page - 1) * limit),
       data = [];
     for (const row of rows)
       data.push(await conceptOrderDto(unit, await loadConceptOrder(unit, String(row.id), by), by));
@@ -629,11 +1027,7 @@ export async function listConceptOrders(by: SqlActor, query: Record<string, any>
 export async function listConceptStaffPhotographers() {
   return readSql(async (unit) =>
     Promise.all(
-      (
-        await unit.rows(
-          'SELECT id,name,username FROM users WHERE role_id=3 AND is_active=1 ORDER BY id',
-        )
-      ).map(async (user) => ({
+      (await findActivePhotographers(unit)).map(async (user) => ({
         _id: await unit.external('users', user.id, 'users'),
         name: user.name,
         username: user.username,
@@ -644,20 +1038,11 @@ export async function listConceptStaffPhotographers() {
 
 export async function listConceptCalendarHolds(by: SqlActor) {
   return readSql(async (unit) => {
-    const rows = await unit.rows(
-        "SELECT o.id FROM orders o JOIN concept_orders c ON c.order_id=o.id WHERE c.status='awaiting_deposit' AND c.reservation_status='held' AND c.reservation_expires_at>UTC_TIMESTAMP(3)" +
-          (isOperator(by)
-            ? ''
-            : " AND EXISTS (SELECT 1 FROM order_crew cr WHERE cr.order_id=o.id AND cr.user_id=? AND cr.role='photographer')") +
-          ' ORDER BY c.start_at LIMIT 10000',
-        isOperator(by) ? [] : [by.sqlId],
-      ),
+    const rows = await findActiveConceptCalendarHoldOrderIds(unit, isOperator(by), by.sqlId),
       data = [];
     for (const row of rows) {
       const order = await loadConceptOrder(unit, String(row.id), by);
-      const user = await unit.one('SELECT name,username FROM users WHERE id=?', [
-        order.photographerSqlId,
-      ]);
+      const user = await findUserDisplayName(unit, order.photographerSqlId);
       data.push({
         _id: 'concept:' + order._id,
         shootDate: order.startAt,
@@ -704,16 +1089,10 @@ export async function listConceptAvailableCostumes(rawPackageId: unknown, rawSta
   return readSql(async (unit) => {
     const { row, pkg } = await loadConceptPackage(unit, rawPackageId),
       { start, end } = conceptRange(pkg, rawStartAt),
-      costumes = await unit.rows(
-        "SELECT DISTINCT c.id,c.name FROM costumes c JOIN concept_costume_types t ON t.costume_type_id=c.costume_type_id WHERE t.concept_id=? AND c.item_kind='clothing' ORDER BY c.id",
-        [row.id],
-      ),
+      costumes = await findConceptClothingCostumes(unit, row.id),
       result = [];
     for (const costume of costumes) {
-      const sizes = await unit.rows(
-          "SELECT size,SUM(quantity) AS quantity FROM costume_inventory WHERE costume_id=? AND `condition`='good' GROUP BY size",
-          [costume.id],
-        ),
+      const sizes = await findGoodCostumeInventorySizes(unit, costume.id),
         available: Record<string, number> = {};
       for (const size of sizes) {
         available[size.size] = await rentalStockAvailable(

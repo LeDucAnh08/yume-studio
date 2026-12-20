@@ -166,7 +166,7 @@ jobTest('real BullMQ dispatch on isolated Redis 6386 completes the durable SQL o
     assert.equal((await db.readSql(u=>u.one('SELECT version FROM albums WHERE order_id=?',[orders.yearbook]))).version,current.version+1);
     const {spawn}=require('node:child_process');
     process.env.EMAIL_ENABLED='true';
-    try {await db.transaction(u=>require('../src/modules/notifications/email').enqueueOrderStateEmail(u,orders.concept,'order_changed','worker-notice-check','Thay đổi đã có hiệu lực.'));}
+    try {await db.transaction(u=>require('../src/modules/notifications/email.service').enqueueOrderStateEmail(u,orders.concept,'order_changed','worker-notice-check','Thay đổi đã có hiệu lực.'));}
     finally {process.env.EMAIL_ENABLED='false';}
     const child=spawn(process.execPath,['dist/workers/main.js'],{cwd:path.join(root,'backend'),env:{...process.env,EMAIL_ENABLED:'true',DB_ENGINE:'mysql',MYSQL_PRIMARY_FINGERPRINT:db.sqlIdentity().fingerprint},windowsHide:true,stdio:['ignore','pipe','pipe','ipc']});
     let logs='';child.stdout.on('data',chunk=>{logs+=chunk;});child.stderr.on('data',chunk=>{logs+=chunk;});

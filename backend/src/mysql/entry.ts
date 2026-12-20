@@ -2,10 +2,10 @@ import { createSqlApp } from './app';
 import { initializeSql, closeSql, readSql, readJson } from './database';
 import { initializeSqlRuntime, sqlJobConfig } from '../modules/jobs/jobs.service';
 import { ensureDeliveryStorage } from '../modules/albums/albumTransport';
-import { paymentProviderConfig } from '../modules/payments/payments';
+import { paymentProviderConfig } from '../modules/payments/payments.dto';
 import { sqlMaintenance } from './worker';
 import { replayWebhookJournal } from '../modules/payments/sepay.service';
-import { sqlEmailConfig } from '../modules/notifications/email';
+import { sqlEmailConfig } from '../modules/notifications/email.service';
 
 const app = createSqlApp();
 async function start() {

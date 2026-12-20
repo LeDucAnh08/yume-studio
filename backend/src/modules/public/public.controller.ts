@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
-import { rentalPolicy } from '../rentals/rentalStore';
+import { rentalPolicy } from '../rentals/rentals.dto';
 import { sendResponse } from '../../utils/response';
 import {
   countPublicStudents,

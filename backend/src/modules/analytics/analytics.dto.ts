@@ -1,3 +1,7 @@
+import { integer } from '../../mysql/database';
+
+const VN = 25200000;
+
 const bookingShootWindow = (row: DashboardOrder) => row.shootWindow || null;
 
 export const dashboardMetrics = [
@@ -29,6 +33,7 @@ export interface DashboardOrder {
   acceptedAt?: Date | string | null;
   albumStatus?: string;
 }
+
 export const vietnamDay = (value: Date | string | number | null | undefined) => {
   const date = value == null ? new Date(NaN) : new Date(value);
   return Number.isFinite(+date)
@@ -40,6 +45,7 @@ export const vietnamDay = (value: Date | string | number | null | undefined) => 
       }).format(date)
     : '';
 };
+
 export function dashboardRange(period: DashboardPeriod, now: number) {
   const [year, month] = vietnamDay(now).split('-').map(Number);
   const firstMonth =
@@ -208,5 +214,183 @@ export function photographerDashboard(
           },
         }
       : {}),
+  };
+}
+
+export function dashboardUsersDto(params: {
+  now: Date;
+  currentStart: Date;
+  previousStart: Date;
+  previousEnd: Date;
+  counts: Record<string, any>;
+  monthly: Record<string, any>[];
+  monthStart: (offset: number) => Date;
+}) {
+  const { now, currentStart, previousStart, previousEnd, counts, monthly, monthStart } = params;
+  const current = Number(counts.current || 0);
+  const previous = Number(counts.previous || 0);
+  return {
+    asOf: now.toISOString(),
+    total: Number(counts.total),
+    current,
+    previous,
+    difference: current - previous,
+    percent: previous ? Math.round(((current - previous) / previous) * 1000) / 10 : null,
+    currentFrom: currentStart.toISOString(),
+    previousFrom: previousStart.toISOString(),
+    previousTo: previousEnd.toISOString(),
+    monthly: Array.from({ length: 6 }, (_, index) => {
+      const label = new Date(+monthStart(index - 5) + VN).toISOString().slice(0, 7);
+      return { label, count: Number(monthly.find((row) => row.label === label)?.count || 0) };
+    }),
+  };
+}
+
+export function adminOrStaffDashboardDto(params: {
+  rows: Record<string, any>[];
+  customerCount: number;
+  scheduleCount: number;
+  upcomingSchedules: any[];
+  users?: ReturnType<typeof dashboardUsersDto>;
+}) {
+  const { rows, customerCount, scheduleCount, upcomingSchedules, users } = params;
+  const income = rows
+      .filter((row) => row.type === 'income')
+      .reduce((sum, row) => sum + integer(row.amount), 0),
+    expense = rows
+      .filter((row) => row.type === 'expense')
+      .reduce((sum, row) => sum + integer(row.amount), 0);
+  const daily = [...new Set(rows.map((row) => row.label))].map((label) => ({
+    label,
+    income: integer(rows.find((row) => row.label === label && row.type === 'income')?.amount || 0),
+    expense: integer(
+      rows.find((row) => row.label === label && row.type === 'expense')?.amount || 0,
+    ),
+  }));
+  return {
+    totals: { income, expense, profit: income - expense },
+    daily,
+    customerCount,
+    scheduleCount,
+    showSchedules: true,
+    upcomingSchedules,
+    ...(users ? { users } : {}),
+  };
+}
+
+export function financeCashRowDto(
+  externalId: string,
+  row: Record<string, any>,
+  referenceId: string | undefined,
+) {
+  return {
+    _id: externalId,
+    date: row.transaction_at,
+    type: row.type,
+    amount: integer(row.amount),
+    service:
+      row.service_type === 'yearbook'
+        ? 'photography'
+        : row.service_type === 'rental'
+          ? 'rental'
+          : 'unclassified',
+    referenceId,
+  };
+}
+
+export function financeBusinessRowDto(params: {
+  id: string;
+  service: string;
+  status: string;
+  fee: number;
+  net: number;
+  target: number;
+  security: number;
+  pending: boolean;
+  canRefund: boolean;
+  valueAt: any;
+  cancelled: boolean;
+}) {
+  const {
+    id,
+    service,
+    status,
+    fee,
+    net,
+    target,
+    security,
+    pending,
+    canRefund,
+    valueAt,
+    cancelled,
+  } = params;
+  return {
+    _id: id,
+    referenceId: id,
+    service,
+    status,
+    fee,
+    netReceived: net,
+    target,
+    due: Math.max(0, target - net),
+    refundDue: canRefund ? Math.max(0, net - target) : 0,
+    depositHeld: Math.min(security, Math.max(0, net)),
+    unsettledSurplus: pending ? Math.max(0, net - fee) : 0,
+    valueAt,
+    valueKind: cancelled ? 'cancellation' : 'service',
+  };
+}
+
+export function financeReportDto(params: {
+  range: { from: string; to: string; days: number };
+  cash: any[];
+  snapshot: any[];
+  accepted: any[];
+  rows: any[];
+  view: string;
+  service: string;
+  page: number;
+  total: number;
+}) {
+  const { range, cash, snapshot, accepted, rows, view, service, page, total } = params;
+  return {
+    data: {
+      range: { from: range.from, to: range.to, days: range.days },
+      generatedAt: new Date(),
+      cash,
+      snapshot,
+      accepted,
+      rows,
+      view,
+      service,
+    },
+    pagination: { page, limit: 20, total },
+  };
+}
+
+export function inventoryReportRowDto(costumeId: string, row: Record<string, any>) {
+  const { costumeSqlId: _costumeSqlId, ...publicRow } = row;
+  return {
+    ...publicRow,
+    costumeId,
+  };
+}
+
+export function inventoryReportDto(params: {
+  range: { from: string; to: string; days: number };
+  rows: any[];
+  summary: Record<string, number>;
+  page: number;
+  total: number;
+}) {
+  const { range, rows, summary, page, total } = params;
+  return {
+    data: {
+      range: { from: range.from, to: range.to, days: range.days },
+      generatedAt: new Date(),
+      rows,
+      summary,
+    },
+    pagination: { page, limit: 20, total },
   };
 }

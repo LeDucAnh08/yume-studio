@@ -309,7 +309,7 @@ test('finance CRUD and reports remain protected; posted order payments cannot be
   await call('GET', '/transactions/summary');
   await call('DELETE', '/transactions/' + tx._id);
   await call('DELETE', '/categories/' + category._id);
-  const { rentalPolicy } = require('../src/modules/rentals/rentalStore');
+  const { rentalPolicy } = require('../src/modules/rentals/rentals.dto');
   const order = (
     await call(
       'POST',

@@ -12,10 +12,30 @@ import { lockActor } from '../accounts/accounts.service';
 import {
   type AlbumService,
   ensureAlbum,
+  hasOrderSchedule,
+  resolveAlbumPhotoId,
+} from './albums.repository';
+import { albumAccess } from './albums.service';
+import { parseDrivePhotoMetadata, uploadDto } from './deliveries.dto';
+import {
+  countUndeliveredReplacementDrafts,
+  externalUploadedDeliveryFileId,
+  findActiveUploadedFileForOrder,
+  findDeliveredDrivePhotoForOrder,
+  findOrderUploadStorageUsage,
+  findUndeliveredUploadedPhotos,
+  findUploadedFileByIdAndOrder,
+  findUploadedFileByOrderAndKey,
+  findUploadedFileDeletedAtForUpdate,
+  insertDelivery,
+  insertDeliveryItem,
+  insertUploadedDeliveryFile,
+  isOriginalPhotoSelectedAndAvailable,
   publishedVersions,
-  requireUpload,
-  uploadDto,
-} from './albumStore';
+  resolveUploadedDeliveryFileId,
+  softDeleteUndeliveredReplacementsForOriginal,
+  softDeleteUploadedDeliveryFile,
+} from './deliveries.repository';
 import {
   deliveryDirectory,
   deliveryFile,
@@ -41,14 +61,31 @@ const upload = multer({
 
 let active = 0;
 
+export async function requireUpload(
+  unit: SqlUnit,
+  service: AlbumService,
+  id: string,
+  user: SqlActor,
+  write = false,
+) {
+  const access = await albumAccess(unit, service, id, user, write);
+  if (write && !access.staff) throw new SqlProblem(403, 'Chỉ ekip phụ trách được tải ảnh.');
+  if (service === 'yearbook') {
+    if (
+      write &&
+      (!access.open ||
+        !['editing', 'revision_requested'].includes(access.order.lifecycle) ||
+        !(await hasOrderSchedule(unit, access.orderId)))
+    )
+      throw new SqlProblem(409, 'Chỉ tải ảnh khi đơn đang hậu kỳ hoặc cần chỉnh sửa.');
+  } else if (!['shot', 'completed'].includes(access.order.status))
+    throw new SqlProblem(409, 'Buổi chụp chưa hoàn tất.');
+  return access;
+}
+
 export async function validateReplacementOriginals(unit: SqlUnit, orderId: string, ids: string[]) {
   for (const id of ids)
-    if (
-      !(await unit.one(
-        'SELECT p.id FROM album_photos p JOIN albums a ON a.id=p.album_id WHERE a.order_id=? AND p.id=? AND p.version=0 AND p.available=1 AND p.selected=1',
-        [orderId, id],
-      ))
-    )
+    if (!(await isOriginalPhotoSelectedAndAvailable(unit, orderId, id)))
       throw new SqlProblem(409, 'Ảnh gốc hoặc yêu cầu chỉnh sửa đã thay đổi. Tải lại album.');
 }
 
@@ -62,11 +99,8 @@ export async function validateDeliveryPhotos(unit: SqlUnit, orderId: string, inp
     throw new SqlProblem(400, 'Chọn từ 1 đến 500 ảnh hợp lệ, không trùng lặp.');
   const rows = [];
   for (const id of input) {
-    const resolved = await unit.resolve('uploaded_delivery_files', id);
-    const p = await unit.one(
-      'SELECT * FROM uploaded_delivery_files WHERE id=? AND order_id=? AND deleted_at IS NULL',
-      [resolved, orderId],
-    );
+    const resolved = await resolveUploadedDeliveryFileId(unit, id);
+    const p = await findActiveUploadedFileForOrder(unit, resolved, orderId);
     if (!p) throw new SqlProblem(409, 'Có ảnh đã bị xóa hoặc không thuộc đơn này.');
     rows.push(p);
   }
@@ -81,7 +115,7 @@ export async function preflightDeliveryPhotos(orderId: string, input: unknown) {
   const files = await readSql(async (unit) =>
     Promise.all(
       (await validateDeliveryPhotos(unit, orderId, input)).map((p) =>
-        unit.external('uploaded_delivery_files', p.id),
+        externalUploadedDeliveryFileId(unit, p.id),
       ),
     ),
   );
@@ -100,15 +134,9 @@ export async function publishLocalDelivery(
   userId: string,
 ) {
   const photos = await validateDeliveryPhotos(unit, orderId, input);
-  const id = await unit.insert('deliveries', {
-    order_id: orderId,
-    version,
-    source: 'local',
-    delivered_by: userId,
-    delivered_at: new Date(),
-  });
+  const id = await insertDelivery(unit, orderId, version, 'local', userId);
   for (const [position, p] of photos.entries())
-    await unit.insert('delivery_items', {
+    await insertDeliveryItem(unit, {
       delivery_id: id,
       uploaded_file_id: p.id,
       album_photo_id: null,
@@ -132,15 +160,12 @@ export async function cleanupSqlDeliveryPhotos(now = Date.now()) {
     const removable = await transaction(async (unit) => {
       let id: string;
       try {
-        id = await unit.resolve('uploaded_delivery_files', candidate);
+        id = await resolveUploadedDeliveryFileId(unit, candidate);
       } catch (error) {
         if (error instanceof SqlProblem && error.status === 404) return true;
         throw error;
       }
-      const row = await unit.one(
-        'SELECT deleted_at FROM uploaded_delivery_files WHERE id=? FOR UPDATE',
-        [id],
-      );
+      const row = await findUploadedFileDeletedAtForUpdate(unit, id);
       if (!row) return true;
       return !!row.deleted_at && !(await publishedVersions(unit, id)).length;
     }, true);
@@ -167,10 +192,7 @@ export async function listUndeliveredPhotos(
   return readSql(async (unit) => {
     const access = await requireUpload(unit, service, orderId, user);
     if (!access.staff) throw new SqlProblem(403, 'Chỉ ekip được xem ảnh chưa bàn giao.');
-    const photos = await unit.rows(
-      'SELECT p.* FROM uploaded_delivery_files p WHERE p.order_id=? AND p.original_photo_id IS NULL AND p.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM delivery_items i WHERE i.uploaded_file_id=p.id) ORDER BY p.created_at,p.id',
-      [access.orderId],
-    );
+    const photos = await findUndeliveredUploadedPhotos(unit, access.orderId);
     return Promise.all(photos.map((p) => uploadDto(unit, p, service)));
   });
 }
@@ -186,7 +208,7 @@ export async function uploadDeliveryPhoto(
   await readSql((unit) => requireUpload(unit, service, orderParamId, user, true));
   const original = req.query.originalPhotoId;
   const originalId =
-    original === undefined ? null : await readSql((unit) => unit.resolve('album_photos', original));
+    original === undefined ? null : await readSql((unit) => resolveAlbumPhotoId(unit, original));
   await ensureDeliveryStorage();
   if (active >= 2) {
     res.set('Retry-After', '3');
@@ -249,10 +271,7 @@ export async function uploadDeliveryPhoto(
     const result = await transaction(async (unit) => {
       const fresh = await lockActor(unit, user);
       const access = await requireUpload(unit, service, orderParamId, fresh, true);
-      const prior = await unit.one(
-        'SELECT * FROM uploaded_delivery_files WHERE order_id=? AND upload_key=?',
-        [access.orderId, key],
-      );
+      const prior = await findUploadedFileByOrderAndKey(unit, access.orderId, key);
       if (prior) {
         if (
           prior.deleted_at ||
@@ -265,22 +284,13 @@ export async function uploadDeliveryPhoto(
       }
       if (originalId) {
         await validateReplacementOriginals(unit, access.orderId, [originalId]);
-        await unit.execute(
-          'UPDATE uploaded_delivery_files p SET p.deleted_at=UTC_TIMESTAMP(3) WHERE p.order_id=? AND p.original_photo_id=? AND p.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM delivery_items i WHERE i.uploaded_file_id=p.id)',
-          [access.orderId, originalId],
-        );
+        await softDeleteUndeliveredReplacementsForOriginal(unit, access.orderId, originalId);
       }
-      const used = await unit.one(
-        'SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM uploaded_delivery_files WHERE order_id=? AND deleted_at IS NULL',
-        [access.orderId],
-      );
+      const used = await findOrderUploadStorageUsage(unit, access.orderId);
       if (Number(used!.count) >= 1000 || Number(used!.bytes) + bytes > 2 * 1024 ** 3)
         throw new SqlProblem(409, 'Đơn đã đạt giới hạn lưu trữ 1000 ảnh hoặc 2 GB.');
       if (originalId) {
-        const draft = await unit.one(
-          'SELECT COUNT(*) AS count FROM uploaded_delivery_files p WHERE order_id=? AND original_photo_id IS NOT NULL AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM delivery_items i WHERE i.uploaded_file_id=p.id)',
-          [access.orderId],
-        );
+        const draft = await countUndeliveredReplacementDrafts(unit, access.orderId);
         if (Number(draft!.count) >= 500)
           throw new SqlProblem(409, 'Mỗi bản bàn giao nhận tối đa 500 ảnh chỉnh sửa.');
       }
@@ -298,8 +308,7 @@ export async function uploadDeliveryPhoto(
         created_at: new Date(),
         updated_at: new Date(),
       };
-      const id = await unit.insert('uploaded_delivery_files', row);
-      await unit.remember('photos', fileId, 'uploaded_delivery_files', id);
+      const id = await insertUploadedDeliveryFile(unit, fileId, row);
       return { dto: await uploadDto(unit, { ...row, id }, service), created: true };
     }, true).catch((e) => {
       if (e?.code === 'COMMIT_UNKNOWN') preserve = true;
@@ -327,22 +336,16 @@ export async function loadDeliveryPhoto(
   return readSql(async (unit) => {
     const access = await requireUpload(unit, service, orderParamId, user);
     if (photoId.startsWith('drive-')) {
-      const id = await unit.resolve('album_photos', photoId.slice(6));
-      const p = await unit.one(
-        'SELECT p.* FROM album_photos p JOIN albums a ON a.id=p.album_id WHERE p.id=? AND a.order_id=? AND p.version>0 AND EXISTS(SELECT 1 FROM delivery_items i WHERE i.album_photo_id=p.id)',
-        [id, access.orderId],
-      );
+      const id = await resolveAlbumPhotoId(unit, photoId.slice(6));
+      const p = await findDeliveredDrivePhotoForOrder(unit, id, access.orderId);
       if (!p) throw new SqlProblem(404, 'Không tìm thấy ảnh.');
       return { drive: p };
     }
-    const id = await unit.resolve('uploaded_delivery_files', photoId);
-    const p = await unit.one(
-      'SELECT * FROM uploaded_delivery_files WHERE id=? AND order_id=? AND deleted_at IS NULL',
-      [id, access.orderId],
-    );
+    const id = await resolveUploadedDeliveryFileId(unit, photoId);
+    const p = await findActiveUploadedFileForOrder(unit, id, access.orderId);
     if (!p || (!access.staff && !(await publishedVersions(unit, id)).length))
       throw new SqlProblem(404, 'Không tìm thấy ảnh.');
-    return { file: await unit.external('uploaded_delivery_files', id) };
+    return { file: await externalUploadedDeliveryFileId(unit, id) };
   });
 }
 
@@ -352,12 +355,7 @@ export async function streamDeliveryPhoto(
   thumb: boolean,
 ) {
   if (found.drive) {
-    const image = await readDriveImage(
-      typeof found.drive.drive_metadata === 'string'
-        ? JSON.parse(found.drive.drive_metadata)
-        : found.drive.drive_metadata,
-      thumb,
-    );
+    const image = await readDriveImage(parseDrivePhotoMetadata(found.drive.drive_metadata), thumb);
     res.set('Cache-Control', 'no-store').type(image.type).send(image.bytes);
   } else {
     await sendDeliveryPhoto(res, found.file!, thumb);
@@ -373,19 +371,13 @@ export async function deleteDraftDeliveryPhoto(
   const file = await transaction(async (unit) => {
     const user = await lockActor(unit, currentActor);
     const access = await requireUpload(unit, service, orderParamId, user, true);
-    const id = await unit.resolve('uploaded_delivery_files', photoId);
-    const p = await unit.one('SELECT * FROM uploaded_delivery_files WHERE id=? AND order_id=?', [
-      id,
-      access.orderId,
-    ]);
+    const id = await resolveUploadedDeliveryFileId(unit, photoId);
+    const p = await findUploadedFileByIdAndOrder(unit, id, access.orderId);
     if (!p) throw new SqlProblem(404, 'Không tìm thấy ảnh.');
     if ((await publishedVersions(unit, id)).length)
       throw new SqlProblem(409, 'Không xóa ảnh đã bàn giao.');
-    await unit.update('uploaded_delivery_files', 'id', id, {
-      deleted_at: new Date(),
-      updated_at: new Date(),
-    });
-    return unit.external('uploaded_delivery_files', id);
+    await softDeleteUploadedDeliveryFile(unit, id);
+    return externalUploadedDeliveryFileId(unit, id);
   }, true);
   await removeDeliveryFiles(file);
 }

@@ -1,4 +1,17 @@
-import { integer, readJson, SqlProblem, externalAliases, type SqlUnit } from '../../mysql/database';
+import { integer, readJson, SqlProblem, type SqlUnit } from '../../mysql/database';
+import {
+  externalConceptId,
+  externalCostumeTypeId,
+  externalPackageId,
+  findAllCostumeTypes,
+  findCanonicalConceptDetailSourceId,
+  findConceptCostumeTypeIds,
+  findCostumeInventoryByCostumeIds,
+  findCostumeTypesByIds,
+  findPackageCostumeTypes,
+  getCostumeAliases,
+  getCostumeTypeAliases,
+} from './catalog.repository';
 
 export const CONCEPT_SETTINGS = Object.freeze({
   openMinutes: 540,
@@ -10,6 +23,7 @@ export const CONCEPT_SETTINGS = Object.freeze({
   closedWeekdays: [] as number[],
   version: 0,
 });
+
 export function text(value: unknown, max: number, required = true): string {
   if (value === undefined && !required) return '';
   if (typeof value !== 'string' || value.length > max || (required && !value.trim()))
@@ -19,6 +33,7 @@ export function text(value: unknown, max: number, required = true): string {
     );
   return value.trim();
 }
+
 export function conceptImage(value: unknown): string {
   if (typeof value === 'string' && /^\/images\/concepts\/[a-z0-9][a-z0-9-]*\.webp$/.test(value))
     return value;
@@ -29,8 +44,10 @@ export function conceptImage(value: unknown): string {
   } catch {}
   throw new SqlProblem(400, 'Dùng đường dẫn HTTPS hợp lệ.');
 }
+
 export const vietnamDate = (value: Date | string | number) =>
   new Date(+new Date(value) + 7 * 3600000).toISOString().slice(0, 10);
+
 export function conceptRange(
   pkg: { durationMinutes: number },
   value: unknown,
@@ -62,10 +79,15 @@ export function conceptRange(
     );
   return { start, end, cfg: CONCEPT_SETTINGS };
 }
+
+export function costumeTypeSavedDto(_id: string, name: string, description: string) {
+  return { _id, name, description };
+}
+
 export async function costumeTypes(unit: SqlUnit) {
   return Promise.all(
-    (await unit.rows('SELECT * FROM costume_types ORDER BY name,id')).map(async (row) => ({
-      _id: await unit.external('costume_types', row.id, 'costumetypes'),
+    (await findAllCostumeTypes(unit)).map(async (row) => ({
+      _id: await externalCostumeTypeId(unit, row.id),
       name: row.name,
       description: row.description || '',
       createdAt: row.created_at,
@@ -73,9 +95,11 @@ export async function costumeTypes(unit: SqlUnit) {
     })),
   );
 }
+
 export async function costumeDto(unit: SqlUnit, row: Record<string, any>) {
   return (await costumesDto(unit, [row]))[0];
 }
+
 export async function costumesDto(unit: SqlUnit, rows: Record<string, any>[]) {
   if (!rows.length) return [];
   const ids = rows.map((row) => String(row.id)),
@@ -84,23 +108,10 @@ export async function costumesDto(unit: SqlUnit, rows: Record<string, any>[]) {
         rows.filter((row) => row.costume_type_id).map((row) => String(row.costume_type_id)),
       ),
     ];
-  const types = typeIds.length
-    ? await unit.rows(
-        `SELECT * FROM costume_types WHERE id IN (${typeIds.map(() => '?').join(',')})`,
-        typeIds,
-      )
-    : [];
-  const aliases = await externalAliases(unit, 'costumes', ids, 'costumes'),
-    typeAliases = await externalAliases(unit, 'costume_types', typeIds, 'costumetypes');
-  const inventory = await unit.rows<{
-    costume_id: string;
-    size: string;
-    condition: string;
-    quantity: number;
-  }>(
-    `SELECT costume_id,size,\`condition\`,quantity FROM costume_inventory WHERE costume_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
-    ids,
-  );
+  const types = await findCostumeTypesByIds(unit, typeIds);
+  const aliases = await getCostumeAliases(unit, ids),
+    typeAliases = await getCostumeTypeAliases(unit, typeIds);
+  const inventory = await findCostumeInventoryByCostumeIds(unit, ids);
   return rows.map((row) => {
     const type = types.find((type) => String(type.id) === String(row.costume_type_id));
     return {
@@ -127,13 +138,11 @@ export async function costumesDto(unit: SqlUnit, rows: Record<string, any>[]) {
     };
   });
 }
+
 export async function packageDto(unit: SqlUnit, row: Record<string, any>, details = true) {
-  const types = await unit.rows(
-    'SELECT t.* FROM costume_types t JOIN yearbook_package_costume_types p ON p.costume_type_id=t.id WHERE p.package_id=? ORDER BY t.id',
-    [row.id],
-  );
+  const types = await findPackageCostumeTypes(unit, row.id);
   return {
-    _id: await unit.external('yearbook_packages', row.id, 'packages'),
+    _id: await externalPackageId(unit, row.id),
     name: row.name,
     pricePerMember: integer(row.price_per_member),
     depositPercent: row.deposit_percent,
@@ -147,7 +156,7 @@ export async function packageDto(unit: SqlUnit, row: Record<string, any>, detail
     isPopular: !!row.is_popular,
     costumes: await Promise.all(
       types.map(async (type) => ({
-        _id: await unit.external('costume_types', type.id, 'costumetypes'),
+        _id: await externalCostumeTypeId(unit, type.id),
         name: type.name,
         description: type.description || '',
       })),
@@ -159,13 +168,11 @@ export async function packageDto(unit: SqlUnit, row: Record<string, any>, detail
     updatedAt: row.updated_at,
   };
 }
+
 export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
-  const types = await unit.rows(
-    'SELECT costume_type_id FROM concept_costume_types WHERE concept_id=? ORDER BY costume_type_id',
-    [row.id],
-  );
+  const types = await findConceptCostumeTypeIds(unit, row.id);
   return {
-    _id: await unit.external('concepts', row.id, 'concepts'),
+    _id: await externalConceptId(unit, row.id),
     name: row.name,
     description: row.description || '',
     coverUrl: row.cover_url || '',
@@ -185,26 +192,21 @@ export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
     extraPhotoPrice: integer(row.extra_photo_price),
     costumeCount: row.costume_count,
     costumeTypes: await Promise.all(
-      types.map((type) => unit.external('costume_types', type.costume_type_id, 'costumetypes')),
+      types.map((type) => externalCostumeTypeId(unit, type.costume_type_id)),
     ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
+
 export async function conceptPackageDto(unit: SqlUnit, row: Record<string, any>) {
   const contents = readJson<Record<string, any>>(row.content, {}),
-    types = await unit.rows<{ costume_type_id: string }>(
-      'SELECT costume_type_id FROM concept_costume_types WHERE concept_id=? ORDER BY costume_type_id',
-      [row.id],
-    );
-  const canonical = await unit.one<{ source_id: string }>(
-    "SELECT source_id FROM legacy_id_map WHERE target_table='concepts' AND target_id=? AND source_collection='concept_details' AND source_path='catalog_current' LIMIT 1",
-    [row.id],
-  );
+    types = await findConceptCostumeTypeIds(unit, row.id);
+  const canonical = await findCanonicalConceptDetailSourceId(unit, row.id);
   return {
     ...contents,
     _id: canonical?.source_id || String(row.id),
-    concept: await unit.external('concepts', row.id, 'concepts'),
+    concept: await externalConceptId(unit, row.id),
     name: contents.serviceName || row.name,
     imageUrl: row.service_image_url || '',
     price: integer(row.price),
@@ -214,35 +216,27 @@ export async function conceptPackageDto(unit: SqlUnit, row: Record<string, any>)
     extraPhotoPrice: integer(row.extra_photo_price),
     costumeCount: row.costume_count,
     costumeTypes: await Promise.all(
-      types.map((type) => unit.external('costume_types', type.costume_type_id, 'costumetypes')),
+      types.map((type) => externalCostumeTypeId(unit, type.costume_type_id)),
     ),
     active: !!row.active,
     version: row.version,
   };
 }
-export async function loadConceptPackage(unit: SqlUnit, value: unknown, active = true) {
-  const id = await unit.resolve('concepts', value, ['concept_details', 'concepts']);
-  const row = await unit.one(
-    'SELECT * FROM concepts WHERE id=?' + (active ? ' AND active=1 AND deleted_at IS NULL' : ''),
-    [id],
-  );
-  if (!row) throw new SqlProblem(404, 'Không tìm thấy gói.');
-  if (active && typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)) {
-    const alias = await unit.one(
-      "SELECT source_id FROM legacy_id_map WHERE target_table='concepts' AND target_id=? AND source_id=? AND source_collection='concept_details' AND source_path=''",
-      [id, value],
-    );
-    if (
-      alias &&
-      !(await unit.one(
-        "SELECT source_id FROM legacy_id_map WHERE target_table='concepts' AND target_id=? AND source_id=? AND source_path='catalog_current'",
-        [id, value],
-      ))
-    )
-      throw new SqlProblem(
-        409,
-        'Gói đã thay đổi. Vui lòng chọn lại dịch vụ và xác nhận giá hiện tại.',
-      );
-  }
-  return { row, pkg: await conceptPackageDto(unit, row) };
+
+export async function conceptsCatalogDto(
+  unit: SqlUnit,
+  rows: Record<string, any>[],
+  manage: boolean,
+) {
+  return {
+    concepts: await Promise.all(rows.map((row) => conceptDto(unit, row))),
+    packages: await Promise.all(rows.map((row) => conceptPackageDto(unit, row))),
+    settings: CONCEPT_SETTINGS,
+    ...(manage
+      ? {
+          costumeTypes: await costumeTypes(unit),
+          capabilities: { conceptServicesInline: true },
+        }
+      : {}),
+  };
 }

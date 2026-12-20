@@ -1,7 +1,7 @@
 import { json as jsonBody, raw, Router } from 'express';
 import { roles } from '../../mysql/http';
 import { sqlProtect } from '../accounts/accounts.service';
-import { paymentSimulationEnabled } from './payments';
+import { paymentSimulationEnabled } from './payments.dto';
 import { sendResponse } from '../../utils/response';
 import {
   getSePayReceipts,

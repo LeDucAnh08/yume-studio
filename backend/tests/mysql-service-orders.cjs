@@ -16,11 +16,14 @@ const {
   upgradeClassFeedbackSchema,
   upgradeClassDepositPackageSchema,
 } = require('../src/mysql/migrations');
-const email = require('../src/modules/notifications/email');
+const email = require('../src/modules/notifications/email.service');
 const jobs = require('../src/modules/jobs/jobs.service');
-const rentalStore = require('../src/modules/rentals/rentalStore');
+const rentalStore = {
+  ...require('../src/modules/rentals/rentals.dto'),
+  ...require('../src/modules/rentals/rentals.service'),
+};
 const rentalApi = require('../src/modules/rentals/rentals.routes');
-const conceptStore = require('../src/modules/conceptOrders/conceptOrderStore');
+const conceptStore = require('../src/modules/conceptOrders/conceptOrders.service');
 const conceptApi = require('../src/modules/conceptOrders/conceptOrders.routes');
 const conceptService = require('../src/modules/conceptOrders/conceptOrders.service');
 const { ingestSePayPayload, authenticateSePay } = require('../src/modules/payments/sepay.service');
@@ -1444,7 +1447,7 @@ test('payment simulation requires the development flag, sandbox identity, disabl
       SEPAY_TEST_ON_MYSQL: 'wrong-database',
       EMAIL_ENABLED: 'true',
     };
-    const { paymentDto } = require('../src/modules/payments/payments');
+    const { paymentDto } = require('../src/modules/payments/payments.dto');
     const request = await db.readSql((u) =>
       u.one('SELECT * FROM payment_requests WHERE order_id=?', [r.body.data._id]),
     );

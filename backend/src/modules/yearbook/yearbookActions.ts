@@ -5,41 +5,68 @@ import {
   transaction,
   integer,
   json,
-  readJson,
   SqlProblem,
   type SqlUnit,
 } from '../../mysql/database';
 import { lockActor } from '../accounts/accounts.service';
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest, advanceVersion } from '../../mysql/commands';
-import { text, vietnamDate } from '../catalog/catalog';
-import { postPayment, createPaymentRequest, paymentProviderConfig } from '../payments/payments';
+import { text, vietnamDate } from '../catalog/catalog.dto';
+import { postPayment, createPaymentRequest } from '../payments/payments.service';
+import { paymentProviderConfig } from '../payments/payments.dto';
+import { paymentInstructions, yearbookDto } from './yearbook.dto';
 import {
-  loadYearbook,
-  yearbookAccess,
-  yearbookDto,
-  yearbookQuote,
-  saveYearbookQuote,
-  yearbookPayments,
-  yearbookChanges,
-  yearbookRoster,
-  yearbookEvent,
+  acceptQuoteRecord,
+  cancelYearbookOrderResources,
+  clearCurrentOrderChanges,
+  expireYearbookOrderResources,
+  externalOrderId,
+  findActiveBalancePaymentRequest,
+  findAssignedCrewIds,
+  findAssignedLeadCrew,
+  findCommandReceiptFingerprint,
+  findConfirmedWorkflowCostumes,
+  findExpirableYearbookOrderIds,
+  findScheduleCrewIds,
+  findScheduleCrewWithRoles,
+  findYearbookSchedule,
+  hasDepositPaymentRequest,
+  hasFeedbackForOrder,
+  insertFeedback,
+  insertOrderChange,
+  insertRevisionRequest,
+  insertYearbookDelivery,
   isYearbookAdmin,
+  loadYearbook,
+  markDeliveryAccepted,
+  replaceScheduleCrew,
+  resolveYearbookRevisions,
+  saveYearbookCrew,
+  saveYearbookQuote,
+  updateDeliveryUrl,
+  updateOrderChange,
+  updateYearbookOrder,
+  voidPaymentRequest,
+  yearbookAccess,
+  yearbookChanges,
+  yearbookEvent,
+  yearbookPayments,
+  yearbookQuote,
+  yearbookRoster,
   type YearbookRow,
-} from './yearbookStore';
+} from './yearbook.repository';
 import { initializeYearbookWorkflow, canCollectYearbookMembers } from './yearbookRoster';
 import {
   yearbookSchedule,
   resolveYearbookTeam,
   yearbookCrewAvailable,
-  saveYearbookCrew,
   updateYearbookSchedule,
   parseYearbookCostumes,
   confirmYearbookOrder,
 } from './yearbookResources';
 import { preflightDriveDelivery, publishDriveDelivery } from '../albums/albums.service';
 import { preflightDeliveryPhotos, publishLocalDelivery } from '../albums/deliveries.service';
-import { enqueueServiceEmail, enqueueOrderStateEmail } from '../notifications/email';
+import { enqueueServiceEmail, enqueueOrderStateEmail } from '../notifications/email.service';
 
 function requireState(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
@@ -58,6 +85,7 @@ const ownerActions = [
   'balance.request',
 ];
 const photographerActions = ['progress.update', 'delivery.revision.start'];
+
 async function ensureYearbookBalancePayment(
   unit: SqlUnit,
   row: YearbookRow,
@@ -79,10 +107,7 @@ async function ensureYearbookBalancePayment(
   }
   const now = new Date();
   const config = paymentProviderConfig();
-  const active = await unit.one(
-    "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
-    [row.id],
-  );
+  const active = await findActiveBalancePaymentRequest(unit, row.id);
   const usable =
     active &&
     integer(active.amount) === remaining &&
@@ -93,7 +118,7 @@ async function ensureYearbookBalancePayment(
     active.bank_gateway === config.bankGateway &&
     active.account_number === config.accountNumber;
   if (usable) return;
-  if (active) await unit.update('payment_requests', 'id', String(active.id), { status: 'void' });
+  if (active) await voidPaymentRequest(unit, String(active.id));
   await createPaymentRequest(unit, {
     orderId: row.id,
     kind: 'balance',
@@ -101,6 +126,7 @@ async function ensureYearbookBalancePayment(
     expiresAt: new Date(+now + 30 * 86400000),
   });
 }
+
 function quoteInput(value: any) {
   requireState(
     value && Array.isArray(value.lines) && value.lines.length >= 1 && value.lines.length <= 30,
@@ -148,6 +174,7 @@ function quoteInput(value: any) {
     editingTerms: terms(value.editingTerms),
   };
 }
+
 async function requestedTeam(unit: SqlUnit, row: YearbookRow, body: any, schedule: any) {
   if (Array.isArray(body.photographerIds)) return resolveYearbookTeam(unit, body.photographerIds);
   if (body.photographerId) return resolveYearbookTeam(unit, [body.photographerId]);
@@ -157,20 +184,16 @@ async function requestedTeam(unit: SqlUnit, row: YearbookRow, body: any, schedul
       schedule.leadPhotographer,
       ...(schedule.supportPhotographers || []),
     ]);
-  return (
-    await unit.rows(
-      "SELECT user_id FROM order_crew WHERE order_id=? AND phase='assigned' ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END,id",
-      [row.id],
-    )
-  ).map((item) => String(item.user_id));
+  return findAssignedCrewIds(unit, row.id);
 }
+
 async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user: SqlActor) {
   const { current: quote } = await yearbookQuote(unit, row.id),
     money = await yearbookPayments(unit, row.id);
   requireState(
     quote?.acceptedAt &&
       money.netReceived >= quote.depositRequired &&
-      !(await unit.one('SELECT id FROM schedules WHERE order_id=?', [row.id])) &&
+      !(await findYearbookSchedule(unit, row.id)) &&
       ['awaiting_deposit', 'ready_to_confirm'].includes(row.lifecycle),
     'Cần báo giá được đồng ý và đủ tiền cọc trước khi chốt lịch.',
   );
@@ -188,10 +211,7 @@ async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user
     'Lịch khác báo giá đã đồng ý; cần thực hiện yêu cầu thay đổi.',
   );
   const ids = await requestedTeam(unit, row, body, body.schedule),
-    assigned = await unit.one(
-      "SELECT user_id FROM order_crew WHERE order_id=? AND phase='assigned' AND role='lead'",
-      [row.id],
-    );
+    assigned = await findAssignedLeadCrew(unit, row.id);
   requireState(
     !assigned || String(assigned.user_id) === ids[0],
     'Thợ phụ trách phải là thợ chính; cập nhật phân công trước.',
@@ -205,6 +225,7 @@ async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user
     user,
   );
 }
+
 export async function recordYearbookPayment(
   unit: SqlUnit,
   row: YearbookRow,
@@ -214,7 +235,7 @@ export async function recordYearbookPayment(
   const { current: quote } = await yearbookQuote(unit, row.id),
     changes = await yearbookChanges(unit, row.id),
     money = await yearbookPayments(unit, row.id),
-    schedule = await unit.one('SELECT id FROM schedules WHERE order_id=?', [row.id]);
+    schedule = await findYearbookSchedule(unit, row.id);
   const cancellation =
       row.package_reservation_status === 'expired' ||
       (row.lifecycle === 'cancelled' &&
@@ -254,10 +275,7 @@ export async function recordYearbookPayment(
       +new Date(row.package_reservation_expires_at) > Date.now(),
     'Đã hết hạn giữ lịch.',
   );
-  const request = await unit.one(
-    "SELECT id FROM payment_requests WHERE order_id=? AND kind='deposit' LIMIT 1",
-    [row.id],
-  );
+  const request = await hasDepositPaymentRequest(unit, row.id);
   if (kind === 'deposit')
     requireState(
       !(body.method === 'bank_transfer' && request),
@@ -299,7 +317,7 @@ export async function recordYearbookPayment(
   });
   const after = await yearbookPayments(unit, row.id);
   if (!cancellation && after.netReceived >= quote.depositRequired && !schedule) {
-    await unit.update('yearbook_orders', 'order_id', row.id, { lifecycle: 'ready_to_confirm' });
+    await updateYearbookOrder(unit, row.id, { lifecycle: 'ready_to_confirm' });
     row.lifecycle = 'ready_to_confirm';
   }
   if (
@@ -309,8 +327,9 @@ export async function recordYearbookPayment(
   )
     await confirmYearbookOrder(unit, row.id, user);
   if (!cancellation && schedule && after.netReceived === quote.total && row.accepted_at)
-    await unit.update('yearbook_orders', 'order_id', row.id, { lifecycle: 'completed' });
+    await updateYearbookOrder(unit, row.id, { lifecycle: 'completed' });
 }
+
 async function publishYearbookDelivery(unit: SqlUnit, row: YearbookRow, body: any, user: SqlActor) {
   const version = (row.delivery_version || 0) + 1,
     local = body.deliveryPhotoIds || [],
@@ -345,26 +364,10 @@ async function publishYearbookDelivery(unit: SqlUnit, row: YearbookRow, body: an
   );
   if (drive) await publishDriveDelivery(unit, row.id, body.albumVersion, version, user.sqlId);
   else if (local.length) await publishLocalDelivery(unit, row.id, version, local, user.sqlId);
-  else
-    await unit.insert('deliveries', {
-      order_id: row.id,
-      version,
-      delivery_url: deliveryUrl,
-      source: null,
-      delivered_by: user.sqlId,
-      delivered_at: new Date(),
-    });
-  if (deliveryUrl)
-    await unit.execute('UPDATE deliveries SET delivery_url=? WHERE order_id=? AND version=?', [
-      deliveryUrl,
-      row.id,
-      version,
-    ]);
-  await unit.execute(
-    "UPDATE revision_requests SET resolved_at=UTC_TIMESTAMP(3),status='resolved' WHERE order_id=? AND kind='yearbook' AND resolved_at IS NULL",
-    [row.id],
-  );
-  await unit.update('yearbook_orders', 'order_id', row.id, {
+  else await insertYearbookDelivery(unit, row.id, version, deliveryUrl, user.sqlId);
+  if (deliveryUrl) await updateDeliveryUrl(unit, row.id, version, deliveryUrl);
+  await resolveYearbookRevisions(unit, row.id);
+  await updateYearbookOrder(unit, row.id, {
     delivery_version: version,
     delivery_url: deliveryUrl,
     delivered_at: new Date(),
@@ -373,6 +376,7 @@ async function publishYearbookDelivery(unit: SqlUnit, row: YearbookRow, body: an
   });
   await enqueueServiceEmail(unit, row.id, 'photos_delivered', version);
 }
+
 export async function runYearbookAction(
   orderValue: string,
   currentUser: SqlActor,
@@ -388,12 +392,10 @@ export async function runYearbookAction(
       const row = await loadYearbook(unit, orderValue),
         access = await yearbookAccess(unit, row, currentUser);
       requireState(access.admin || access.assigned, 'Chỉ ekip được bàn giao ảnh.', 403);
-      const prior = await unit.one(
-        'SELECT fingerprint FROM command_receipts WHERE scope=? AND dedupe_key=?',
-        [
-          'workflow',
-          `${await unit.external('orders', row.id, 'bookings')}:${currentUser._id}:${key}`,
-        ],
+      const prior = await findCommandReceiptFingerprint(
+        unit,
+        'workflow',
+        `${await externalOrderId(unit, row.id)}:${currentUser._id}:${key}`,
       );
       if (prior) requireState(prior.fingerprint === fingerprint, 'Khóa đã dùng cho nội dung khác.');
       return { orderId: row.id, replay: !!prior };
@@ -417,7 +419,7 @@ export async function runYearbookAction(
       'Bạn không có quyền thực hiện thao tác này.',
       403,
     );
-    const priorKey = `${await unit.external('orders', row.id, 'bookings')}:${user._id}:${key}`;
+    const priorKey = `${await externalOrderId(unit, row.id)}:${user._id}:${key}`;
     if (
       !(await claimCommand(unit, {
         scope: 'workflow',
@@ -449,7 +451,7 @@ export async function runYearbookAction(
     const { current: quote } = await yearbookQuote(unit, row.id),
       changes = await yearbookChanges(unit, row.id),
       money = await yearbookPayments(unit, row.id),
-      schedule = await unit.one('SELECT * FROM schedules WHERE order_id=?', [row.id]);
+      schedule = await findYearbookSchedule(unit, row.id);
     switch (action) {
       case 'package.approve': {
         operator();
@@ -505,10 +507,11 @@ export async function runYearbookAction(
           },
           user,
           true,
+          paymentInstructions(),
         );
         const expires = new Date(Math.min(Date.now() + row.agreement.holdHours * 3600000, +start));
         await saveYearbookCrew(unit, row, team, 'package_hold', 'held', start, end, expires);
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateYearbookOrder(unit, row.id, {
           intake_status: 'approved',
           lifecycle: 'awaiting_deposit',
           reviewed_by: user.sqlId,
@@ -573,16 +576,8 @@ export async function runYearbookAction(
             ['pending', 'confirmed'].includes(schedule.status),
             'Lịch đã kết thúc hoặc hủy.',
           );
-          const previousCrew = await unit.rows(
-            "SELECT user_id,role FROM schedule_crew WHERE schedule_id=? ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END,user_id",
-            [schedule.id],
-          );
-          await unit.execute('DELETE FROM schedule_crew WHERE schedule_id=?', [schedule.id]);
-          for (const [index, id] of team.entries())
-            await unit.execute(
-              'INSERT INTO schedule_crew(schedule_id,user_id,role) VALUES (?,?,?)',
-              [schedule.id, id, index === 0 ? 'lead' : 'support'],
-            );
+          const previousCrew = await findScheduleCrewWithRoles(unit, schedule.id);
+          await replaceScheduleCrew(unit, schedule.id, team);
           await saveYearbookCrew(unit, row, team, 'resource', 'confirmed', range.start, range.end);
           if (
             schedule.status === 'confirmed' &&
@@ -612,8 +607,15 @@ export async function runYearbookAction(
             !quote?.acceptedAt,
           'Chỉ báo giá lại đơn tư vấn chưa được chấp nhận và chưa ghi nhận tiền.',
         );
-        await saveYearbookQuote(unit, row, quoteInput(body.quote), user);
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await saveYearbookQuote(
+          unit,
+          row,
+          quoteInput(body.quote),
+          user,
+          false,
+          paymentInstructions(),
+        );
+        await updateYearbookOrder(unit, row.id, {
           lifecycle: 'quoting',
           progress_status: 'not_started',
           accepted_at: null,
@@ -625,11 +627,8 @@ export async function runYearbookAction(
           row.intake_status === 'approved' && quote && !quote.acceptedAt,
           'Không có báo giá hiện hành để đồng ý.',
         );
-        await unit.update('quotes', 'id', quote.id, {
-          accepted_by: user.sqlId,
-          accepted_at: new Date(),
-        });
-        await unit.update('yearbook_orders', 'order_id', row.id, { lifecycle: 'awaiting_deposit' });
+        await acceptQuoteRecord(unit, quote.id, user.sqlId);
+        await updateYearbookOrder(unit, row.id, { lifecycle: 'awaiting_deposit' });
         break;
       case 'payment.record':
         admin();
@@ -646,12 +645,7 @@ export async function runYearbookAction(
           'Chỉ chuẩn bị trang phục cho lịch gói đã chốt trước khi chụp.',
         );
         const proposed = yearbookSchedule(quote!.proposedSchedule),
-          ids = (
-            await unit.rows(
-              "SELECT user_id FROM schedule_crew WHERE schedule_id=? ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END",
-              [schedule.id],
-            )
-          ).map((entry) => String(entry.user_id));
+          ids = await findScheduleCrewIds(unit, schedule.id, true);
         await updateYearbookSchedule(
           unit,
           row,
@@ -679,9 +673,7 @@ export async function runYearbookAction(
               (await yearbookRoster(unit, row)).length === row.members_count,
               'Cần đủ danh sách học sinh trước khi bắt đầu chụp.',
             );
-          const ids = (
-            await unit.rows('SELECT user_id FROM schedule_crew WHERE schedule_id=?', [schedule.id])
-          ).map((item) => String(item.user_id));
+          const ids = await findScheduleCrewIds(unit, schedule.id);
           await yearbookCrewAvailable(
             unit,
             ids,
@@ -691,7 +683,7 @@ export async function runYearbookAction(
           );
         }
         if (body.status === 'delivered') await publishYearbookDelivery(unit, row, body, user);
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateYearbookOrder(unit, row.id, {
           progress_status: body.status,
           lifecycle: body.status,
         });
@@ -732,15 +724,8 @@ export async function runYearbookAction(
             body.deliveryVersion === row.delivery_version,
           'Chỉ yêu cầu chỉnh sửa bản bàn giao hiện tại đang chờ nghiệm thu.',
         );
-        await unit.insert('revision_requests', {
-          order_id: row.id,
-          kind: 'yearbook',
-          delivery_version: row.delivery_version,
-          note,
-          requested_by: user.sqlId,
-          requested_at: new Date(),
-        });
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await insertRevisionRequest(unit, row.id, row.delivery_version, note, user.sqlId);
+        await updateYearbookOrder(unit, row.id, {
           lifecycle: 'revision_requested',
           accepted_at: null,
           accepted_delivery_version: null,
@@ -764,15 +749,12 @@ export async function runYearbookAction(
               ? acceptChanges.current.finalPayable
               : quote?.total || row.agreement?.total || 0;
         const completed = money.netReceived >= acceptPayable;
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateYearbookOrder(unit, row.id, {
           accepted_at: new Date(),
           accepted_delivery_version: row.delivery_version,
           lifecycle: completed ? 'completed' : 'accepted',
         });
-        await unit.execute(
-          'UPDATE deliveries SET accepted_at=UTC_TIMESTAMP(3) WHERE order_id=? AND version=?',
-          [row.id, row.delivery_version],
-        );
+        await markDeliveryAccepted(unit, row.id, row.delivery_version);
         await yearbookEvent(
           unit,
           row,
@@ -788,20 +770,15 @@ export async function runYearbookAction(
       case 'feedback.submit':
         owner();
         requireState(
-          row.lifecycle === 'completed' &&
-            !(await unit.one('SELECT id FROM feedback WHERE order_id=?', [row.id])),
+          row.lifecycle === 'completed' && !(await hasFeedbackForOrder(unit, row.id)),
           'Chỉ gửi đánh giá một lần sau khi đơn hoàn tất.',
         );
-        await unit.insert('feedback', {
+        await insertFeedback(unit, {
           order_id: row.id,
           class_id: row.class_id || null,
           phone: row.phone,
           rating: integer(body.rating, 'Đánh giá', 1, 5),
           comment: text(body.comment || '', 2000, false),
-          is_read: false,
-          submitted_at: new Date(),
-          created_at: new Date(),
-          updated_at: new Date(),
         });
         break;
       case 'change.request': {
@@ -832,11 +809,8 @@ export async function runYearbookAction(
           'Thông tin đề xuất không hợp lệ.',
           400,
         );
-        await unit.execute(
-          'UPDATE order_changes SET is_current=0 WHERE order_id=? AND is_current=1',
-          [row.id],
-        );
-        await unit.insert('order_changes', {
+        await clearCurrentOrderChanges(unit, row.id);
+        await insertOrderChange(unit, {
           order_id: row.id,
           kind,
           status: 'requested',
@@ -847,7 +821,7 @@ export async function runYearbookAction(
           previous_lifecycle: row.lifecycle,
           requested_at: new Date(),
         });
-        await unit.update('yearbook_orders', 'order_id', row.id, { lifecycle: 'change_pending' });
+        await updateYearbookOrder(unit, row.id, { lifecycle: 'change_pending' });
         break;
       }
       case 'change.propose': {
@@ -888,7 +862,7 @@ export async function runYearbookAction(
           'Điều khoản đề xuất không hợp lệ.',
           400,
         );
-        await unit.update('order_changes', 'id', change.id, {
+        await updateOrderChange(unit, change.id, {
           proposed: json(proposed),
           final_payable: finalPayable,
           refund_due: Math.max(0, money.netReceived - finalPayable),
@@ -908,19 +882,8 @@ export async function runYearbookAction(
           'Không có đề xuất hiện hành để đồng ý.',
         );
         if (change.kind === 'cancel') {
-          await unit.execute(
-            "UPDATE schedules SET status='cancelled',updated_at=UTC_TIMESTAMP(3) WHERE order_id=?",
-            [row.id],
-          );
-          await unit.execute(
-            "UPDATE costume_reservations SET status='released',released_at=UTC_TIMESTAMP(3) WHERE order_id=? AND status IN ('temporary','held','approved','confirmed')",
-            [row.id],
-          );
-          await unit.execute(
-            "UPDATE order_crew SET status='released' WHERE order_id=? AND phase='package_hold' AND status='held'",
-            [row.id],
-          );
-          await unit.update('yearbook_orders', 'order_id', row.id, {
+          await cancelYearbookOrderResources(unit, row.id);
+          await updateYearbookOrder(unit, row.id, {
             lifecycle: 'cancelled',
             member_entry_opened: false,
             package_reservation_status:
@@ -948,18 +911,7 @@ export async function runYearbookAction(
               ids = await requestedTeam(unit, row, proposed, proposed.schedule),
               items =
                 proposed.costumes === undefined
-                  ? (
-                      await unit.rows(
-                        "SELECT * FROM costume_reservations WHERE order_id=? AND phase='workflow' AND status IN ('confirmed','approved')",
-                        [row.id],
-                      )
-                    ).map((item) => ({
-                      costumeId: item.costume_id,
-                      size: item.size,
-                      quantity: item.quantity,
-                      receiveDate: item.receive_date,
-                      returnDate: item.return_date,
-                    }))
+                  ? await findConfirmedWorkflowCostumes(unit, row.id)
                   : await parseYearbookCostumes(unit, row, proposed.costumes, parsed.shootDate);
             await updateYearbookSchedule(unit, row, parsed, ids, items, user);
           }
@@ -981,12 +933,12 @@ export async function runYearbookAction(
               range.end,
               expiry,
             );
-            await unit.update('yearbook_orders', 'order_id', row.id, {
+            await updateYearbookOrder(unit, row.id, {
               package_reservation_expires_at: expiry,
             });
           }
-          await saveYearbookQuote(unit, row, next, user, true);
-          await unit.update('yearbook_orders', 'order_id', row.id, {
+          await saveYearbookQuote(unit, row, next, user, true, paymentInstructions());
+          await updateYearbookOrder(unit, row.id, {
             lifecycle: change.previousLifecycle || 'confirmed',
           });
           if (
@@ -995,7 +947,7 @@ export async function runYearbookAction(
           )
             await confirmYearbookOrder(unit, row.id, user);
         }
-        await unit.update('order_changes', 'id', change.id, {
+        await updateOrderChange(unit, change.id, {
           status: 'applied',
           accepted_by: user.sqlId,
           accepted_at: new Date(),
@@ -1023,8 +975,8 @@ export async function runYearbookAction(
           access.operator || action === 'change.withdraw' || change.status === 'proposed',
           'Studio cần gửi đề xuất trước khi khách từ chối.',
         );
-        await unit.update('order_changes', 'id', change.id, { status: 'declined' });
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateOrderChange(unit, change.id, { status: 'declined' });
+        await updateYearbookOrder(unit, row.id, {
           lifecycle: change.previousLifecycle || 'confirmed',
         });
         break;
@@ -1035,7 +987,7 @@ export async function runYearbookAction(
           'Chỉ mở nhập học sinh ở giai đoạn cho phép.',
         );
         token = randomBytes(32).toString('base64url');
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateYearbookOrder(unit, row.id, {
           member_entry_opened: true,
           member_entry_token_hash: digest(token),
           member_entry_opened_at: new Date(),
@@ -1044,7 +996,7 @@ export async function runYearbookAction(
         break;
       case 'member-link.close':
         requireState(row.member_entry_opened, 'Liên kết nhập học sinh đã đóng.');
-        await unit.update('yearbook_orders', 'order_id', row.id, {
+        await updateYearbookOrder(unit, row.id, {
           member_entry_opened: false,
           member_entry_closed_at: new Date(),
         });
@@ -1073,7 +1025,7 @@ export async function runYearbookAction(
       user,
     );
     await advanceVersion(unit, row.id, body.expectedVersion);
-    await unit.update('yearbook_orders', 'order_id', row.id, { workflow_updated_at: new Date() });
+    await updateYearbookOrder(unit, row.id, { workflow_updated_at: new Date() });
     return row.id;
   }, true);
   const dto = await readSql(async (unit) =>
@@ -1091,19 +1043,14 @@ export async function runYearbookAction(
 
 export async function expireYearbookBookings(now = new Date()) {
   const cutoff = new Date(vietnamDate(now) + 'T00:00:00+07:00');
-  const ids = await readSql((unit) =>
-    unit.rows(
-      "SELECT order_id FROM yearbook_orders WHERE (intake_status='pending' AND requested_start_at<?) OR (package_reservation_status='held' AND package_reservation_expires_at<=?)",
-      [cutoff, now],
-    ),
-  );
+  const ids = await readSql((unit) => findExpirableYearbookOrderIds(unit, cutoff, now));
   let count = 0;
   for (const candidate of ids) {
     const changed = await transaction(async (unit) => {
       const row = await loadYearbook(unit, String(candidate.order_id), true),
         quote = await yearbookQuote(unit, row.id),
         money = await yearbookPayments(unit, row.id),
-        schedule = await unit.one('SELECT id FROM schedules WHERE order_id=?', [row.id]);
+        schedule = await findYearbookSchedule(unit, row.id);
       if (schedule) return false;
       const held =
         row.package_reservation_status === 'held' &&
@@ -1121,7 +1068,7 @@ export async function expireYearbookBookings(now = new Date()) {
       const reason = held
         ? 'Tự động hủy vì hết hạn giữ lịch mà chưa ghi nhận đủ tiền cọc. Số tiền đã ghi nhận sẽ được đối soát hoàn lại.'
         : 'Tự động hủy vì đã quá ngày chụp dự kiến mà yêu cầu chưa được duyệt.';
-      await unit.update('yearbook_orders', 'order_id', row.id, {
+      await updateYearbookOrder(unit, row.id, {
         intake_status: 'cancelled',
         lifecycle: row.workflow_created_at ? 'cancelled' : null,
         cancelled_at: now,
@@ -1131,14 +1078,7 @@ export async function expireYearbookBookings(now = new Date()) {
         package_reservation_status: held ? 'expired' : row.package_reservation_status,
         workflow_updated_at: row.workflow_created_at ? now : null,
       });
-      await unit.execute(
-        "UPDATE costume_reservations SET status='released',released_at=?,release_reason=? WHERE order_id=? AND status IN ('temporary','held','approved')",
-        [now, reason, row.id],
-      );
-      await unit.execute(
-        "UPDATE order_crew SET status='expired' WHERE order_id=? AND phase='package_hold' AND status='held'",
-        [row.id],
-      );
+      await expireYearbookOrderResources(unit, row.id, now, reason);
       for (const audience of ['client', 'admin'])
         await yearbookEvent(
           unit,

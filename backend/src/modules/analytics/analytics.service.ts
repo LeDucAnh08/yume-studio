@@ -1,14 +1,40 @@
 import { integer, readSql, SqlProblem, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import {
+  adminOrStaffDashboardDto,
   dashboardMetrics,
   dashboardRange,
+  dashboardUsersDto,
+  financeBusinessRowDto,
+  financeCashRowDto,
+  financeReportDto,
+  inventoryReportDto,
+  inventoryReportRowDto,
   photographerDashboard,
   type DashboardMetric,
   type DashboardOrder,
   type DashboardPeriod,
-} from './analyticsPhotographer';
-import { DAY, dayString, loadRental, netRental, rentalCharge } from '../rentals/rentalStore';
+} from './analytics.dto';
+import {
+  countDashboardClasses,
+  countDashboardSchedules,
+  externalBookingOrderId,
+  externalCostumeId,
+  externalFinanceOrderReferenceId,
+  externalFinanceTransactionId,
+  findAcceptedYearbookAndRentalOrderIds,
+  findCostumeInventoryForReport,
+  findDashboardTransactions,
+  findFinanceReportTransactions,
+  findReservationsForInventoryReport,
+  findUnknownScheduleCostumes,
+  findUpcomingDashboardSchedules,
+  findUserDashboardCounts,
+  findUserMonthlyCounts,
+  resolveAnalyticsUserId,
+} from './analytics.repository';
+import { DAY, dayString, netRental, rentalCharge } from '../rentals/rentals.dto';
+import { loadRental } from '../rentals/rentals.service';
 import { shootRows } from '../shootFeed/shootFeed.service';
 import { scheduleDto } from '../staff/staffSchedules.service';
 import {
@@ -16,7 +42,7 @@ import {
   yearbookChanges,
   yearbookPayments,
   yearbookQuote,
-} from '../yearbook/yearbookStore';
+} from '../yearbook/yearbook.repository';
 
 const VN = 25200000;
 
@@ -52,37 +78,21 @@ export async function sqlDashboardUsers(unit: SqlUnit, now = new Date()) {
     currentStart = start(0),
     previousStart = start(-1),
     previousEnd = new Date(Math.min(+currentStart, +previousStart + +now - +currentStart));
-  const counts = await unit.one(
-    `SELECT COUNT(*) AS total,SUM(created_at>=? AND created_at<=?) AS current,SUM(created_at>=? AND created_at<?) AS previous FROM users`,
-    [currentStart, now, previousStart, previousEnd],
-  );
-  const current = Number(counts!.current || 0),
-    previous = Number(counts!.previous || 0),
-    monthly = await unit.rows(
-      "SELECT DATE_FORMAT(DATE_ADD(created_at,INTERVAL 7 HOUR),'%Y-%m') AS label,COUNT(*) AS count FROM users WHERE created_at>=? AND created_at<=? GROUP BY label",
-      [start(-5), now],
-    );
-  return {
-    asOf: now.toISOString(),
-    total: Number(counts!.total),
-    current,
-    previous,
-    difference: current - previous,
-    percent: previous ? Math.round(((current - previous) / previous) * 1000) / 10 : null,
-    currentFrom: currentStart.toISOString(),
-    previousFrom: previousStart.toISOString(),
-    previousTo: previousEnd.toISOString(),
-    monthly: Array.from({ length: 6 }, (_, index) => {
-      const label = new Date(+start(index - 5) + VN).toISOString().slice(0, 7);
-      return { label, count: Number(monthly.find((row) => row.label === label)?.count || 0) };
-    }),
-  };
+  const counts = await findUserDashboardCounts(unit, currentStart, now, previousStart, previousEnd);
+  const monthly = await findUserMonthlyCounts(unit, start(-5), now);
+  return dashboardUsersDto({
+    now,
+    currentStart,
+    previousStart,
+    previousEnd,
+    counts: counts!,
+    monthly,
+    monthStart: start,
+  });
 }
 
 async function businessRows(unit: SqlUnit) {
-  const ids = await unit.rows(
-      "SELECT o.id,o.service_type FROM orders o JOIN quotes q ON q.order_id=o.id AND q.is_current=1 WHERE o.service_type IN ('yearbook','rental') AND q.accepted_at IS NOT NULL",
-    ),
+  const ids = await findAcceptedYearbookAndRentalOrderIds(unit),
     result: Record<string, any>[] = [];
   for (const item of ids) {
     let fee: number,
@@ -113,7 +123,7 @@ async function businessRows(unit: SqlUnit) {
       cancelled = status === 'cancelled';
       valueAt = cancelled ? change?.accepted_at : row.accepted_at;
       service = 'photography';
-      id = await unit.external('orders', item.id, 'bookings');
+      id = await externalBookingOrderId(unit, item.id);
     } else {
       const row = await loadRental(unit, String(item.id));
       status = row.status;
@@ -133,21 +143,21 @@ async function businessRows(unit: SqlUnit) {
       service = 'rental';
       id = row._id;
     }
-    result.push({
-      _id: id,
-      referenceId: id,
-      service,
-      status,
-      fee,
-      netReceived: net,
-      target,
-      due: Math.max(0, target - net),
-      refundDue: canRefund ? Math.max(0, net - target) : 0,
-      depositHeld: Math.min(security, Math.max(0, net)),
-      unsettledSurplus: pending ? Math.max(0, net - fee) : 0,
-      valueAt,
-      valueKind: cancelled ? 'cancellation' : 'service',
-    });
+    result.push(
+      financeBusinessRowDto({
+        id,
+        service,
+        status,
+        fee,
+        net,
+        target,
+        security,
+        pending,
+        canRefund,
+        valueAt,
+        cancelled,
+      }),
+    );
   }
   return result;
 }
@@ -191,54 +201,20 @@ export async function getAdminOrStaffDashboard(user: SqlActor, query: Record<str
   return readSql(async (unit) => {
     const selected = admin
       ? query.userId
-        ? await unit.resolve('users', query.userId, ['users'])
+        ? await resolveAnalyticsUserId(unit, query.userId)
         : null
       : user.sqlId;
-    const rows = await unit.rows(
-      "SELECT DATE_FORMAT(DATE_ADD(transaction_at,INTERVAL 7 HOUR),'%Y-%m-%d') AS label,type,SUM(amount) AS amount FROM finance_transactions WHERE transaction_at>=? AND transaction_at<? AND (? IS NULL OR created_by=?) GROUP BY label,type ORDER BY label",
-      [start, until, selected, selected],
-    );
-    const income = rows
-        .filter((row) => row.type === 'income')
-        .reduce((sum, row) => sum + integer(row.amount), 0),
-      expense = rows
-        .filter((row) => row.type === 'expense')
-        .reduce((sum, row) => sum + integer(row.amount), 0);
-    const daily = [...new Set(rows.map((row) => row.label))].map((label) => ({
-      label,
-      income: integer(
-        rows.find((row) => row.label === label && row.type === 'income')?.amount || 0,
-      ),
-      expense: integer(
-        rows.find((row) => row.label === label && row.type === 'expense')?.amount || 0,
-      ),
-    }));
-    const classes = await unit.one(
-      'SELECT COUNT(*) AS count FROM classYearbook WHERE created_at>=? AND created_at<? AND (? IS NULL OR created_by=?)',
-      [start, until, selected, selected],
-    );
-    const scope =
-      '(? IS NULL OR EXISTS(SELECT 1 FROM schedule_crew crew WHERE crew.schedule_id=s.id AND crew.user_id=?))';
-    const count = await unit.one(
-      'SELECT COUNT(*) AS count FROM schedules s WHERE s.shoot_date>=? AND s.shoot_date<? AND ' +
-        scope,
-      [dayString(start), dayString(until), selected, selected],
-    );
-    const upcoming = await unit.rows(
-      'SELECT s.* FROM schedules s WHERE s.shoot_date>=? AND ' +
-        scope +
-        ' ORDER BY s.shoot_date,s.id LIMIT 10',
-      [dayString(now), selected, selected],
-    );
-    return {
-      totals: { income, expense, profit: income - expense },
-      daily,
+    const rows = await findDashboardTransactions(unit, start, until, selected);
+    const classes = await countDashboardClasses(unit, start, until, selected);
+    const count = await countDashboardSchedules(unit, dayString(start), dayString(until), selected);
+    const upcoming = await findUpcomingDashboardSchedules(unit, dayString(now), selected);
+    return adminOrStaffDashboardDto({
+      rows,
       customerCount: Number(classes!.count),
       scheduleCount: Number(count!.count),
-      showSchedules: true,
       upcomingSchedules: await Promise.all(upcoming.map((row) => scheduleDto(unit, row))),
       ...(admin ? { users: await sqlDashboardUsers(unit, now) } : {}),
-    };
+    });
   });
 }
 
@@ -253,31 +229,17 @@ export async function getFinanceReport(query: Record<string, any>) {
   )
     throw new SqlProblem(400, 'Bộ lọc báo cáo không hợp lệ.');
   const result = await readSql(async (unit) => {
-    const cashRaw = await unit.rows(
-      'SELECT t.*,o.service_type FROM finance_transactions t LEFT JOIN orders o ON o.id=t.order_id WHERE t.transaction_at>=? AND t.transaction_at<? ORDER BY t.transaction_at DESC,t.id DESC',
-      [range.start, range.until],
-    );
+    const cashRaw = await findFinanceReportTransactions(unit, range.start, range.until);
     const cashRows = await Promise.all(
-      cashRaw.map(async (row) => ({
-        _id: await unit.external('finance_transactions', row.id, 'transactions'),
-        date: row.transaction_at,
-        type: row.type,
-        amount: integer(row.amount),
-        service:
-          row.service_type === 'yearbook'
-            ? 'photography'
-            : row.service_type === 'rental'
-              ? 'rental'
-              : 'unclassified',
-        referenceId:
+      cashRaw.map(async (row) =>
+        financeCashRowDto(
+          await externalFinanceTransactionId(unit, row.id),
+          row,
           row.order_id && row.service_type !== 'concept'
-            ? await unit.external(
-                'orders',
-                row.order_id,
-                row.service_type === 'rental' ? 'rentalorders' : 'bookings',
-              )
+            ? await externalFinanceOrderReferenceId(unit, row.order_id, row.service_type)
             : undefined,
-      })),
+        ),
+      ),
     );
     const cash = [...new Set(cashRows.map((row) => row.service))].map((name) => ({
       _id: name,
@@ -347,19 +309,17 @@ export async function getFinanceReport(query: Record<string, any>) {
       total: rows.length,
     };
   });
-  return {
-    data: {
-      range: { from: range.from, to: range.to, days: range.days },
-      generatedAt: new Date(),
-      cash: result.cash,
-      snapshot: result.snapshot,
-      accepted: result.accepted,
-      rows: result.rows,
-      view,
-      service,
-    },
-    pagination: { page, limit: 20, total: result.total },
-  };
+  return financeReportDto({
+    range,
+    cash: result.cash,
+    snapshot: result.snapshot,
+    accepted: result.accepted,
+    rows: result.rows,
+    view,
+    service,
+    page,
+    total: result.total,
+  });
 }
 
 export async function getInventoryReport(query: Record<string, any>) {
@@ -368,10 +328,7 @@ export async function getInventoryReport(query: Record<string, any>) {
     q = String(query.q || '');
   if (q.length > 100) throw new SqlProblem(400, 'Tên mẫu tìm kiếm không hợp lệ.');
   const result = await readSql(async (unit) => {
-    const costumes = await unit.rows(
-      'SELECT c.id,c.name,i.size,i.`condition`,i.quantity FROM costumes c LEFT JOIN costume_inventory i ON i.costume_id=c.id WHERE LOCATE(?,c.name)>0 ORDER BY c.id,i.id',
-      [q.trim()],
-    );
+    const costumes = await findCostumeInventoryForReport(unit, q.trim());
     const rows = new Map<string, { row: Record<string, any>; days: number[] }>(),
       rowFor = (id: string, name: string, size: string) => {
         const key = id + ':' + size;
@@ -400,10 +357,7 @@ export async function getInventoryReport(query: Record<string, any>) {
         const entry = rowFor(String(costume.id), costume.name, costume.size);
         if (costume.condition === 'good') entry.row.good += Number(costume.quantity);
       }
-    const reservations = await unit.rows(
-      `SELECT r.*,c.name,o.service_type,ro.status AS rental_status,ro.checked_out_at,ro.returned_at FROM costume_reservations r JOIN costumes c ON c.id=r.costume_id LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN rental_orders ro ON ro.order_id=r.order_id WHERE r.status NOT IN ('transferred','expired','released','temporary','held') AND LOCATE(?,c.name)>0 AND (r.phase='schedule' OR (r.phase='rental' AND ro.status IN ('confirmed','checked_out','returned','completed')))`,
-      [q.trim()],
-    );
+    const reservations = await findReservationsForInventoryReport(unit, q.trim());
     const overdue = new Set<string>();
     for (const reservation of reservations) {
       const rental = reservation.phase === 'rental',
@@ -430,10 +384,7 @@ export async function getInventoryReport(query: Record<string, any>) {
       for (let index = first; index <= last; index++) entry.days[index] += quantity;
       if (late) overdue.add(String(reservation.order_id));
     }
-    const unknown = await unit.rows(
-      "SELECT c.costume_id,COUNT(*) AS count FROM schedule_costumes c JOIN schedules s ON s.id=c.schedule_id JOIN costumes x ON x.id=c.costume_id WHERE s.status IN ('pending','confirmed','completed') AND s.shoot_date>=? AND s.shoot_date<=? AND LOCATE(?,x.name)>0 AND NOT EXISTS(SELECT 1 FROM costume_reservations r WHERE r.schedule_id=s.id AND r.costume_id=c.costume_id) GROUP BY c.costume_id",
-      [range.from, range.to, q.trim()],
-    );
+    const unknown = await findUnknownScheduleCostumes(unit, range.from, range.to, q.trim());
     for (const item of unknown)
       if (![...rows.values()].some((value) => value.row.costumeSqlId === String(item.costume_id))) {
         const costume = costumes.find((c) => String(c.id) === String(item.costume_id));
@@ -451,11 +402,7 @@ export async function getInventoryReport(query: Record<string, any>) {
         row.good && !row.unknownSchedules
           ? ((row.photographyDays + row.rentalDays) / (row.good * range.days)) * 100
           : null;
-      const { costumeSqlId, ...publicRow } = row;
-      data.push({
-        ...publicRow,
-        costumeId: await unit.external('costumes', costumeSqlId, 'costumes'),
-      });
+      data.push(inventoryReportRowDto(await externalCostumeId(unit, row.costumeSqlId), row));
     }
     data.sort(
       (a, b) =>
@@ -479,13 +426,11 @@ export async function getInventoryReport(query: Record<string, any>) {
       },
     };
   });
-  return {
-    data: {
-      range: { from: range.from, to: range.to, days: range.days },
-      generatedAt: new Date(),
-      rows: result.rows,
-      summary: result.summary,
-    },
-    pagination: { page, limit: 20, total: result.total },
-  };
+  return inventoryReportDto({
+    range,
+    rows: result.rows,
+    summary: result.summary,
+    page,
+    total: result.total,
+  });
 }
