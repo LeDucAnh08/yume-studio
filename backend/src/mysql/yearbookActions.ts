@@ -714,10 +714,11 @@ export async function runYearbookAction(
         await ensureYearbookBalancePayment(unit, row, quote, true);
         await yearbookEvent(
           unit,
-          row.id,
+          row,
           'balance.request',
           'Tạo mã thanh toán phần còn lại.',
-          user.sqlId,
+          access.operator ? 'client' : 'admin',
+          user,
         );
         break;
       }
@@ -774,12 +775,13 @@ export async function runYearbookAction(
         );
         await yearbookEvent(
           unit,
-          row.id,
+          row,
           'delivery.accept',
           completed
             ? 'Khách hàng đã xác nhận nghiệm thu bộ ảnh — hồ sơ đã hoàn tất.'
             : 'Khách hàng đã xác nhận nghiệm thu bộ ảnh.',
-          user.sqlId,
+          access.operator ? 'client' : 'admin',
+          user,
         );
         break;
       }
