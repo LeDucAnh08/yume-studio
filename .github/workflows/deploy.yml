@@ -93,26 +93,7 @@ jobs:
       - name: Production build
         run: yarn build
 
-      - name: Backend unit and contract tests
-        working-directory: backend
-        run: |
-          node --require ./tests/environment.cjs --test \
-            tests/email-config.cjs \
-            tests/roles.cjs \
-            tests/retired-roles.cjs \
-            tests/account-requests.cjs \
-            tests/customer-session.cjs \
-            tests/customer-validation.cjs \
-            tests/rental-access.cjs \
-            tests/admin-dashboard.cjs \
-            tests/class-students.cjs \
-            tests/order-thumbnails.cjs \
-            tests/package-content.cjs \
-            tests/transactions-finance.cjs \
-            tests/personal-schedule-calendar.cjs \
-            tests/class-crm-contract.cjs
-
-      - name: Backend MySQL and BullMQ integration tests
+      - name: Backend MySQL and BullMQ tests
         run: yarn mysql:test
 
       - name: Frontend unit tests

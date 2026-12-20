@@ -1,11 +1,11 @@
 import { createSqlApp } from './app';
 import { initializeSql, closeSql, readSql, readJson } from './database';
-import { initializeSqlRuntime, sqlJobConfig } from './jobs';
-import { ensureDeliveryStorage } from './albumTransport';
-import { paymentProviderConfig } from './payments';
+import { initializeSqlRuntime, sqlJobConfig } from '../modules/jobs/jobs.service';
+import { ensureDeliveryStorage } from '../modules/albums/albumTransport';
+import { paymentProviderConfig } from '../modules/payments/payments';
 import { sqlMaintenance } from './worker';
-import { replayWebhookJournal } from './sepay';
-import { sqlEmailConfig } from './email';
+import { replayWebhookJournal } from '../modules/payments/sepay.service';
+import { sqlEmailConfig } from '../modules/notifications/email';
 
 const app = createSqlApp();
 async function start() {

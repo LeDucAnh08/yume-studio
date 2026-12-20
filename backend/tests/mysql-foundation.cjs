@@ -9,10 +9,11 @@ const jwt = require('jsonwebtoken');
 require('ts-node/register/transpile-only');
 const db = require('../src/mysql/database');
 const migrations = require('../src/mysql/migrations');
-const accounts = require('../src/mysql/accounts');
-const { catalogRoutes } = require('../src/mysql/catalogRoutes');
-const catalog = require('../src/mysql/catalog');
-const { portfolioRoutes } = require('../src/mysql/portfolio');
+const accounts = require('../src/modules/accounts/accounts.routes');
+const accountsService = require('../src/modules/accounts/accounts.service');
+const { catalogRoutes } = require('../src/modules/catalog/catalog.routes');
+const catalog = require('../src/modules/catalog/catalog');
+const { portfolioRoutes } = require('../src/modules/portfolio/portfolio.routes');
 const { sqlError } = require('../src/mysql/http');
 const root = path.resolve(__dirname, '../..');
 const local = path.join(root, '.workflow-tools/mysql-local');
@@ -324,7 +325,7 @@ test('a revoked admin waiting for an account lock cannot commit a privileged wri
   });
   const waiting = db.transaction(async (unit) => {
     entering();
-    await accounts.lockActor(unit, stale, [0, 1]);
+    await accountsService.lockActor(unit, stale, [0, 1]);
     await unit.insert('costume_types', {
       name: 'must-not-commit',
       created_at: new Date(),

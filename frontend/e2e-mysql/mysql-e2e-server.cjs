@@ -13,8 +13,10 @@ backendRequire('ts-node/register/transpile-only');
 
 const db = require(path.join(backendRoot, 'src/mysql/database.ts'));
 const migrations = require(path.join(backendRoot, 'src/mysql/migrations.ts'));
-const jobs = require(path.join(backendRoot, 'src/mysql/jobs.ts'));
-const { ensureDeliveryStorage } = require(path.join(backendRoot, 'src/mysql/albumTransport.ts'));
+const jobs = require(path.join(backendRoot, 'src/modules/jobs/jobs.service.ts'));
+const { ensureDeliveryStorage } = require(
+  path.join(backendRoot, 'src/modules/albums/albumTransport.ts'),
+);
 const { createSqlApp } = require(path.join(backendRoot, 'src/mysql/app.ts'));
 
 const database = `studio_mysql_e2e_${crypto.randomBytes(8).toString('hex')}`;

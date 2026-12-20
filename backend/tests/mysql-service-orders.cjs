@@ -16,13 +16,14 @@ const {
   upgradeClassFeedbackSchema,
   upgradeClassDepositPackageSchema,
 } = require('../src/mysql/migrations');
-const email = require('../src/mysql/email');
-const jobs = require('../src/mysql/jobs');
-const rentalStore = require('../src/mysql/rentalStore');
-const rentalApi = require('../src/mysql/rentals');
-const conceptStore = require('../src/mysql/conceptOrderStore');
-const conceptApi = require('../src/mysql/conceptOrders');
-const { ingestSePayPayload, authenticateSePay } = require('../src/mysql/sepay');
+const email = require('../src/modules/notifications/email');
+const jobs = require('../src/modules/jobs/jobs.service');
+const rentalStore = require('../src/modules/rentals/rentalStore');
+const rentalApi = require('../src/modules/rentals/rentals.routes');
+const conceptStore = require('../src/modules/conceptOrders/conceptOrderStore');
+const conceptApi = require('../src/modules/conceptOrders/conceptOrders.routes');
+const conceptService = require('../src/modules/conceptOrders/conceptOrders.service');
+const { ingestSePayPayload, authenticateSePay } = require('../src/modules/payments/sepay.service');
 const { createSqlApp } = require('../src/mysql/app');
 const { sqlError } = require('../src/mysql/http');
 const root = path.resolve(__dirname, '../..');
@@ -943,7 +944,7 @@ test('composed SQL API enforces sessions, scopes the unified feed and serves rea
   }
 });
 test('maintenance webhook authenticates raw body, fsyncs a private journal and replays once with target/integrity checks', async () => {
-  const sepay = require('../src/mysql/sepay');
+  const sepay = require('../src/modules/payments/sepay.service');
   process.env.MYSQL_WEBHOOK_TEST_ISOLATION = 'true';
   const directory = path.join(root, '.workflow-tools/mysql-test-journal', database);
   assert.match(database, /^studio_mysql_test_[a-f0-9]{16}$/);
@@ -1391,11 +1392,11 @@ test('concept deposit expiry and unverified-recipient gates apply to the new not
       reservation_expires_at: new Date(Date.now() - 1000),
     }),
   );
-  await conceptApi.expireConceptOrdersSql();
+  await conceptService.expireConceptOrdersSql();
   const expired = await orderNotices(expiredId, 'order_cancelled');
   assert.equal(expired.length, 1);
   assert.match(db.readJson(expired[0].payload, {}).message.text, /hết hạn|Hết thời hạn/);
-  await conceptApi.expireConceptOrdersSql();
+  await conceptService.expireConceptOrdersSql();
   assert.equal((await orderNotices(expiredId, 'order_cancelled')).length, 1);
   r = await call('/concept-orders', users.other, conceptBody(55));
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -1443,7 +1444,7 @@ test('payment simulation requires the development flag, sandbox identity, disabl
       SEPAY_TEST_ON_MYSQL: 'wrong-database',
       EMAIL_ENABLED: 'true',
     };
-    const { paymentDto } = require('../src/mysql/payments');
+    const { paymentDto } = require('../src/modules/payments/payments');
     const request = await db.readSql((u) =>
       u.one('SELECT * FROM payment_requests WHERE order_id=?', [r.body.data._id]),
     );

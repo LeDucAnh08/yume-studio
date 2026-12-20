@@ -25,7 +25,7 @@ async function main() {
     path.join(root, 'backend/src/services/packageDetails'),
   );
   const { storePackageImage, deletePackageImages } = backendRequire(
-    path.join(root, 'backend/src/services/packageMedia'),
+    path.join(root, 'backend/src/modules/catalog/packageMedia'),
   );
   const samples = [
     { file: 'TNV03816.webp', alt: 'Áo dài trắng trong sân trường' },

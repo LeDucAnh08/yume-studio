@@ -3,7 +3,7 @@ import { ImportPlan, ImportRef, sourceTime } from './importPlan';
 import { orderImport } from './orderImport';
 import { sourceId, MigrationChoices } from './preflight';
 import { SourceSnapshot } from './sourceSnapshot';
-import { parseDriveFolder } from './albumTransport';
+import { parseDriveFolder } from '../modules/albums/albumTransport';
 
 /** Extends the storage migration; all provider/file I/O remains outside this plan. */
 export function albumImport(snapshot: SourceSnapshot, choices: MigrationChoices = {}) {
