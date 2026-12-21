@@ -105,7 +105,6 @@ before(async () => {
     CLIENT_WORKFLOW_ENABLED: 'true',
   });
   delete process.env.MONGO_URI;
-  delete process.env.MYSQL_MAINTENANCE_MODE;
   await db.initializeSql();
   const password = await require('bcryptjs').hash('Staff-Test-123!', 4);
   await db.transaction(async (u) => {

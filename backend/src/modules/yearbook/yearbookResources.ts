@@ -34,6 +34,7 @@ export { saveYearbookCrew };
 
 const HOUR = 3600000;
 
+/** Parse và validate ngày, khung giờ HH:mm (+07:00) và địa điểm cho lịch chụp kỷ yếu. */
 export function yearbookSchedule(input: any, future = true) {
   if (!input || typeof input !== 'object')
     throw new SqlProblem(400, 'Cần ngày, giờ và địa điểm chụp hợp lệ.');
@@ -65,6 +66,7 @@ export function yearbookSchedule(input: any, future = true) {
   };
 }
 
+/** Kiểm tra 1-10 thợ chụp đang hoạt động và không trùng lịch trong khung giờ chụp (kèm buffer ±60 phút). */
 export async function yearbookCrewAvailable(
   unit: SqlUnit,
   users: string[],
@@ -99,6 +101,7 @@ export async function yearbookCrewAvailable(
   }
 }
 
+/** Validate số lượng (1-10, không trùng) và resolve internal user ID cho ekip kỷ yếu. */
 export async function resolveYearbookTeam(unit: SqlUnit, input: any) {
   if (!Array.isArray(input) || !input.length || input.length > 10)
     throw new SqlProblem(400, 'Chọn từ 1 đến 10 thợ, người đầu tiên là thợ chính.');
@@ -108,6 +111,7 @@ export async function resolveYearbookTeam(unit: SqlUnit, input: any) {
   return ids;
 }
 
+/** Kiểm tra và chuẩn hóa danh sách trang phục được chọn theo gói và ngày chụp. */
 export async function parseYearbookCostumes(
   unit: SqlUnit,
   row: YearbookRow,
@@ -151,6 +155,7 @@ export async function parseYearbookCostumes(
   return result;
 }
 
+/** Kiểm tra tồn kho trang phục khả dụng theo từng ngày trong khoảng thời gian nhận trả. */
 export async function yearbookCostumesAvailable(
   unit: SqlUnit,
   row: YearbookRow,
@@ -193,6 +198,7 @@ export async function yearbookCostumesAvailable(
   }
 }
 
+/** Xác nhận lịch chụp, phân công ekip, giữ trang phục và cập nhật trạng thái đơn kỷ yếu. */
 export async function updateYearbookSchedule(
   unit: SqlUnit,
   row: YearbookRow,
@@ -254,6 +260,7 @@ export async function updateYearbookSchedule(
   return scheduleId;
 }
 
+/** Xác nhận lịch chụp và ekip cho đơn gói đã duyệt báo giá và đủ cọc (chuyển package_reservation sang confirmed). */
 export async function confirmYearbookOrder(unit: SqlUnit, orderId: string, user?: SqlActor) {
   const row = await loadYearbookForConfirm(unit, orderId);
   if (!row) throw new SqlProblem(404, 'Không tìm thấy đơn kỉ yếu.');

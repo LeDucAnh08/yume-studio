@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import { integer, readSql, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { classRow, staffDate, staffPage } from './staffData.service';
 import { categoryDto, transactionDto, transactionSummaryDto } from './staffFinance.dto';
@@ -26,12 +26,14 @@ import {
 
 export { categoryDto, transactionDto };
 
+/** Kiểm tra loại giao dịch hợp lệ ('income' hoặc 'expense'), ném lỗi 400 nếu sai. */
 function financeType(value: unknown) {
   if (!['income', 'expense'].includes(String(value)))
     throw new SqlProblem(400, 'Loại thu chi không hợp lệ.');
   return String(value);
 }
 
+/** Xây dựng điều kiện lọc SQL và danh sách tham số cho truy vấn giao dịch tài chính. */
 async function financeFilter(unit: SqlUnit, query: Record<string, any>) {
   const where: string[] = ['1=1'],
     args: any[] = [];
@@ -79,6 +81,7 @@ async function financeFilter(unit: SqlUnit, query: Record<string, any>) {
   return { where: where.join(' AND '), args };
 }
 
+/** Trích xuất và kiểm tra dữ liệu đầu vào cho giao dịch tài chính. */
 async function transactionInput(unit: SqlUnit, body: any) {
   const row: Record<string, any> = {};
   if ('customer' in body)
@@ -101,6 +104,7 @@ async function transactionInput(unit: SqlUnit, body: any) {
   return row;
 }
 
+/** Lấy danh sách danh mục thu chi theo loại tùy chọn. */
 export async function listCategories(rawType: unknown) {
   return readSql(async (unit) => {
     const type = rawType ? financeType(rawType) : null,
@@ -109,6 +113,7 @@ export async function listCategories(rawType: unknown) {
   });
 }
 
+/** Tạo mới một danh mục thu chi. */
 export async function createCategory(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1]),
@@ -124,6 +129,7 @@ export async function createCategory(currentActor: SqlActor, body: Record<string
   });
 }
 
+/** Cập nhật thông tin danh mục thu chi theo ID. */
 export async function updateCategory(
   currentActor: SqlActor,
   categoryId: string,
@@ -141,6 +147,7 @@ export async function updateCategory(
   });
 }
 
+/** Xóa danh mục thu chi nếu chưa phát sinh giao dịch liên quan. */
 export async function deleteCategory(currentActor: SqlActor, categoryId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -151,6 +158,7 @@ export async function deleteCategory(currentActor: SqlActor, categoryId: string)
   });
 }
 
+/** Lấy thống kê tổng thu, chi và lợi nhuận nhóm theo lớp học. */
 export async function getTransactionSummary(query: Record<string, any>) {
   return readSql(async (unit) => {
     const { where, args } = await financeFilter(unit, query),
@@ -159,6 +167,7 @@ export async function getTransactionSummary(query: Record<string, any>) {
   });
 }
 
+/** Lấy danh sách giao dịch tài chính có phân trang, lọc và tổng hợp số liệu. */
 export async function listTransactions(req: Request) {
   const paging = staffPage(req);
   return readSql(async (unit) => {
@@ -189,6 +198,7 @@ export async function listTransactions(req: Request) {
   });
 }
 
+/** Resolve ID và lấy bản ghi finance_transactions (hỗ trợ FOR UPDATE), ném lỗi 404 nếu không tồn tại. */
 async function loadTransaction(unit: SqlUnit, value: unknown, lock = false) {
   const id = await resolveFinanceTransactionId(unit, value),
     row = await findFinanceTransactionById(unit, id, lock);
@@ -196,10 +206,12 @@ async function loadTransaction(unit: SqlUnit, value: unknown, lock = false) {
   return row;
 }
 
+/** Lấy thông tin chi tiết một giao dịch tài chính dưới dạng DTO. */
 export async function getTransactionById(transactionId: string) {
   return readSql(async (unit) => transactionDto(unit, await loadTransaction(unit, transactionId)));
 }
 
+/** Tạo mới một giao dịch tài chính thủ công. */
 export async function createTransaction(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1]),
@@ -218,6 +230,7 @@ export async function createTransaction(currentActor: SqlActor, body: Record<str
   });
 }
 
+/** Cập nhật hoặc xóa giao dịch tài chính không gắn với bản ghi thanh toán đơn. */
 export async function mutateTransaction(
   currentActor: SqlActor,
   method: 'put' | 'delete',

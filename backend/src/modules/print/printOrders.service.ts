@@ -13,7 +13,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { deliveryFile, type DriveImage, readDriveImage } from '../albums/albumTransport';
 import { paymentProviderConfig } from '../payments/payments.dto';
 import { loadSqlPrintCatalogLookup } from './printCatalog.service';
@@ -104,11 +104,15 @@ export { sqlPrintOrderDto, sqlPrintPaymentDto, type PrintOrderStatus };
 
 const PRINT_PAYMENT_HOLD_MS = 30 * 60_000;
 
+/** Kiểm tra người dùng có vai trò quản trị viên hay không. */
 const isAdmin = (a: SqlActor) => a.roles.some((r) => r === 1);
+/** Kiểm tra người dùng có vai trò quản trị viên hoặc Sale hay không. */
 const isStaff = (a: SqlActor) => a.roles.some((r) => [1, 7].includes(r));
 
+/** Tạo hash SHA-256 từ JSON payload để đối chiếu idempotency. */
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+/** Validate, trim và giới hạn độ dài chuỗi đầu vào; ném lỗi 400 nếu không hợp lệ. */
 const text = (value: unknown, max: number, required = true) => {
   if (typeof value !== 'string') {
     if (!required && (value === undefined || value === null)) return '';
@@ -120,6 +124,7 @@ const text = (value: unknown, max: number, required = true) => {
   return trimmed;
 };
 
+/** Chuẩn hóa và kiểm tra định dạng số điện thoại nhận hàng. */
 const phoneText = (value: unknown) => {
   const clean = text(value, 30, true).replace(/\s+/g, '');
   if (!/^(?:\+?84|0)\d{8,11}$/.test(clean)) {
@@ -128,11 +133,13 @@ const phoneText = (value: unknown) => {
   return clean;
 };
 
+/** Sinh mã đơn in ảnh duy nhất theo ngày và chuỗi ngẫu nhiên. */
 const createOrderCode = () => {
   const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
   return `IN-${day}-${randomBytes(3).toString('hex').toUpperCase()}`;
 };
 
+/** Thực thi hàm tính giá và chuyển đổi lỗi nghiệp vụ sang SqlProblem. */
 function wrapQuoteError<T>(work: () => T): T {
   try {
     return work();
@@ -142,6 +149,7 @@ function wrapQuoteError<T>(work: () => T): T {
   }
 }
 
+/** Kiểm tra điều kiện, tải danh sách ảnh final và đồng bộ quyền lợi ảnh in tặng từ album đơn chụp. */
 async function getSqlAlbumPrintContext(
   unit: SqlUnit,
   sourceType: 'yearbook' | 'concept',
@@ -337,6 +345,7 @@ async function getSqlAlbumPrintContext(
   };
 }
 
+/** Đọc buffer ảnh final từ file bàn giao local hoặc Google Drive; ném lỗi 404/409 nếu không có. */
 async function resolveSqlAlbumPhotoBuffer(
   unit: SqlUnit,
   sourceKind: 'album_local' | 'album_drive',
@@ -382,6 +391,7 @@ async function resolveSqlAlbumPhotoBuffer(
   }
 }
 
+/** Đối soát và áp dụng giao dịch thanh toán SePay cho đơn in ảnh. */
 export async function applySqlPrintReceipt(
   unit: SqlUnit,
   receipt: Record<string, any>,
@@ -495,6 +505,7 @@ export async function applySqlPrintReceipt(
   });
 }
 
+/** Hoàn lượt ảnh tặng nếu đơn hủy trước sản xuất; ném lỗi 409 nếu lịch sử hoặc quota không khớp. */
 async function releaseUnusedPrintGift(unit: SqlUnit, order: Record<string, any>, now: Date) {
   const used = Number(readJson<Record<string, any>>(order.pricing, {}).freeImagesUsed || 0);
   if (!order.entitlement_id || used <= 0) return;
@@ -535,6 +546,7 @@ async function releaseUnusedPrintGift(unit: SqlUnit, order: Record<string, any>,
   await decrementPrintGiftEntitlementUsed(unit, order.entitlement_id, used, now);
 }
 
+/** Tự động hủy các đơn in quá hạn thanh toán và giải phóng lượt ảnh tặng liên quan. */
 export async function expireSqlPrintOrders() {
   const rows = await readSql((unit) => listExpiredAwaitingPrintOrderIds(unit));
   for (const row of rows) {
@@ -564,6 +576,7 @@ export async function expireSqlPrintOrders() {
   }
 }
 
+/** Lưu danh sách tệp ảnh tải lên và tạo bản ghi tệp ảnh in cho người dùng. */
 export async function uploadPrintOrderFiles(a: SqlActor, files: Express.Multer.File[]) {
   if (!files.length) throw new SqlProblem(400, 'Vui lòng chọn ít nhất 1 tệp ảnh.');
   const saved = [];
@@ -598,6 +611,7 @@ export async function uploadPrintOrderFiles(a: SqlActor, files: Express.Multer.F
   return saved;
 }
 
+/** Lấy thông tin tệp ảnh in đã tải lên sau khi kiểm tra quyền truy cập. */
 export async function getPrintUploadedFile(a: SqlActor, fileId: string) {
   const file = await readSql(async (unit) => {
     const id = await resolvePrintUploadedFileId(unit, fileId);
@@ -610,6 +624,7 @@ export async function getPrintUploadedFile(a: SqlActor, fileId: string) {
   return file;
 }
 
+/** Xóa mềm bản ghi tệp ảnh in và dọn tệp lưu trữ trên đĩa nếu chưa gắn đơn đang xử lý. */
 export async function deletePrintUploadedFile(a: SqlActor, fileId: string) {
   const removed = await transaction(async (unit) => {
     const id = await resolvePrintUploadedFileId(unit, fileId);
@@ -631,6 +646,7 @@ export async function deletePrintUploadedFile(a: SqlActor, fileId: string) {
   await removePrintFiles([removed.storage_id, removed.thumb_storage_id]);
 }
 
+/** Liệt kê các quyền lợi ảnh in tặng của khách hàng hiện tại hoặc khách hàng chỉ định. */
 export async function listMyPrintGiftEntitlements(a: SqlActor, rawClientId: unknown) {
   return readSql(async (unit) => {
     const targetClient =
@@ -640,6 +656,7 @@ export async function listMyPrintGiftEntitlements(a: SqlActor, rawClientId: unkn
   });
 }
 
+/** Lấy danh sách ảnh final và quyền lợi ảnh in tặng từ album của đơn chụp. */
 export async function getAlbumPrintContext(
   a: SqlActor,
   rawSourceType: string,
@@ -656,6 +673,7 @@ export async function getAlbumPrintContext(
   return readSql((unit) => getSqlAlbumPrintContext(unit, sourceType, sourceOrderId, a, false));
 }
 
+/** Tính báo giá cho đơn in độc lập hoặc đơn in từ album đơn chụp. */
 export async function quotePrintOrder(a: SqlActor, body: Record<string, any>) {
   const source = body.source === 'album' ? 'album' : 'standalone';
   const deliveryMethod = body.deliveryMethod === 'pickup' ? 'pickup' : 'delivery';
@@ -724,6 +742,7 @@ export async function quotePrintOrder(a: SqlActor, body: Record<string, any>) {
   });
 }
 
+/** Tạo đơn in ảnh theo Idempotency-Key, trừ lượt ảnh tặng (nếu có) và tạo yêu cầu thanh toán SePay. */
 export async function createPrintOrder(
   a: SqlActor,
   body: Record<string, any>,
@@ -1059,6 +1078,7 @@ export async function createPrintOrder(
   }, true);
 }
 
+/** Truy vấn danh sách đơn in ảnh theo quyền người dùng và các bộ lọc tìm kiếm. */
 export async function listPrintOrders(a: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
   const page = Math.max(1, Number(query.page || 1));
@@ -1132,6 +1152,7 @@ export async function listPrintOrders(a: SqlActor, query: Record<string, any>) {
   });
 }
 
+/** Dọn đơn quá hạn nếu đến chu kỳ và lấy chi tiết đơn in ảnh theo ID sau khi kiểm tra quyền. */
 export async function getPrintOrderById(a: SqlActor, printOrderId: string) {
   await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
   return readSql(async (unit) => {
@@ -1144,6 +1165,7 @@ export async function getPrintOrderById(a: SqlActor, printOrderId: string) {
   });
 }
 
+/** Lấy thông tin mục hàng và bản ghi tệp ảnh tương ứng của đơn in. */
 export async function getPrintOrderItemImage(
   a: SqlActor,
   printOrderId: string,
@@ -1164,6 +1186,7 @@ export async function getPrintOrderItemImage(
   });
 }
 
+/** Chuyển trạng thái đơn in (kiểm tra version và transition hợp lệ), cập nhật vận đơn và phân công nhân sự. */
 export async function updatePrintOrderStatus(
   a: SqlActor,
   printOrderId: string,
@@ -1245,6 +1268,7 @@ export async function updatePrintOrderStatus(
   }, true);
 }
 
+/** Hủy đơn in ảnh theo quyền chủ đơn hoặc quản trị viên và hoàn lượt ảnh tặng nếu hợp lệ. */
 export async function cancelPrintOrder(a: SqlActor, printOrderId: string, rawReason: unknown) {
   const note = text(rawReason || 'Khách hàng hủy đơn in.', 1000, false) || 'Hủy đơn in.';
   return transaction(async (unit) => {
@@ -1282,6 +1306,7 @@ export async function cancelPrintOrder(a: SqlActor, printOrderId: string, rawRea
   }, true);
 }
 
+/** Xác nhận thanh toán thủ công cho đơn in đang chờ thanh toán và ghi nhận giao dịch thu. */
 export async function reconcilePrintOrder(
   a: SqlActor,
   printOrderId: string,
@@ -1348,6 +1373,7 @@ export async function reconcilePrintOrder(
   }, true);
 }
 
+/** Tạo giao dịch hoàn tiền và ghi nhận phiếu chi cho đơn in ảnh. */
 export async function refundPrintOrder(
   a: SqlActor,
   printOrderId: string,
@@ -1415,6 +1441,7 @@ export async function refundPrintOrder(
   }, true);
 }
 
+/** Cập nhật ghi chú hỗ trợ của studio trên đơn in và lưu lịch sử. */
 export async function addPrintOrderNote(a: SqlActor, printOrderId: string, rawNote: unknown) {
   const note = text(rawNote, 1000);
   return transaction(async (unit) => {

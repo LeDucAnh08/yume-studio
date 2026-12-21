@@ -10,7 +10,8 @@ require('ts-node/register/transpile-only');
 const db = require('../src/mysql/database');
 const migrations = require('../src/mysql/migrations');
 const accounts = require('../src/modules/accounts/accounts.routes');
-const accountsService = require('../src/modules/accounts/accounts.service');
+const { authRoutes } = require('../src/modules/auth/auth.routes');
+const authService = require('../src/modules/auth/auth.service');
 const { catalogRoutes } = require('../src/modules/catalog/catalog.routes');
 const catalog = {
   ...require('../src/modules/catalog/catalog.dto'),
@@ -59,10 +60,9 @@ before(async () => {
   const app = express();
   app.use(express.json());
   const routes = accounts.accountsRoutes();
-  app.use('/api/auth', routes.auth);
+  app.use('/api/auth', authRoutes());
   app.use('/api/users', routes.users);
   app.use('/api/roles', routes.roles);
-  app.use('/api/account-requests', routes.accountRequests);
   const catalogs = catalogRoutes();
   app.use('/api/costume-types', catalogs.types);
   app.use('/api/costumes', catalogs.costumes);
@@ -219,9 +219,18 @@ test('an idle SQL connection is retired and the next request reconnects', async 
 });
 test('SQL authentication preserves legacy JWT aliases and password hashes', async () => {
   const registered = await call('/api/auth/register', {
-    body: { username: 'mysql.customer', name: 'Khách kiểm thử', password: 'test-password-123' },
+    body: {
+      username: 'mysql.customer',
+      name: 'Khách kiểm thử',
+      password: 'test-password-123',
+      email: 'mysql.customer@example.test',
+    },
   });
   assert.equal(registered.status, 201);
+  const missingEmail = await call('/api/auth/register', {
+    body: { username: 'mysql.noemail', name: 'Khách thiếu email', password: 'test-password-123' },
+  });
+  assert.equal(missingEmail.status, 400);
   const login = await call('/api/auth/login', {
     body: { username: 'MYSQL.CUSTOMER', password: 'test-password-123' },
   });
@@ -296,10 +305,6 @@ test('roles are singular; admin uses role 1 and retired role 0 is rejected', asy
     ).status,
     200,
   );
-  assert.equal(
-    (await call('/api/account-requests', { body: { username: 'legacy.staff' } })).status,
-    410,
-  );
   const managed = await call('/api/users/photographers/manage', { token });
   assert.equal(managed.status, 200);
   assert.deepEqual(
@@ -328,7 +333,7 @@ test('a revoked admin waiting for an account lock cannot commit a privileged wri
   });
   const waiting = db.transaction(async (unit) => {
     entering();
-    await accountsService.lockActor(unit, stale, [0, 1]);
+    await authService.lockActor(unit, stale, [0, 1]);
     await unit.insert('costume_types', {
       name: 'must-not-commit',
       created_at: new Date(),
@@ -731,88 +736,4 @@ test('portfolio pending snapshots stay immutable and private; approval preserves
     1,
     'An upload with uncertain commit outcome must remain for reconciliation',
   );
-});
-test('immutable baseline upgrade is checkpointed and source-field verification catches equal-count drift', async () => {
-  const extra = 'studio_mysql_test_' + crypto.randomBytes(8).toString('hex');
-  assert.match(extra, /^studio_mysql_test_[a-f0-9]{16}$/);
-  let created = false;
-  try {
-    await admin.query(
-      'CREATE DATABASE `' + extra + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci',
-    );
-    created = true;
-    await admin.changeUser({ database: extra });
-    await admin.query("SET SESSION time_zone='+00:00'");
-    const unit = new db.SqlUnit(admin),
-      baseline = migrations.migrationSource('001-initial-schema.sql');
-    assert.equal(
-      baseline.sha256,
-      '7928a7b8a4ba485ee216a739d5b9d76ebe4e19acd5e904be720918c18e960987',
-    );
-    for (const statement of baseline.statements) await admin.query(statement);
-    await migrations.upgradeEmptyBaseline(unit);
-    await migrations.upgradeEmptyBaseline(unit);
-    const {
-      ImportPlan,
-      loadImportPlan,
-      verifyImportPlan,
-      importedRowCount,
-    } = require('../src/mysql/importPlan');
-    const plan = new ImportPlan(),
-      now = new Date();
-    plan.add('users', { _id: '1234567890abcdef12345678' }, 'users', {
-      role_id: 6,
-      username: 'source-case',
-      name: 'Tên gốc',
-      password_hash: 'hash-preserved',
-      is_active: true,
-      created_at: now,
-      updated_at: now,
-    });
-    plan.add(
-      'projectmetadata',
-      { _id: 'source-seed' },
-      'seed_markers',
-      { marker_key: 'source-seed', payload: '{"completed":true}', completed_at: now },
-      '',
-      null,
-    );
-    const managed = ['codex:mysql:schema:002', 'codex:mysql:import:' + 'a'.repeat(64)];
-    const stray = await unit.insert('finance_categories', {
-      name: 'Unexpected pre-existing data',
-      type: 'income',
-      created_at: now,
-      updated_at: now,
-    });
-    await assert.rejects(loadImportPlan(unit, plan), /non-baseline data/);
-    await unit.execute('DELETE FROM finance_categories WHERE id=?', [stray]);
-    await admin.beginTransaction();
-    await loadImportPlan(unit, plan);
-    await assert.rejects(verifyImportPlan(unit, plan), /row count mismatch/);
-    assert.equal((await verifyImportPlan(unit, plan, managed)).verified, true);
-    await unit.execute('INSERT INTO seed_markers(marker_key,payload) VALUES (?,?)', [
-      managed[1],
-      '{}',
-    ]);
-    assert.equal((await verifyImportPlan(unit, plan, managed)).verified, true);
-    assert.equal(await importedRowCount(unit, 'seed_markers', managed), 1);
-    await unit.execute('INSERT INTO seed_markers(marker_key,payload) VALUES (?,?)', [
-      'unexpected-marker',
-      '{}',
-    ]);
-    await assert.rejects(verifyImportPlan(unit, plan, managed), /row count mismatch/);
-    await unit.execute('DELETE FROM seed_markers WHERE marker_key=?', ['unexpected-marker']);
-    await unit.execute('UPDATE users SET name=? WHERE username=?', ['TÊN GỐC', 'source-case']);
-    await assert.rejects(
-      verifyImportPlan(unit, plan, managed),
-      /Source field reconciliation mismatch/,
-    );
-    await admin.rollback();
-  } finally {
-    if (created) {
-      assert.match(extra, /^studio_mysql_test_[a-f0-9]{16}$/);
-      await admin.query('DROP DATABASE `' + extra + '`');
-    }
-    await admin.changeUser({ database });
-  }
 });

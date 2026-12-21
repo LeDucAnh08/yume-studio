@@ -1,5 +1,6 @@
 import { integer, readJson } from '../../mysql/database';
 
+/** Chuyển đổi bản ghi đơn chụp kỷ yếu hoặc concept sang DTO thống nhất cho feed lịch chụp. */
 export async function shootOrderDto(
   row: Record<string, any>,
   id: string,

@@ -3,7 +3,7 @@ import { integer, readSql, SqlProblem, transaction, type SqlUnit } from '../../m
 import type { SqlActor } from '../../mysql/http';
 import { digest } from '../../mysql/commands';
 import { publicFeedbackError, publicStudentError } from '../../utils/publicFormValidation';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { costumesDto, costumeTypes, packageDto, text } from '../catalog/catalog.dto';
 import { photographerFree } from '../conceptOrders/conceptOrders.service';
 import { DAY, rentalPeriod, rentalPolicy } from '../rentals/rentals.dto';
@@ -37,6 +37,7 @@ import {
   resolveCostumeTypeId,
 } from './public.repository';
 
+/** Xác thực access token của lớp bằng hash SHA-256/digest; ném lỗi 404 nếu không hợp lệ hoặc trả về bản ghi lớp. */
 async function classAccess(unit: SqlUnit, id: unknown, token: unknown) {
   const row = await classRow(unit, id);
   if (
@@ -49,6 +50,7 @@ async function classAccess(unit: SqlUnit, id: unknown, token: unknown) {
   return row;
 }
 
+/** Kết hợp DTO trang phục với số lượng tồn kho khả dụng trong khoảng thời gian. */
 async function availableCostumes(
   unit: SqlUnit,
   rows: Record<string, any>[],
@@ -69,6 +71,7 @@ async function availableCostumes(
   }));
 }
 
+/** Lấy số liệu thống kê tổng số lớp và trường học cho portfolio. */
 export async function getPortfolioStats() {
   return readSql(async (unit) => {
     const row = await findPortfolioStatsCounts(unit);
@@ -76,6 +79,7 @@ export async function getPortfolioStats() {
   });
 }
 
+/** Liệt kê các loại trang phục đang có sản phẩm cho thuê. */
 export async function listPublicCostumeTypes() {
   return readSql(async (unit) => {
     const types = await costumeTypes(unit),
@@ -87,6 +91,7 @@ export async function listPublicCostumeTypes() {
   });
 }
 
+/** Lọc danh sách trang phục cho thuê và tính số lượng trống theo kỳ thuê. */
 export async function listPublicCostumes(query: Record<string, any>) {
   const period = rentalPeriod(query.receiveDate, query.returnDate),
     policy = rentalPolicy();
@@ -128,12 +133,14 @@ export async function listPublicCostumes(query: Record<string, any>) {
   });
 }
 
+/** Lấy danh sách gói chụp kỷ yếu công khai. */
 export async function listPublicPackages() {
   return readSql(async (unit) =>
     Promise.all((await findAllYearbookPackages(unit)).map((row) => packageDto(unit, row, false))),
   );
 }
 
+/** Lấy chi tiết gói chụp kỷ yếu theo packageId; ném lỗi 404 nếu không còn tồn tại. */
 export async function getPublicPackage(packageId: string) {
   return readSql(async (unit) => {
     const row = await findYearbookPackageById(unit, packageId);
@@ -142,6 +149,7 @@ export async function getPublicPackage(packageId: string) {
   });
 }
 
+/** Lấy danh sách trang phục thuộc gói chụp và kiểm tra tồn kho trong khoảng ngày chụp. */
 export async function listPublicPackageCostumes(
   packageId: string,
   rawStartAt: unknown,
@@ -167,6 +175,7 @@ export async function listPublicPackageCostumes(
   });
 }
 
+/** Lấy thông tin cơ bản của lớp học sau khi xác thực access token. */
 export async function getPublicCustomerInfo(customerId: string, access: unknown) {
   return readSql(async (unit) => {
     const row = await classAccess(unit, customerId, access);
@@ -174,6 +183,7 @@ export async function getPublicCustomerInfo(customerId: string, access: unknown)
   });
 }
 
+/** Đếm số học sinh hiện có của lớp sau khi xác thực access token. */
 export async function countPublicStudents(customerId: unknown, access: unknown) {
   return readSql(async (unit) => {
     const cls = await classAccess(unit, customerId, access);
@@ -181,6 +191,7 @@ export async function countPublicStudents(customerId: unknown, access: unknown) 
   });
 }
 
+/** Kiểm tra dữ liệu và tạo học sinh mới cho lớp qua biểu mẫu công khai. */
 export async function createPublicStudent(currentActor: SqlActor, body: Record<string, any>) {
   const error = publicStudentError(body);
   if (error) throw new SqlProblem(400, error);
@@ -202,6 +213,7 @@ export async function createPublicStudent(currentActor: SqlActor, body: Record<s
   }, true);
 }
 
+/** Lấy lịch chụp đầu tiên của lớp trong bảng schedules sau khi xác thực access token (trả về null nếu chưa có). */
 export async function getPublicCustomerSchedule(customerId: string, access: unknown) {
   return readSql(async (unit) => {
     const cls = await classAccess(unit, customerId, access),
@@ -212,6 +224,7 @@ export async function getPublicCustomerSchedule(customerId: string, access: unkn
   });
 }
 
+/** Xác thực dữ liệu và lưu phản hồi đánh giá dịch vụ công khai. */
 export async function submitPublicFeedback(currentActor: SqlActor, body: Record<string, any>) {
   const error = publicFeedbackError(body);
   if (error) throw new SqlProblem(400, error);
@@ -236,6 +249,7 @@ export async function submitPublicFeedback(currentActor: SqlActor, body: Record<
   });
 }
 
+/** Liệt kê danh sách thợ chụp kèm trạng thái rảnh hoặc bận trong khoảng thời gian. */
 export async function listPhotographerAvailability(
   rawStartAt: unknown,
   rawEndAt: unknown,

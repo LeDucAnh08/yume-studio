@@ -10,7 +10,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import {
   buildClassContractData,
@@ -55,18 +55,21 @@ import {
 
 export { classDto, classRow, staffPerson, studentDto };
 
+/** Đọc và chuẩn hóa tham số phân trang từ query của request. */
 export function staffPage(req: Request, defaultLimit = 20) {
   const page = integer(req.query.page || 1, 'Trang', 1, 100000),
     limit = integer(req.query.limit || defaultLimit, 'Số dòng', 1, 5000);
   return { page, limit, offset: (page - 1) * limit };
 }
 
+/** Chuyển đổi giá trị đầu vào thành đối tượng Date hợp lệ hoặc báo lỗi 400. */
 export function staffDate(value: unknown, label = 'Ngày') {
   const date = new Date(String(value));
   if (!Number.isFinite(+date)) throw new SqlProblem(400, `${label} không hợp lệ.`);
   return date;
 }
 
+/** Trích xuất và kiểm tra dữ liệu đầu vào cho hồ sơ lớp học. */
 function classInput(body: any) {
   const row: Record<string, any> = {};
   for (const [input, column, max, required] of [
@@ -104,6 +107,7 @@ function classInput(body: any) {
   return row;
 }
 
+/** Thêm một mục nhật ký hoạt động mới vào chuỗi JSON lịch sử của lớp. */
 function appendActivity(existing: any, entry: Omit<ClassActivityEntry, '_id'>): string {
   const parsed = readJson<ClassActivityEntry[]>(existing, []);
   const list = Array.isArray(parsed) ? parsed : [];
@@ -111,6 +115,7 @@ function appendActivity(existing: any, entry: Omit<ClassActivityEntry, '_id'>): 
   return json([next, ...list].slice(0, 200)) || '[]';
 }
 
+/** Trích xuất và kiểm tra dữ liệu đầu vào cho bản ghi học sinh. */
 function studentInput(body: any) {
   const row: Record<string, any> = {};
   for (const [input, column, max, required] of [
@@ -139,6 +144,7 @@ function studentInput(body: any) {
   return row;
 }
 
+/** Lấy danh sách lớp học có lọc, tìm kiếm, phân trang và thống kê trạng thái. */
 export async function listClasses(
   currentActor: SqlActor,
   paging: { page: number; limit: number; offset: number },
@@ -197,6 +203,7 @@ export async function listClasses(
   });
 }
 
+/** Lấy danh sách học sinh của lớp theo đơn kỷ yếu hoặc dữ liệu lớp cũ. */
 export async function listClassStudents(classId: string, selectedOrder: unknown) {
   return readSql(async (unit) => {
     const row = await classRow(unit, classId);
@@ -215,6 +222,7 @@ export async function listClassStudents(classId: string, selectedOrder: unknown)
   });
 }
 
+/** Tạo token công khai (lưu SHA-256 hash) để nhập học sinh cho lớp chưa có đơn; ném lỗi 409 nếu đã có đơn. */
 export async function createClassPublicLink(currentActor: SqlActor, classId: string) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -230,6 +238,7 @@ export async function createClassPublicLink(currentActor: SqlActor, classId: str
   });
 }
 
+/** Tạo hoặc lấy feedback_token và URL đánh giá cho lớp đã ở stage sau chụp; ném lỗi 400 nếu chưa chụp. */
 export async function createClassFeedbackLink(currentActor: SqlActor, classId: string) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1, 7]);
@@ -252,10 +261,12 @@ export async function createClassFeedbackLink(currentActor: SqlActor, classId: s
   });
 }
 
+/** Lấy thông tin chi tiết lớp học theo ID dưới dạng DTO. */
 export async function getClassById(classId: string) {
   return readSql(async (unit) => classDto(unit, await classRow(unit, classId)));
 }
 
+/** Tạo mới hồ sơ lớp học kèm nhật ký khởi tạo ban đầu. */
 export async function createClass(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]),
@@ -291,6 +302,7 @@ export async function createClass(currentActor: SqlActor, body: Record<string, a
   });
 }
 
+/** Cập nhật thông tin lớp học và ghi nhận nhật ký chỉnh sửa. */
 export async function updateClass(
   currentActor: SqlActor,
   classId: string,
@@ -320,6 +332,7 @@ export async function updateClass(
   });
 }
 
+/** Chuyển trạng thái quy trình chăm sóc lớp và tự động tạo lịch chụp nếu cần. */
 export async function updateClassStage(
   currentActor: SqlActor,
   classId: string,
@@ -426,6 +439,7 @@ export async function updateClassStage(
   }, true);
 }
 
+/** Thêm ghi chú mới vào nhật ký hoạt động của lớp học. */
 export async function addClassNote(currentActor: SqlActor, classId: string, rawNote: unknown) {
   const noteText = text(rawNote || '', 2000, true);
   return transaction(async (unit) => {
@@ -445,6 +459,7 @@ export async function addClassNote(currentActor: SqlActor, classId: string, rawN
   });
 }
 
+/** Tạo tự động hoặc lưu liên kết thư mục Google Drive cho lớp học. */
 export async function linkClassFolder(
   currentActor: SqlActor,
   classId: string,
@@ -501,6 +516,7 @@ export async function linkClassFolder(
   });
 }
 
+/** Tạo và lưu dữ liệu hợp đồng chụp kỷ yếu cho lớp đã đủ điều kiện. */
 export async function createClassContract(
   currentActor: SqlActor,
   classId: string,
@@ -574,6 +590,7 @@ export async function createClassContract(
   }, true);
 }
 
+/** Xóa lớp học và học sinh cũ nếu lớp chưa liên kết đơn, lịch hoặc giao dịch. */
 export async function deleteClass(currentActor: SqlActor, classId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -585,6 +602,7 @@ export async function deleteClass(currentActor: SqlActor, classId: string) {
   }, true);
 }
 
+/** Tìm bản ghi học sinh đã gắn lớp theo ID hoặc báo lỗi 404 nếu không có. */
 async function loadStudent(unit: SqlUnit, id: unknown, lock = false) {
   const resolved = await resolveStudentId(unit, id),
     row = await findStudentByIdWithClass(unit, resolved, lock);
@@ -592,6 +610,7 @@ async function loadStudent(unit: SqlUnit, id: unknown, lock = false) {
   return row;
 }
 
+/** Lấy danh sách học sinh có lọc theo lớp, tìm kiếm tên và thống kê giới tính. */
 export async function listStudents(
   paging: { page: number; limit: number; offset: number },
   query: Record<string, any>,
@@ -622,10 +641,12 @@ export async function listStudents(
   });
 }
 
+/** Lấy thông tin chi tiết một học sinh theo ID dưới dạng DTO. */
 export async function getStudentById(studentId: string) {
   return readSql(async (unit) => studentDto(unit, await loadStudent(unit, studentId)));
 }
 
+/** Tạo mới một học sinh thuộc lớp học xác định. */
 export async function createStudent(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -644,6 +665,7 @@ export async function createStudent(currentActor: SqlActor, body: Record<string,
   });
 }
 
+/** Cập nhật hoặc xóa bản ghi học sinh không gắn với đơn kỷ yếu. */
 export async function mutateStudent(
   currentActor: SqlActor,
   method: 'put' | 'delete',

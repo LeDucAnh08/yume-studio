@@ -6,6 +6,7 @@ import {
 } from './classCrm';
 import { findUserSummaryById, findYearbookPackageSummaryById } from './staffData.repository';
 
+/** Chuyển đổi thông tin nhân sự từ bảng users sang định dạng DTO tóm tắt. */
 export async function staffPerson(unit: SqlUnit, id: any) {
   if (!id) return null;
   const row = await findUserSummaryById(unit, id);
@@ -21,6 +22,7 @@ export async function staffPerson(unit: SqlUnit, id: any) {
     : null;
 }
 
+/** Lấy thông tin tóm tắt gói chụp kỷ yếu đã chọn theo mã gói. */
 async function selectedPackageSummary(unit: SqlUnit, packageId: any) {
   if (!packageId) return null;
   const row = await findYearbookPackageSummaryById(unit, packageId);
@@ -32,6 +34,7 @@ async function selectedPackageSummary(unit: SqlUnit, packageId: any) {
   };
 }
 
+/** Chuyển đổi bản ghi lớp học từ cơ sở dữ liệu sang định dạng DTO trả về API. */
 export async function classDto(unit: SqlUnit, row: Record<string, any>) {
   const [extId, createdByUser, assignedSale, selectedPackage] = await Promise.all([
     unit.external('classYearbook', row.id, 'classes'),
@@ -79,6 +82,7 @@ export async function classDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Chuyển đổi bản ghi học sinh từ cơ sở dữ liệu sang định dạng DTO trả về API. */
 export async function studentDto(unit: SqlUnit, row: Record<string, any>) {
   return {
     _id: await unit.external(

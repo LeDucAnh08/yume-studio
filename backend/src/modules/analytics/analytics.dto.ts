@@ -2,6 +2,7 @@ import { integer } from '../../mysql/database';
 
 const VN = 25200000;
 
+/** Lấy khung giờ chụp của đơn hàng nếu có. */
 const bookingShootWindow = (row: DashboardOrder) => row.shootWindow || null;
 
 export const dashboardMetrics = [
@@ -34,6 +35,7 @@ export interface DashboardOrder {
   albumStatus?: string;
 }
 
+/** Định dạng giá trị thời gian thành chuỗi ngày YYYY-MM-DD theo giờ Việt Nam. */
 export const vietnamDay = (value: Date | string | number | null | undefined) => {
   const date = value == null ? new Date(NaN) : new Date(value);
   return Number.isFinite(+date)
@@ -46,6 +48,7 @@ export const vietnamDay = (value: Date | string | number | null | undefined) => 
     : '';
 };
 
+/** Tính khoảng ngày (from/to và start/end theo giờ VN) cho kỳ thống kê dashboard. */
 export function dashboardRange(period: DashboardPeriod, now: number) {
   const [year, month] = vietnamDay(now).split('-').map(Number);
   const firstMonth =
@@ -67,6 +70,7 @@ export function dashboardRange(period: DashboardPeriod, now: number) {
   };
 }
 
+/** Tổng hợp số đếm, chart, việc ưu tiên và danh sách chi tiết phân trang cho dashboard photographer. */
 export function photographerDashboard(
   rows: DashboardOrder[],
   period: DashboardPeriod,
@@ -217,6 +221,7 @@ export function photographerDashboard(
   };
 }
 
+/** Tạo DTO thống kê tăng trưởng tài khoản người dùng theo kỳ và 6 tháng gần nhất. */
 export function dashboardUsersDto(params: {
   now: Date;
   currentStart: Date;
@@ -246,6 +251,7 @@ export function dashboardUsersDto(params: {
   };
 }
 
+/** Tạo DTO dashboard tổng hợp thu chi theo ngày, số lớp, lịch chụp và tăng trưởng user. */
 export function adminOrStaffDashboardDto(params: {
   rows: Record<string, any>[];
   customerCount: number;
@@ -278,6 +284,7 @@ export function adminOrStaffDashboardDto(params: {
   };
 }
 
+/** Chuyển đổi một giao dịch dòng tiền thành DTO hiển thị trong báo cáo tài chính. */
 export function financeCashRowDto(
   externalId: string,
   row: Record<string, any>,
@@ -298,6 +305,7 @@ export function financeCashRowDto(
   };
 }
 
+/** Tạo DTO công nợ và giá trị dịch vụ của một đơn hàng trong báo cáo tài chính. */
 export function financeBusinessRowDto(params: {
   id: string;
   service: string;
@@ -341,6 +349,7 @@ export function financeBusinessRowDto(params: {
   };
 }
 
+/** Tạo DTO phản hồi gồm số liệu tổng hợp, danh sách dòng và pagination cho báo cáo tài chính. */
 export function financeReportDto(params: {
   range: { from: string; to: string; days: number };
   cash: any[];
@@ -368,6 +377,7 @@ export function financeReportDto(params: {
   };
 }
 
+/** Tạo DTO một dòng báo cáo tồn kho trang phục, ẩn costumeSqlId nội bộ và gắn costumeId công khai. */
 export function inventoryReportRowDto(costumeId: string, row: Record<string, any>) {
   const { costumeSqlId: _costumeSqlId, ...publicRow } = row;
   return {
@@ -376,6 +386,7 @@ export function inventoryReportRowDto(costumeId: string, row: Record<string, any
   };
 }
 
+/** Tạo DTO phản hồi gồm danh sách chi tiết, tổng hợp summary và pagination cho báo cáo tồn kho. */
 export function inventoryReportDto(params: {
   range: { from: string; to: string; days: number };
   rows: any[];

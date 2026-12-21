@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import { requireClientPortal } from '../../middleware/featureFlags';
 import { createRental, getRental, getRentals, postRentalAction } from './rentals.controller';
 
+/** Khai báo các route quản lý đơn thuê trang phục cho khách hàng, Admin và Sale (role 1, 6, 7). */
 export function rentalRoutes() {
   const router = Router();
   router.use(requireClientPortal, sqlProtect, roles(1, 6, 7));

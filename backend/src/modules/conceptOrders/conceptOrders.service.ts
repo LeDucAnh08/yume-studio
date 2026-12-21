@@ -11,7 +11,7 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { conceptRange, text } from '../catalog/catalog.dto';
 import { loadConceptPackage } from '../catalog/catalog.service';
 import { enqueueOrderStateEmail } from '../notifications/email.service';
@@ -92,10 +92,12 @@ import {
   voidPendingPaymentRequests,
 } from './conceptOrders.repository';
 
+/** Kiểm tra điều kiện hợp lệ và ném lỗi SqlProblem nếu không thỏa mãn. */
 function assert(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
 
+/** Chuẩn hóa và kiểm tra đường dẫn ảnh tham khảo phải dùng giao thức HTTPS hợp lệ. */
 function referenceLink(value: unknown) {
   const raw = text(value, 1000);
   try {
@@ -105,10 +107,12 @@ function referenceLink(value: unknown) {
   throw new SqlProblem(400, 'Dùng đường dẫn HTTPS hợp lệ.');
 }
 
+/** Kiểm tra studio có trống trong khoảng thời gian chụp yêu cầu hay không. */
 export async function studioAvailable(unit: SqlUnit, start: Date, end: Date, exclude?: string) {
   return !(await hasOverlappingStudioConceptOrder(unit, start, end, exclude));
 }
 
+/** Kiểm tra thợ chụp có rảnh (không bận, không trùng lịch hay giữ chỗ) trong khung giờ yêu cầu hay không. */
 export async function photographerFree(
   unit: SqlUnit,
   userId: string,
@@ -136,7 +140,7 @@ export async function photographerFree(
   return true;
 }
 
-/** Day availability is advisory; checkout still locks and rechecks resources. */
+/** Tính các slot chụp concept còn trống trong ngày kèm thợ chụp; kết quả chỉ để tham khảo vì checkout sẽ lock và kiểm tra lại tài nguyên. */
 export async function availableConceptSlots(
   unit: SqlUnit,
   conceptId: string,
@@ -223,6 +227,7 @@ export async function availableConceptSlots(
   return slots;
 }
 
+/** Lấy danh sách thợ chụp khả dụng kèm hồ sơ và ảnh mẫu cho khung giờ concept. */
 export async function availableConceptPhotographers(
   unit: SqlUnit,
   conceptId: string,
@@ -251,6 +256,7 @@ export async function availableConceptPhotographers(
   return result;
 }
 
+/** Kiểm tra khả dụng toàn bộ tài nguyên (studio, thợ chụp, trang phục và tồn kho) cho đơn concept, ném 409/400 nếu không đủ. */
 export async function validateConceptResources(unit: SqlUnit, order: any, existing = false) {
   const { start, end } = conceptRange(
     order.snapshot,
@@ -286,6 +292,7 @@ export async function validateConceptResources(unit: SqlUnit, order: any, existi
     );
 }
 
+/** Tải đầy đủ dữ liệu đơn concept kèm ekip, trang phục, thanh toán và kiểm tra quyền truy cập (hỗ trợ lock FOR UPDATE). */
 export async function loadConceptOrder(
   unit: SqlUnit,
   value: string,
@@ -384,6 +391,7 @@ export async function loadConceptOrder(
   return result;
 }
 
+/** Lưu các thay đổi trạng thái đơn concept, cập nhật lịch/trang phục/sự kiện và enqueue email thông báo vào outbox. */
 export async function saveConceptOrder(unit: SqlUnit, order: any) {
   const previous =
     process.env.EMAIL_ENABLED !== 'false'
@@ -472,6 +480,7 @@ export async function saveConceptOrder(unit: SqlUnit, order: any) {
   }
 }
 
+/** Xác nhận đơn concept sau khi nhận cọc, tạo lịch chụp và gắn ekip cùng trang phục. */
 export async function confirmConceptOrder(unit: SqlUnit, order: any) {
   if (order.scheduleSqlId || order.status !== 'awaiting_deposit') return;
   await validateConceptResources(unit, order, true);
@@ -498,6 +507,7 @@ export async function confirmConceptOrder(unit: SqlUnit, order: any) {
   order.reservation.status = 'transferred';
 }
 
+/** Quét và chuyển các đơn concept quá hạn giữ chỗ cọc sang trạng thái hết hạn. */
 export async function expireConceptOrdersSql(now = new Date()) {
   return transaction(async (unit) => {
     const rows = await findExpiredConceptOrderIds(unit, now);
@@ -515,6 +525,7 @@ export async function expireConceptOrdersSql(now = new Date()) {
   }, true);
 }
 
+/** Xử lý checkout đơn concept mới (hỗ trợ idempotency), tạo hold giữ chỗ 15 phút và yêu cầu đặt cọc 30%. */
 export async function checkoutConceptSql(
   by: SqlActor,
   body: any,
@@ -708,6 +719,7 @@ export async function checkoutConceptSql(
   );
 }
 
+/** Thực thi command nghiệp vụ trên đơn concept kèm check idempotency và version (đổi lịch, hủy, phân công, trang phục, thanh toán, đối soát, hoàn tiền). */
 export async function conceptCommandSql(
   value: string,
   by: SqlActor,
@@ -986,6 +998,7 @@ export async function conceptCommandSql(
   }, true);
 }
 
+/** Liệt kê danh sách đơn concept phân trang theo vai trò người dùng và bộ lọc trạng thái. */
 export async function listConceptOrders(by: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('concept-orders', () => expireConceptOrdersSql());
   const page = integer(query.page ?? 1, 'Trang', 1, 100000),
@@ -1024,6 +1037,7 @@ export async function listConceptOrders(by: SqlActor, query: Record<string, any>
   });
 }
 
+/** Lấy danh sách thợ chụp đang active kèm external ID cho nhân sự điều phối. */
 export async function listConceptStaffPhotographers() {
   return readSql(async (unit) =>
     Promise.all(
@@ -1036,6 +1050,7 @@ export async function listConceptStaffPhotographers() {
   );
 }
 
+/** Lấy danh sách các lịch hold đơn concept đang chờ cọc để hiển thị lên calendar. */
 export async function listConceptCalendarHolds(by: SqlActor) {
   return readSql(async (unit) => {
     const rows = await findActiveConceptCalendarHoldOrderIds(unit, isOperator(by), by.sqlId),
@@ -1058,6 +1073,7 @@ export async function listConceptCalendarHolds(by: SqlActor) {
   });
 }
 
+/** Lấy thông tin chi tiết của một đơn concept sau khi xử lý hết hạn quá giờ giữ chỗ. */
 export async function getConceptOrderById(by: SqlActor, orderId: string) {
   await runThrottledExpiry('concept-orders', () => expireConceptOrdersSql());
   return readSql(async (unit) =>
@@ -1065,10 +1081,12 @@ export async function getConceptOrderById(by: SqlActor, orderId: string) {
   );
 }
 
+/** Lấy portfolio công khai của một thợ chụp. */
 export async function getConceptPhotographerPortfolio(photographerId: string) {
   return readSql((unit) => publicPortfolio(unit, photographerId));
 }
 
+/** Kiểm tra và trả về các khung giờ chụp concept còn trống theo gói và ngày. */
 export async function getConceptAvailability(rawPackageId: unknown, rawDay: unknown) {
   return readSql(async (unit) => {
     const { row, pkg } = await loadConceptPackage(unit, rawPackageId),
@@ -1085,6 +1103,7 @@ export async function getConceptAvailability(rawPackageId: unknown, rawDay: unkn
   });
 }
 
+/** Lấy danh sách trang phục thuộc concept kèm số lượng tồn kho khả dụng theo từng size. */
 export async function listConceptAvailableCostumes(rawPackageId: unknown, rawStartAt: unknown) {
   return readSql(async (unit) => {
     const { row, pkg } = await loadConceptPackage(unit, rawPackageId),

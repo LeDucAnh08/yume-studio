@@ -1,9 +1,11 @@
 import type { SqlUnit } from '../../mysql/database';
 
+/** Chuyển đổi số lượng lớp và trường sang DTO thống kê portfolio. */
 export function portfolioStatsDto(row: Record<string, any>) {
   return { classes: Number(row.classes), schools: Number(row.schools) };
 }
 
+/** Tạo DTO trang phục cho thuê công khai kèm tồn kho theo kích cỡ. */
 export function publicCostumeDto(
   row: Record<string, any>,
   dto: Record<string, any>,
@@ -29,6 +31,7 @@ export function publicCostumeDto(
   };
 }
 
+/** Tạo DTO trang phục thuộc gói chụp kỷ yếu kèm số lượng khả dụng theo size. */
 export function publicPackageCostumeDto(
   dto: Record<string, any>,
   availableBySize: Record<string, number>,
@@ -45,6 +48,7 @@ export function publicPackageCostumeDto(
   };
 }
 
+/** Tạo DTO thông tin lớp học cho cổng truy cập công khai. */
 export async function publicCustomerInfoDto(unit: SqlUnit, row: Record<string, any>) {
   return {
     _id: await unit.external('classYearbook', row.id, 'classes'),
@@ -53,6 +57,7 @@ export async function publicCustomerInfoDto(unit: SqlUnit, row: Record<string, a
   };
 }
 
+/** Tạo DTO lịch chụp của lớp để hiển thị ở trang công khai. */
 export async function publicCustomerScheduleDto(
   unit: SqlUnit,
   cls: Record<string, any>,
@@ -75,6 +80,7 @@ export async function publicCustomerScheduleDto(
   };
 }
 
+/** Tạo DTO trạng thái rảnh hoặc bận của thợ chụp trong khung giờ được chọn. */
 export async function photographerAvailabilityDto(
   unit: SqlUnit,
   row: Record<string, any>,

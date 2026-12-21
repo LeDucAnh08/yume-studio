@@ -1,6 +1,7 @@
 import type { SqlUnit } from '../../mysql/database';
 import { findOrderServiceType } from './jobs.repository';
 
+/** Chuyển đổi bản ghi background_operations sang DTO API kèm external ID của operation và order. */
 export async function operationDto(unit: SqlUnit, row: Record<string, any>) {
   const order = await findOrderServiceType(unit, row.order_id);
   return {
@@ -19,6 +20,7 @@ export async function operationDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Tạo DTO báo cáo trạng thái mode xử lý nền, worker heartbeat và thống kê các queue. */
 export function jobsHealthDto(
   mode: string,
   workerSeenAt: Date | null,

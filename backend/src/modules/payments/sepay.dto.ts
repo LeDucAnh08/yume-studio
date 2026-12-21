@@ -1,6 +1,7 @@
 import { integer, readJson, SqlProblem, type SqlUnit } from '../../mysql/database';
 import { findOrderServiceType } from './sepay.repository';
 
+/** Kiểm tra hợp lệ và chuẩn hóa dữ liệu giao dịch từ payload webhook SePay. */
 export function parseSePayPayload(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new SqlProblem(400, 'Invalid SePay payload');
@@ -50,6 +51,7 @@ export function parseSePayPayload(input: unknown) {
 
 export type BankData = ReturnType<typeof parseSePayPayload>;
 
+/** Chuyển đổi bản ghi sepay_receipts sang DTO kèm external ID của đơn hàng và người xử lý. */
 export async function receiptDto(unit: SqlUnit, row: any) {
   const order = row.order_id ? await findOrderServiceType(unit, row.order_id) : null,
     external = order

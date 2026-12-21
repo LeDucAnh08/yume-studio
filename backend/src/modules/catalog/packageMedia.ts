@@ -4,9 +4,11 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import type { PackageImage } from '../../types/packageContent';
 
+/** Trả về đường dẫn thư mục lưu trữ tệp ảnh của các gói chụp. */
 export const packageMediaDirectory = () =>
   path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '../../../../.data/package-media'));
 
+/** Xóa các tệp ảnh gói chụp hợp lệ khỏi thư mục lưu trữ cục bộ. */
 export async function deletePackageImages(ids: string[]) {
   await Promise.all(
     ids
@@ -23,6 +25,7 @@ export async function deletePackageImages(ids: string[]) {
   );
 }
 
+/** Kiểm tra định dạng, nén thành WebP và lưu tệp ảnh của gói chụp lên đĩa. */
 export async function storePackageImage(file: Express.Multer.File): Promise<PackageImage> {
   let output: Buffer;
   try {

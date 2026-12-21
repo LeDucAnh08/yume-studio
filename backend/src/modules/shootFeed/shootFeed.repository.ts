@@ -4,6 +4,7 @@ import { yearbookStageSql } from '../yearbook/yearbook.dto';
 export const conceptShootStageSql = `CASE WHEN c.status IN ('cancelled','expired') THEN 'cancelled' WHEN c.status='completed' THEN 'completed' WHEN c.status='shot' THEN 'editing' WHEN c.status='confirmed' THEN CASE WHEN UTC_TIMESTAMP(3)<c.start_at THEN 'confirmed' WHEN UTC_TIMESTAMP(3)<c.end_at THEN 'active' ELSE 'editing' END ELSE 'awaiting_confirmation' END`;
 export const shootStageSql = `CASE WHEN o.service_type='yearbook' THEN ${yearbookStageSql()} ELSE ${conceptShootStageSql} END`;
 
+/** Truy vấn danh sách đơn chụp kỷ yếu và concept kèm trạng thái tiến độ và thanh toán. */
 export async function findShootOrderRows(
   unit: SqlUnit,
   userId: string,
@@ -51,6 +52,7 @@ export async function findShootOrderRows(
   return { total, rows };
 }
 
+/** Lấy danh sách nhân sự được phân công cho các đơn chụp. */
 export async function findAssignedOrderCrew(unit: SqlUnit, orderIds: string[]) {
   if (!orderIds.length) return [];
   return unit.rows(

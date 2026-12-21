@@ -14,7 +14,7 @@ export interface ContractQuote {
   };
 }
 
-/** Only accepted snapshots can become a contract; never use the live package price. */
+/** Chỉ chọn snapshot báo giá đã được chấp nhận (có acceptedAt) theo version để lập hợp đồng, không dùng giá gói hiện tại. */
 export function selectAcceptedContractQuote(
   current: unknown,
   history: unknown[],
@@ -40,6 +40,7 @@ export function selectAcceptedContractQuote(
   );
 }
 
+/** Tạo danh sách điều khoản hợp đồng từ bản báo giá đã được khách hàng chấp nhận. */
 export function acceptedContractTerms(quote: ContractQuote): string[] {
   const money = (amount: number) => `${amount.toLocaleString('vi-VN')} đ`;
   const total = quote.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);

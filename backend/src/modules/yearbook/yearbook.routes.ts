@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import { requireClientPortal } from '../../middleware/featureFlags';
 import {
@@ -18,6 +18,7 @@ import {
   postWorkflowMembers,
 } from './yearbook.controller';
 
+/** Khởi tạo bộ router cho các endpoint booking, workflow và nhập thông tin học sinh kỷ yếu. */
 export function yearbookRoutes() {
   const bookings = Router(),
     workflows = Router(),

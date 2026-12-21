@@ -1,11 +1,13 @@
 import { SqlProblem, type SqlUnit } from '../../mysql/database';
 
+/** Đọc cấu hình runtime từ bảng job_runtime (tùy chọn lock FOR UPDATE). */
 export async function findJobRuntime(unit: SqlUnit, lock = false) {
   return unit.one('SELECT * FROM job_runtime WHERE id=?' + (lock ? ' FOR UPDATE' : ''), [
     'background-jobs',
   ]);
 }
 
+/** Khởi tạo bản ghi mặc định trong job_runtime nếu chưa tồn tại. */
 export async function ensureJobRuntimeRow(unit: SqlUnit, mode: string, namespace: string) {
   return unit.execute(
     'INSERT IGNORE INTO job_runtime (id,mode,namespace,updated_at) VALUES (?,?,?,UTC_TIMESTAMP(3))',
@@ -13,10 +15,12 @@ export async function ensureJobRuntimeRow(unit: SqlUnit, mode: string, namespace
   );
 }
 
+/** Lấy service_type của đơn hàng từ bảng orders theo orderId nội bộ. */
 export async function findOrderServiceType(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT service_type FROM orders WHERE id=?', [orderId]);
 }
 
+/** Lock (FOR UPDATE) và tìm bản ghi trong background_operations theo actor_id và command_key (idempotency). */
 export async function findOperationByCommandKeyForUpdate(
   unit: SqlUnit,
   actorId: string,
@@ -28,18 +32,22 @@ export async function findOperationByCommandKeyForUpdate(
   );
 }
 
+/** Lock (FOR UPDATE) và lấy version hiện tại của album trong bảng albums theo order_id. */
 export async function findAlbumVersionForUpdate(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT version FROM albums WHERE order_id=? FOR UPDATE', [orderId]);
 }
 
+/** Kiểm tra đơn hàng có background operation đang active=1 trong bảng background_operations hay không. */
 export async function findActiveOperationByOrder(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT id FROM background_operations WHERE order_id=? AND active=1', [orderId]);
 }
 
+/** Thêm mới một bản ghi vào bảng background_operations. */
 export async function insertBackgroundOperation(unit: SqlUnit, row: Record<string, unknown>) {
   return unit.insert('background_operations', row);
 }
 
+/** Tìm tối đa 100 operation pending đến hạn hoặc running hết hạn lease trong background_operations để đẩy vào queue. */
 export async function findPendingOrStaleOperations(unit: SqlUnit, namespace: string) {
   return unit.rows(
     "SELECT id,status,lease_token FROM background_operations WHERE namespace=? AND active=1 AND ((status='pending' AND next_attempt_at<=UTC_TIMESTAMP(3)) OR (status='running' AND locked_until<=UTC_TIMESTAMP(3))) ORDER BY next_attempt_at,id LIMIT 100",
@@ -47,6 +55,7 @@ export async function findPendingOrStaleOperations(unit: SqlUnit, namespace: str
   );
 }
 
+/** Đánh dấu operation trong background_operations thành failed (khớp status và lease_token) khi job BullMQ đã lỗi. */
 export async function markOperationFailedFromQueue(
   unit: SqlUnit,
   id: string,
@@ -59,6 +68,7 @@ export async function markOperationFailedFromQueue(
   );
 }
 
+/** Lock (FOR UPDATE) và claim quyền thực thi một operation hợp lệ trong background_operations với lease_token mới. */
 export async function claimOperationForExecution(
   unit: SqlUnit,
   value: string,
@@ -81,6 +91,7 @@ export async function claimOperationForExecution(
   return { ...current, id, attempts: current.attempts + 1 };
 }
 
+/** Gia hạn locked_until thêm 120 giây cho operation đang running khớp id và lease_token. */
 export async function renewOperationLease(unit: SqlUnit, id: string, token: string) {
   return unit.execute(
     "UPDATE background_operations SET locked_until=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 120 SECOND) WHERE id=? AND lease_token=? AND status='running' AND locked_until>UTC_TIMESTAMP(3)",
@@ -88,6 +99,7 @@ export async function renewOperationLease(unit: SqlUnit, id: string, token: stri
   );
 }
 
+/** Lấy danh sách URL thư mục Google Drive từ albums và album_folders theo order_id (lỗi 404 nếu chưa có album). */
 export async function findAlbumFolderUrls(unit: SqlUnit, orderId: string) {
   const album = await unit.one('SELECT id FROM albums WHERE order_id=?', [orderId]);
   if (!album) throw new SqlProblem(404, 'Chưa có album để đồng bộ.');
@@ -102,6 +114,7 @@ export async function findAlbumFolderUrls(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Đánh dấu operation trong background_operations thành succeeded khi lease_token và locked_until còn hiệu lực. */
 export async function completeOperationLease(
   unit: SqlUnit,
   id: string,
@@ -114,6 +127,7 @@ export async function completeOperationLease(
   );
 }
 
+/** Cập nhật operation trong background_operations sang failed (nếu terminal) hoặc pending để retry với next_attempt_at. */
 export async function failOrRetryOperation(
   unit: SqlUnit,
   id: string,
@@ -136,6 +150,7 @@ export async function failOrRetryOperation(
   );
 }
 
+/** Lấy background operation được tạo gần nhất của một đơn hàng từ bảng background_operations. */
 export async function findLatestOperationByOrderId(unit: SqlUnit, orderId: string) {
   return unit.one(
     'SELECT * FROM background_operations WHERE order_id=? ORDER BY created_at DESC,id DESC LIMIT 1',
@@ -143,6 +158,7 @@ export async function findLatestOperationByOrderId(unit: SqlUnit, orderId: strin
   );
 }
 
+/** Quy đổi external ID và lấy bản ghi background_operations kèm service_type từ bảng orders. */
 export async function findOperationWithServiceById(unit: SqlUnit, operationId: string) {
   const id = await unit.resolve('background_operations', operationId, ['backgroundoperations']);
   return unit.one(

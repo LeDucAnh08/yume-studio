@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   deleteFile,
@@ -25,6 +25,7 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024, files: 20 },
 });
 
+/** Khởi tạo router xử lý các endpoint đặt hàng và quản lý đơn in ảnh. */
 export function sqlPrintOrderRoutes() {
   const router = Router();
   router.use(sqlProtect);

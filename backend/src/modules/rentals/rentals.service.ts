@@ -10,7 +10,7 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { enqueueOrderStateEmail } from '../notifications/email.service';
 import { paymentRequestsForOrder } from '../payments/payments.dto';
@@ -91,10 +91,12 @@ import {
   voidPendingPaymentRequests,
 } from './rentals.repository';
 
+/** Kiểm tra điều kiện nghiệp vụ và ném SqlProblem nếu không thỏa mãn. */
 function assert(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
 
+/** Tự động chuyển đơn sang hoàn tất nếu đã trả đồ, chốt đối soát và thanh toán đủ. */
 const complete = (order: any) => {
   if (
     order.status === 'returned' &&
@@ -103,8 +105,10 @@ const complete = (order: any) => {
   )
     order.status = 'completed';
 };
+/** Tạo bản sao lưu trữ không chứa ID SQL nội bộ để đưa vào lịch sử. */
 const archive = (row: any) => ({ ...structuredClone(row), _sqlId: undefined });
 
+/** Tính số lượng tồn kho khả dụng của một mẫu và size trong khoảng ngày thuê. */
 export async function rentalStockAvailable(
   unit: SqlUnit,
   costumeId: string,
@@ -133,7 +137,7 @@ export async function rentalStockAvailable(
   );
 }
 
-/** Catalog read snapshot; confirmation continues to use the locked stock check above. */
+/** Đọc snapshot tồn kho khả dụng cho catalog; bước xác nhận đơn vẫn lock và kiểm tra lại bằng rentalStockAvailable. */
 export async function rentalCatalogStock(
   unit: SqlUnit,
   ids: string[],
@@ -171,6 +175,7 @@ export async function rentalCatalogStock(
   return result;
 }
 
+/** Kiểm tra tồn kho khả dụng cho toàn bộ dòng trang phục trong báo giá đơn thuê. */
 export async function ensureRentalStock(unit: SqlUnit, quote: any, excludeOrder?: string) {
   const days = integer(quote.turnaroundDays ?? 0, 'Ngày chuẩn bị', 0, 14),
     end = new Date(+calendarDay(quote.returnDate) + days * DAY);
@@ -196,6 +201,7 @@ export async function ensureRentalStock(unit: SqlUnit, quote: any, excludeOrder?
   }
 }
 
+/** Xác thực và chuẩn hóa danh sách dòng trang phục thuê từ dữ liệu đầu vào. */
 export async function rentalLines(unit: SqlUnit, input: unknown, quoted = false, daily = true) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 30)
     throw new SqlProblem(400, 'Cần 1–30 dòng trang phục/phụ kiện.');
@@ -229,6 +235,7 @@ export async function rentalLines(unit: SqlUnit, input: unknown, quoted = false,
   return lines;
 }
 
+/** Tải đầy đủ dữ liệu đơn thuê (báo giá, đối soát, thanh toán, reservation), kiểm tra quyền xem và hỗ trợ lock FOR UPDATE. */
 export async function loadRental(
   unit: SqlUnit,
   value: string,
@@ -332,6 +339,7 @@ export async function loadRental(
   };
 }
 
+/** Lưu mới hoặc cập nhật bản ghi báo giá và các dòng chi tiết của đơn thuê. */
 async function saveQuote(unit: SqlUnit, orderId: string, quote: any, current: boolean) {
   const row = {
     order_id: orderId,
@@ -368,6 +376,7 @@ async function saveQuote(unit: SqlUnit, orderId: string, quote: any, current: bo
   }
 }
 
+/** Đồng bộ toàn bộ thay đổi của đơn thuê, báo giá, đối soát, giữ chỗ và email thông báo xuống SQL. */
 export async function saveRental(unit: SqlUnit, order: any) {
   const id = order._sqlId;
   const previous =
@@ -542,6 +551,7 @@ export async function saveRental(unit: SqlUnit, order: any) {
   }
 }
 
+/** Xác nhận giữ hàng cho đơn thuê khi đã đồng ý báo giá và nhận đủ tiền cọc. */
 export async function confirmRentalOrder(unit: SqlUnit, order: any) {
   if (
     !order.quote?.acceptedAt ||
@@ -575,6 +585,7 @@ export async function confirmRentalOrder(unit: SqlUnit, order: any) {
   }
 }
 
+/** Rà soát lại khả năng giao hàng của các đơn thuê tự động đã xác nhận khi tồn kho thay đổi. */
 export async function auditRentalFulfillmentSql(unit: SqlUnit, costumeIds: string[]) {
   if (!costumeIds.length) return;
   const affected = await findConfirmedAutoRentalOrderIdsByCostumes(unit, costumeIds);
@@ -604,6 +615,7 @@ export async function auditRentalFulfillmentSql(unit: SqlUnit, costumeIds: strin
   }
 }
 
+/** Giải phóng giữ hàng các đơn thuê tự động quá hạn cọc và rà soát đơn quá hạn trả. */
 export async function expireRentalOrdersSql(now = new Date()) {
   return transaction(async (unit) => {
     const rows = await findExpiredAutoRentalOrderIds(unit, now);
@@ -625,6 +637,7 @@ export async function expireRentalOrdersSql(now = new Date()) {
   }, true);
 }
 
+/** Tạo đơn thuê tự động mới với idempotency key, hold hàng theo policy và tạo yêu cầu đặt cọc. */
 export async function createRentalSql(
   by: SqlActor,
   body: any,
@@ -772,6 +785,7 @@ export async function createRentalSql(
   );
 }
 
+/** Đối chiếu số lượng tốt, hỏng, mất khi nhận trả đồ và cập nhật tồn kho tương ứng. */
 async function returnStock(unit: SqlUnit, order: any, values: unknown) {
   assert(
     Array.isArray(values) && values.length === order.quote.lines.length,
@@ -810,6 +824,7 @@ async function returnStock(unit: SqlUnit, order: any, values: unknown) {
   return rows;
 }
 
+/** Xử lý command trên đơn thuê (báo giá, thanh toán, giao/trả, đối soát, đổi đơn) với idempotency và optimistic locking. */
 export async function rentalCommandSql(value: string, by: SqlActor, body: any, keyValue: unknown) {
   const key = commandKey(keyValue),
     action = body.action;
@@ -1323,6 +1338,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
   }, true);
 }
 
+/** Liệt kê danh sách đơn thuê trang phục có lọc theo trạng thái và phân trang. */
 export async function listRentals(by: SqlActor, query: Record<string, any>) {
   const page = integer(query.page ?? 1, 'Trang', 1, 100000),
     limit = integer(query.limit ?? 20, 'Số dòng', 1, 100),
@@ -1360,6 +1376,7 @@ export async function listRentals(by: SqlActor, query: Record<string, any>) {
   });
 }
 
+/** Lấy chi tiết một đơn thuê trang phục sau khi kiểm tra hết hạn giữ hàng. */
 export async function getRentalById(by: SqlActor, rentalId: string) {
   await runThrottledExpiry('rental-orders', () => expireRentalOrdersSql());
   return readSql(async (unit) => rentalDto(unit, await loadRental(unit, rentalId, by), by));

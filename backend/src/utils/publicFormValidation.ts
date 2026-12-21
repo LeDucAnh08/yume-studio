@@ -1,7 +1,9 @@
 const phonePattern = /^(?:0[1-9]\d{8}|\+84[1-9]\d{8})$/;
+/** Kiểm tra chuỗi hợp lệ theo độ dài max và tùy chọn required (không cho toàn khoảng trắng). */
 const isText = (value: unknown, max: number, required = false) =>
   (value === undefined && !required) ||
   (typeof value === 'string' && value.length <= max && (!required || !!value.trim()));
+/** Validate payload đăng ký thông tin học sinh từ public form (tên, giới tính, số đo, trang phục), trả lỗi nếu sai. */
 export function publicStudentError(body: Record<string, unknown>) {
   if (!isText(body.name, 100, true))
     return 'Họ tên phải có từ 1 đến 100 ký tự và không chỉ gồm khoảng trắng.';
@@ -24,6 +26,7 @@ export function publicStudentError(body: Record<string, unknown>) {
   )
     return 'Danh sách trang phục không hợp lệ. Vui lòng tải lại biểu mẫu.';
 }
+/** Validate payload đánh giá từ public form (rating 1–5 sao, nhận xét ekip/album, SĐT), trả lỗi nếu sai. */
 export function publicFeedbackError(body: Record<string, unknown>) {
   for (const [key, label] of [
     ['crewFeedback', 'ekip'],

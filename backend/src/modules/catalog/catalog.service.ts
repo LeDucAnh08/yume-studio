@@ -10,7 +10,7 @@ import {
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest } from '../../mysql/commands';
 import { readCostumeInput, type CostumeInventoryInput } from '../../utils/costumeInput';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import {
   conceptDto,
   conceptImage,
@@ -80,6 +80,7 @@ export interface PrintGiftConfig {
   validDays?: number | null;
 }
 
+/** Tạo cấu hình mặc định cho quyền lợi ảnh in được tặng. */
 const defaultPrintGift = (): PrintGiftConfig => ({
   enabled: false,
   quantity: 0,
@@ -90,9 +91,11 @@ const defaultPrintGift = (): PrintGiftConfig => ({
   validDays: null,
 });
 
+/** Trích xuất và giới hạn độ dài chuỗi văn bản tùy chọn cho cấu hình ảnh in tặng. */
 const giftTextField = (value: unknown, max: number) =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 
+/** Validate và parse payload cấu hình quyền lợi ảnh in tặng (ném 400 nếu sai kiểu hoặc vượt giới hạn). */
 export function parsePrintGift(raw: unknown): PrintGiftConfig | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -137,6 +140,7 @@ export function parsePrintGift(raw: unknown): PrintGiftConfig | undefined {
   };
 }
 
+/** Tải gói dịch vụ concept theo ID, chặn mã legacy concept_details không còn là bản hiện hành (ném 404/409). */
 export async function loadConceptPackage(unit: SqlUnit, value: unknown, active = true) {
   const id = await resolveConceptId(unit, value, ['concept_details', 'concepts']);
   const row = await findConceptById(unit, id, active);
@@ -152,6 +156,7 @@ export async function loadConceptPackage(unit: SqlUnit, value: unknown, active =
   return { row, pkg: await conceptPackageDto(unit, row) };
 }
 
+/** Đảm bảo tồn kho condition='good' mới không thấp hơn peak hold đang giữ hoặc tồn kho cũ khi còn lịch chưa đối soát (ném 409). */
 async function protectInventory(unit: SqlUnit, id: string, next: CostumeInventoryInput[]) {
   const today = vietnamDate(new Date());
   const reservations = await findActiveCostumeReservations(unit, id, today);
@@ -187,6 +192,7 @@ async function protectInventory(unit: SqlUnit, id: string, next: CostumeInventor
   }
 }
 
+/** Validate các trường nội dung chi tiết (introduction, studioSupport, delivery, decor, showcase, printGift) và gộp vào content. */
 function validateConceptContent(body: Record<string, any>, content: Record<string, any>) {
   if (body.introduction !== undefined) content.introduction = text(body.introduction, 1000, false);
   if (body.studioSupport !== undefined) {
@@ -228,10 +234,12 @@ function validateConceptContent(body: Record<string, any>, content: Record<strin
   return content;
 }
 
+/** Lấy danh sách tất cả loại trang phục. */
 export async function listCostumeTypes() {
   return readSql(costumeTypes);
 }
 
+/** Tạo mới hoặc cập nhật loại trang phục trong transaction (chỉ role 1, ném 404 nếu không tìm thấy khi sửa). */
 export async function saveCostumeType(
   currentActor: SqlActor,
   editing: boolean,
@@ -263,6 +271,7 @@ export async function saveCostumeType(
   });
 }
 
+/** Xóa loại trang phục theo ID trong transaction (chỉ role 1). */
 export async function deleteCostumeType(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -271,10 +280,12 @@ export async function deleteCostumeType(currentActor: SqlActor, paramId: string)
   }, true);
 }
 
+/** Lấy danh sách tất cả trang phục kèm tồn kho. */
 export async function listCostumes() {
   return readSql(async (unit) => costumesDto(unit, await findAllCostumes(unit)));
 }
 
+/** Tạo mới hoặc cập nhật trang phục và tồn kho trong transaction (chỉ role 1, chặn đổi loại khi đang dùng và chặn giảm tồn dưới mức đang giữ). */
 export async function saveCostume(
   currentActor: SqlActor,
   editing: boolean,
@@ -335,6 +346,7 @@ export async function saveCostume(
   }, true);
 }
 
+/** Xóa trang phục và tồn kho nếu chưa phát sinh giữ chỗ trong costume_reservations (chỉ role 1, ném 409/404). */
 export async function deleteCostume(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -346,12 +358,14 @@ export async function deleteCostume(currentActor: SqlActor, paramId: string) {
   }, true);
 }
 
+/** Lấy danh sách tất cả gói chụp kỷ yếu. */
 export async function listPackages() {
   return readSql(async (unit) =>
     Promise.all((await findAllPackages(unit)).map((row) => packageDto(unit, row, false))),
   );
 }
 
+/** Lấy thông tin chi tiết một gói chụp kỷ yếu theo ID (ném 404 nếu không tìm thấy). */
 export async function getPackageById(paramId: string) {
   return readSql(async (unit) => {
     const id = await resolvePackageId(unit, paramId),
@@ -361,6 +375,7 @@ export async function getPackageById(paramId: string) {
   });
 }
 
+/** Tạo mới hoặc cập nhật gói chụp kỷ yếu và danh sách loại trang phục đi kèm trong transaction (chỉ role 1). */
 export async function savePackage(
   currentActor: SqlActor,
   editing: boolean,
@@ -428,6 +443,7 @@ export async function savePackage(
   }, true);
 }
 
+/** Xóa gói chụp kỷ yếu nếu chưa gắn với yearbook_orders hoặc schedules (chỉ role 1, ném 409 nếu đang dùng). */
 export async function deletePackage(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
@@ -442,12 +458,14 @@ export async function deletePackage(currentActor: SqlActor, paramId: string) {
   }, true);
 }
 
+/** Lấy toàn bộ danh mục concept và gói dịch vụ concept. */
 export async function listConceptsCatalog(manage: boolean) {
   return readSql(async (unit) =>
     conceptsCatalogDto(unit, await findConceptsCatalogRows(unit, manage), manage),
   );
 }
 
+/** Tạo mới hoặc cập nhật concept/gói dịch vụ concept (kind='concept'|'package') với idempotency và optimistic locking theo version. */
 export async function saveConceptCatalogItem(
   currentActor: SqlActor,
   kind: string,

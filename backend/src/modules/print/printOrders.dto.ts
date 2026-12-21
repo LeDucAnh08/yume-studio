@@ -47,9 +47,12 @@ export const PRINT_STATUS_TRANSITIONS: Record<PrintOrderStatus, readonly PrintOr
   cancelled: [],
 };
 
+/** Kiểm tra người dùng có vai trò quản trị viên hay không. */
 const isAdmin = (a: SqlActor) => a.roles.some((r) => r === 1);
+/** Kiểm tra người dùng có vai trò quản trị viên hoặc Sale hay không. */
 const isStaff = (a: SqlActor) => a.roles.some((r) => [1, 7].includes(r));
 
+/** Chuyển đổi bản ghi thanh toán đơn in sang DTO kèm trạng thái và mã VietQR. */
 export async function sqlPrintPaymentDto(unit: SqlUnit, row: Record<string, any>) {
   let active = false;
   let sandboxUi = false;
@@ -104,6 +107,7 @@ export async function sqlPrintPaymentDto(unit: SqlUnit, row: Record<string, any>
   };
 }
 
+/** Chuyển đổi bản ghi đơn in cùng các quan hệ liên kết sang DTO chi tiết. */
 export async function sqlPrintOrderDto(unit: SqlUnit, order: Record<string, any>, a: SqlActor) {
   const extId = await unit.external('print_orders', String(order.id), 'print_orders');
   const { clientRow, createdByRow, assignedRow, items, history, shipping, payments } =
@@ -251,6 +255,7 @@ export async function sqlPrintOrderDto(unit: SqlUnit, order: Record<string, any>
   };
 }
 
+/** Chuẩn hóa thông tin quyền lợi ảnh in tặng cho album context của đơn chụp (từ DB hoặc snapshot gói). */
 export async function albumContextEntitlementDto(
   unit: SqlUnit,
   entitlement: Record<string, any> | null,
@@ -302,6 +307,7 @@ export async function albumContextEntitlementDto(
   return null;
 }
 
+/** Chuyển đổi bản ghi quyền lợi ảnh in tặng sang DTO. */
 export async function printGiftEntitlementDto(unit: SqlUnit, row: Record<string, any>) {
   return {
     _id: await unit.external('print_gift_entitlements', String(row.id), 'print_gift_entitlements'),
@@ -326,6 +332,7 @@ export async function printGiftEntitlementDto(unit: SqlUnit, row: Record<string,
   };
 }
 
+/** Tạo DTO trả về thông tin tệp ảnh in vừa tải lên. */
 export function printUploadedFileDto(
   fileId: string,
   originalName: string,

@@ -1,5 +1,6 @@
 import type { SqlUnit } from '../../mysql/database';
 
+/** Kiểm tra studio có đơn chụp concept nào bị trùng khung giờ (kèm buffer 60 phút) hay không. */
 export async function hasOverlappingStudioConceptOrder(
   unit: SqlUnit,
   start: Date,
@@ -12,6 +13,7 @@ export async function hasOverlappingStudioConceptOrder(
   );
 }
 
+/** Kiểm tra thợ chụp có lịch báo bận trùng với khoảng thời gian yêu cầu hay không. */
 export async function hasPhotographerUnavailability(
   unit: SqlUnit,
   userId: string,
@@ -24,6 +26,7 @@ export async function hasPhotographerUnavailability(
   );
 }
 
+/** Kiểm tra nhân sự có lịch chụp chính thức bị xung đột trong khoảng buffer hay không. */
 export async function hasConflictingScheduleForUser(
   unit: SqlUnit,
   userId: string,
@@ -39,6 +42,7 @@ export async function hasConflictingScheduleForUser(
   );
 }
 
+/** Kiểm tra nhân sự có lượt giữ chỗ ekip đang hiệu lực bị trùng khung giờ hay không. */
 export async function hasConflictingOrderCrewHold(
   unit: SqlUnit,
   userId: string,
@@ -52,6 +56,7 @@ export async function hasConflictingOrderCrewHold(
   );
 }
 
+/** Tìm danh sách thợ chụp đã duyệt công khai và hỗ trợ concept được chỉ định. */
 export async function findPublishedConceptPhotographers(unit: SqlUnit, conceptId: string) {
   return unit.rows(
     "SELECT u.id,u.name,u.username,p.id AS profile_id,c.id AS content_id,c.content FROM users u JOIN photographer_profiles p ON p.photographer_id=u.id JOIN photographer_concepts a ON a.profile_id=p.id JOIN photographer_profile_contents c ON c.id=p.published_content_id AND c.profile_id=p.id WHERE u.role_id=3 AND u.is_active=1 AND p.published=1 AND c.state IN ('approved','legacy_published') AND a.concept_id=? ORDER BY u.id",
@@ -59,6 +64,7 @@ export async function findPublishedConceptPhotographers(unit: SqlUnit, conceptId
   );
 }
 
+/** Lấy các khung giờ studio đã có đơn concept bận trong khoảng thời gian truy vấn. */
 export async function findBusyStudioConceptOrders(
   unit: SqlUnit,
   paddedStart: Date,
@@ -70,6 +76,7 @@ export async function findBusyStudioConceptOrders(
   );
 }
 
+/** Lấy danh sách khoảng thời gian báo bận của các thợ chụp trong phạm vi ngày. */
 export async function findPhotographersUnavailabilityInRange(
   unit: SqlUnit,
   ids: string[],
@@ -83,6 +90,7 @@ export async function findPhotographersUnavailabilityInRange(
   );
 }
 
+/** Lấy lịch chụp chính thức của danh sách nhân sự trong khoảng thời gian truy vấn. */
 export async function findSchedulesForUsersInRange(
   unit: SqlUnit,
   ids: string[],
@@ -98,6 +106,7 @@ export async function findSchedulesForUsersInRange(
   );
 }
 
+/** Lấy các lượt giữ chỗ ekip đang hiệu lực của danh sách nhân sự trong khoảng thời gian. */
 export async function findOrderCrewHoldsForUsersInRange(
   unit: SqlUnit,
   ids: string[],
@@ -111,6 +120,7 @@ export async function findOrderCrewHoldsForUsersInRange(
   );
 }
 
+/** Lấy ảnh portfolio được phép hiển thị của concept theo danh sách nội dung hồ sơ. */
 export async function findPermittedPortfolioImagesForContents(
   unit: SqlUnit,
   contentIds: any[],
@@ -122,6 +132,7 @@ export async function findPermittedPortfolioImagesForContents(
   );
 }
 
+/** Lấy ảnh portfolio được phép hiển thị của concept theo hồ sơ đã xuất bản của thợ. */
 export async function findPermittedPortfolioImagesForProfile(
   unit: SqlUnit,
   profileId: any,
@@ -133,6 +144,7 @@ export async function findPermittedPortfolioImagesForProfile(
   );
 }
 
+/** Tìm trang phục loại quần áo thuộc danh mục cho phép của concept. */
 export async function findConceptClothingCostume(
   unit: SqlUnit,
   costumeSqlId: string,
@@ -144,6 +156,7 @@ export async function findConceptClothingCostume(
   );
 }
 
+/** Truy vấn bản ghi orders JOIN concept_orders theo ID (hỗ trợ lock FOR UPDATE). */
 export async function findConceptOrderRow(unit: SqlUnit, id: string, lock = false) {
   return unit.one(
     `SELECT o.*,c.*,CAST(o.id AS CHAR) AS id FROM orders o JOIN concept_orders c ON c.order_id=o.id WHERE o.id=? AND o.service_type='concept'${lock ? ' FOR UPDATE' : ''}`,
@@ -151,6 +164,7 @@ export async function findConceptOrderRow(unit: SqlUnit, id: string, lock = fals
   );
 }
 
+/** Lấy danh sách nhân sự đã được phân công chính thức cho đơn hàng. */
 export async function findAssignedOrderCrew(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT user_id,role FROM order_crew WHERE order_id=? AND phase='assigned' ORDER BY id",
@@ -158,10 +172,12 @@ export async function findAssignedOrderCrew(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Tìm mã lịch chụp gắn với đơn hàng. */
 export async function findScheduleIdByOrderId(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT id FROM schedules WHERE order_id=?', [orderId]);
 }
 
+/** Lấy thông tin số đo trang phục của những người tham gia chụp concept. */
 export async function findConceptParticipants(unit: SqlUnit, orderId: string) {
   return unit.rows(
     'SELECT size,height_cm,weight_kg FROM concept_participants WHERE order_id=? ORDER BY position,id',
@@ -169,6 +185,7 @@ export async function findConceptParticipants(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Tổng hợp danh sách trang phục và số lượng đã giữ cho đơn concept. */
 export async function findConceptCostumeReservations(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT costume_id,size,MAX(quantity) AS quantity,MAX(name_snapshot) AS name FROM costume_reservations WHERE order_id=? AND phase IN ('concept','schedule') GROUP BY costume_id,size",
@@ -176,28 +193,34 @@ export async function findConceptCostumeReservations(unit: SqlUnit, orderId: str
   );
 }
 
+/** Lấy toàn bộ giao dịch thanh toán và hoàn tiền của đơn hàng theo thứ tự thời gian. */
 export async function findOrderPayments(unit: SqlUnit, orderId: string) {
   return unit.rows('SELECT * FROM payments WHERE order_id=? ORDER BY received_at,id', [orderId]);
 }
 
+/** Lấy lịch sử sự kiện của đơn hàng theo thứ tự thời gian. */
 export async function findOrderEvents(unit: SqlUnit, orderId: string) {
   return unit.rows('SELECT * FROM order_events WHERE order_id=? ORDER BY occurred_at,id', [
     orderId,
   ]);
 }
 
+/** Lấy tên hiển thị và tên đăng nhập của người dùng theo mã người dùng. */
 export async function findUserDisplayName(unit: SqlUnit, userId: string) {
   return unit.one('SELECT name,username FROM users WHERE id=?', [userId]);
 }
 
+/** Lấy trạng thái và khung giờ trước đó của đơn concept để so sánh thay đổi. */
 export async function findPreviousConceptOrderState(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT status,start_at,end_at FROM concept_orders WHERE order_id=?', [orderId]);
 }
 
+/** Cập nhật version và updated_at mới nhất trong bảng orders. */
 export async function updateOrderVersion(unit: SqlUnit, orderId: string, version: number) {
   await unit.update('orders', 'id', orderId, { version, updated_at: new Date() });
 }
 
+/** Cập nhật các trường trạng thái và thông tin đặt lịch của đơn concept. */
 export async function updateConceptOrderState(
   unit: SqlUnit,
   orderId: string,
@@ -206,6 +229,7 @@ export async function updateConceptOrderState(
   await unit.update('concept_orders', 'order_id', orderId, fields);
 }
 
+/** Cập nhật hoặc thêm mới nhân sự hậu kỳ (editor) được phân công cho đơn concept. */
 export async function upsertConceptEditorCrew(unit: SqlUnit, orderId: string, editorSqlId: string) {
   await unit.execute(
     "DELETE FROM order_crew WHERE order_id=? AND phase='assigned' AND role='editor' AND user_id<>?",
@@ -217,6 +241,7 @@ export async function upsertConceptEditorCrew(unit: SqlUnit, orderId: string, ed
   );
 }
 
+/** Cập nhật thông tin lịch chụp gắn với đơn concept. */
 export async function updateConceptSchedule(
   unit: SqlUnit,
   scheduleId: string,
@@ -225,6 +250,7 @@ export async function updateConceptSchedule(
   await unit.update('schedules', 'id', scheduleId, fields);
 }
 
+/** Cập nhật lại khung giờ làm việc của thợ chụp trong bảng phân công ekip. */
 export async function updatePhotographerCrewWindow(
   unit: SqlUnit,
   orderId: string,
@@ -237,6 +263,7 @@ export async function updatePhotographerCrewWindow(
   );
 }
 
+/** Cập nhật ngày nhận/trả, trạng thái và lịch chụp cho các bản ghi giữ trang phục concept. */
 export async function updateConceptCostumeReservations(
   unit: SqlUnit,
   orderId: string,
@@ -252,14 +279,17 @@ export async function updateConceptCostumeReservations(
   );
 }
 
+/** Thêm một bản ghi sự kiện mới vào lịch sử đơn hàng. */
 export async function insertOrderEvent(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('order_events', fields);
 }
 
+/** Tạo lịch chụp mới khi đơn concept được xác nhận. */
 export async function insertConfirmedConceptSchedule(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('schedules', fields);
 }
 
+/** Thêm thợ chụp chính vào lịch chụp vừa tạo. */
 export async function insertScheduleCrewLead(unit: SqlUnit, scheduleId: string, userId: string) {
   await unit.execute("INSERT INTO schedule_crew (schedule_id,user_id,role) VALUES (?,?,'lead')", [
     scheduleId,
@@ -267,6 +297,7 @@ export async function insertScheduleCrewLead(unit: SqlUnit, scheduleId: string, 
   ]);
 }
 
+/** Gắn trang phục được sử dụng vào lịch chụp. */
 export async function insertScheduleCostume(unit: SqlUnit, scheduleId: string, costumeId: string) {
   await unit.execute('INSERT INTO schedule_costumes (schedule_id,costume_id) VALUES (?,?)', [
     scheduleId,
@@ -274,6 +305,7 @@ export async function insertScheduleCostume(unit: SqlUnit, scheduleId: string, c
   ]);
 }
 
+/** Tìm mã các đơn concept đang chờ cọc nhưng đã quá hạn giữ chỗ. */
 export async function findExpiredConceptOrderIds(unit: SqlUnit, now: Date) {
   return unit.rows(
     "SELECT order_id FROM concept_orders WHERE status='awaiting_deposit' AND reservation_status='held' AND reservation_expires_at<=?",
@@ -281,6 +313,7 @@ export async function findExpiredConceptOrderIds(unit: SqlUnit, now: Date) {
   );
 }
 
+/** Hủy hiệu lực toàn bộ yêu cầu thanh toán đang chờ của đơn hàng. */
 export async function voidPendingPaymentRequests(unit: SqlUnit, orderId: string) {
   await unit.execute(
     "UPDATE payment_requests SET status='void' WHERE order_id=? AND status='pending'",
@@ -288,6 +321,7 @@ export async function voidPendingPaymentRequests(unit: SqlUnit, orderId: string)
   );
 }
 
+/** Tìm và lock (FOR UPDATE) đơn concept đã tạo trước đó theo idempotency key của khách hàng. */
 export async function findPriorConceptOrderByKey(unit: SqlUnit, clientId: string, key: string) {
   return unit.one(
     "SELECT id,creation_fingerprint FROM orders WHERE client_id=? AND service_type='concept' AND creation_key=? FOR UPDATE",
@@ -295,10 +329,12 @@ export async function findPriorConceptOrderByKey(unit: SqlUnit, clientId: string
   );
 }
 
+/** Lấy email và trạng thái xác minh email của người dùng. */
 export async function findUserEmailVerification(unit: SqlUnit, userId: string) {
   return unit.one('SELECT email,email_verified_at FROM users WHERE id=?', [userId]);
 }
 
+/** Đếm số đơn concept đang chờ cọc còn hạn giữ chỗ của khách hàng. */
 export async function countActivePendingConceptOrders(unit: SqlUnit, clientId: string) {
   return unit.one<{ count: string }>(
     "SELECT COUNT(*) AS count FROM concept_orders c JOIN orders o ON o.id=c.order_id WHERE o.client_id=? AND c.status='awaiting_deposit' AND c.reservation_status='held' AND c.reservation_expires_at>UTC_TIMESTAMP(3)",
@@ -306,10 +342,12 @@ export async function countActivePendingConceptOrders(unit: SqlUnit, clientId: s
   );
 }
 
+/** Tạo bản ghi gốc trong bảng orders cho đơn concept mới. */
 export async function insertConceptOrderBase(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('orders', fields);
 }
 
+/** Lưu thông tin chi tiết đơn concept vào bảng concept_orders với trạng thái chờ cọc. */
 export async function insertConceptOrderDetail(
   unit: SqlUnit,
   orderId: string,
@@ -340,24 +378,29 @@ export async function insertConceptOrderDetail(
   );
 }
 
+/** Lưu phân công thợ chụp ban đầu cho đơn concept. */
 export async function insertConceptPhotographerCrew(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('order_crew', fields);
 }
 
+/** Thêm thông tin số đo của một người tham gia chụp concept. */
 export async function insertConceptParticipant(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('concept_participants', fields);
 }
 
+/** Tạo bản ghi giữ chỗ trang phục cho đơn concept. */
 export async function insertConceptCostumeReservation(unit: SqlUnit, fields: Record<string, any>) {
   return unit.insert('costume_reservations', fields);
 }
 
+/** Lock (FOR UPDATE) và kiểm tra thợ chụp (role_id=3) đang active theo ID. */
 export async function lockActivePhotographerById(unit: SqlUnit, userId: string) {
   return unit.one('SELECT id FROM users WHERE id=? AND role_id=3 AND is_active=1 FOR UPDATE', [
     userId,
   ]);
 }
 
+/** Tính tổng số tiền thực thu ròng đã thanh toán cho đơn hàng. */
 export async function sumNetPaymentsForOrder(unit: SqlUnit, orderId: string) {
   return unit.one<{ net: string }>(
     "SELECT COALESCE(SUM(CASE WHEN kind='refund' THEN -amount ELSE amount END),0) AS net FROM payments WHERE order_id=?",
@@ -365,6 +408,7 @@ export async function sumNetPaymentsForOrder(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Lock (FOR UPDATE) và lấy yêu cầu thanh toán balance đang pending mới nhất của đơn hàng. */
 export async function lockLatestPendingBalanceRequest(unit: SqlUnit, orderId: string) {
   return unit.one(
     "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
@@ -372,10 +416,12 @@ export async function lockLatestPendingBalanceRequest(unit: SqlUnit, orderId: st
   );
 }
 
+/** Đánh dấu hủy hiệu lực một yêu cầu thanh toán theo mã. */
 export async function voidPaymentRequest(unit: SqlUnit, id: string) {
   await unit.update('payment_requests', 'id', id, { status: 'void' });
 }
 
+/** Lock (FOR UPDATE) một payment_request kèm tổng số tiền đã thu của yêu cầu đó. */
 export async function lockPaymentRequestWithReceived(
   unit: SqlUnit,
   requestId: string,
@@ -387,6 +433,7 @@ export async function lockPaymentRequestWithReceived(
   );
 }
 
+/** Cập nhật mã yêu cầu thanh toán mới cho các yêu cầu chỉnh sửa liên quan. */
 export async function updateRevisionPaymentRequestId(
   unit: SqlUnit,
   orderId: string,
@@ -399,10 +446,12 @@ export async function updateRevisionPaymentRequestId(
   );
 }
 
+/** Lock (FOR UPDATE) và lấy thông tin chứng từ SePay theo ID. */
 export async function lockSepayReceiptById(unit: SqlUnit, id: string) {
   return unit.one('SELECT * FROM sepay_receipts WHERE id=? FOR UPDATE', [id]);
 }
 
+/** Cập nhật các trường đối soát của chứng từ SePay. */
 export async function updateSepayReceiptFields(
   unit: SqlUnit,
   id: string,
@@ -411,6 +460,7 @@ export async function updateSepayReceiptFields(
   await unit.update('sepay_receipts', 'id', id, fields);
 }
 
+/** Đưa album đang chờ thanh toán thêm ảnh trở lại hàng đợi xử lý. */
 export async function requeueAwaitingExtraAlbum(unit: SqlUnit, orderId: string) {
   await unit.execute(
     "UPDATE albums SET status='queued',version=version+1 WHERE order_id=? AND status='awaiting_extra'",
@@ -418,6 +468,7 @@ export async function requeueAwaitingExtraAlbum(unit: SqlUnit, orderId: string) 
   );
 }
 
+/** Đánh dấu yêu cầu chỉnh sửa đã được thanh toán theo mã yêu cầu thu tiền. */
 export async function markRevisionRequestPaidByPayment(
   unit: SqlUnit,
   orderId: string,
@@ -429,6 +480,7 @@ export async function markRevisionRequestPaidByPayment(
   );
 }
 
+/** Đếm tổng số đơn concept thỏa mãn điều kiện lọc. */
 export async function countConceptOrders(unit: SqlUnit, where: string, params: unknown[]) {
   return unit.one<{ count: string }>(
     `SELECT COUNT(*) AS count FROM orders o JOIN concept_orders c ON c.order_id=o.id WHERE ${where}`,
@@ -436,6 +488,7 @@ export async function countConceptOrders(unit: SqlUnit, where: string, params: u
   );
 }
 
+/** Lấy danh sách mã đơn concept phân trang theo điều kiện lọc. */
 export async function findConceptOrderIds(
   unit: SqlUnit,
   where: string,
@@ -449,12 +502,14 @@ export async function findConceptOrderIds(
   );
 }
 
+/** Lấy danh sách toàn bộ thợ chụp đang hoạt động trong hệ thống. */
 export async function findActivePhotographers(unit: SqlUnit) {
   return unit.rows(
     'SELECT id,name,username FROM users WHERE role_id=3 AND is_active=1 ORDER BY id',
   );
 }
 
+/** Lấy danh sách mã đơn concept đang giữ chỗ còn hiệu lực để hiển thị lên lịch. */
 export async function findActiveConceptCalendarHoldOrderIds(
   unit: SqlUnit,
   isOp: boolean,
@@ -470,6 +525,7 @@ export async function findActiveConceptCalendarHoldOrderIds(
   );
 }
 
+/** Lấy danh sách trang phục loại quần áo phù hợp với concept. */
 export async function findConceptClothingCostumes(unit: SqlUnit, conceptId: string | number) {
   return unit.rows(
     "SELECT DISTINCT c.id,c.name FROM costumes c JOIN concept_costume_types t ON t.costume_type_id=c.costume_type_id WHERE t.concept_id=? AND c.item_kind='clothing' ORDER BY c.id",
@@ -477,6 +533,7 @@ export async function findConceptClothingCostumes(unit: SqlUnit, conceptId: stri
   );
 }
 
+/** Thống kê số lượng tồn kho tình trạng tốt theo từng size của trang phục. */
 export async function findGoodCostumeInventorySizes(unit: SqlUnit, costumeId: string | number) {
   return unit.rows(
     "SELECT size,SUM(quantity) AS quantity FROM costume_inventory WHERE costume_id=? AND `condition`='good' GROUP BY size",

@@ -1,6 +1,6 @@
 import { entityId, integer, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import type { PrintCatalogLookup } from './printPricing';
 import { storePrintCatalogImage } from './printStorage';
 import { optionDto } from './printCatalog.dto';
@@ -50,11 +50,13 @@ export const DEFAULT_PRINT_CATALOG = {
   ],
 } as const;
 
+/** Validate loại danh mục in từ tham số; ném lỗi 404 nếu không thuộc danh mục hợp lệ. */
 function parseKind(raw: string): PrintCatalogKind {
   if (!(raw in TABLES)) throw new SqlProblem(404, 'Không có danh mục sản phẩm in này.');
   return raw as PrintCatalogKind;
 }
 
+/** Validate và cắt tối đa 500 ký tự cho URL ảnh minh họa (chỉ nhận ảnh upload nội bộ hoặc HTTPS). */
 function safeImageUrl(raw: unknown) {
   if (raw === undefined || raw === null || raw === '') return '';
   if (typeof raw !== 'string') throw new SqlProblem(400, 'Đường dẫn ảnh minh họa không hợp lệ.');
@@ -68,6 +70,7 @@ function safeImageUrl(raw: unknown) {
   throw new SqlProblem(400, 'Chỉ nhận ảnh minh họa tải lên hoặc URL HTTPS.');
 }
 
+/** Khởi tạo dữ liệu mặc định cho các bảng danh mục in nếu còn trống. */
 export async function ensureSqlPrintCatalog(unit: SqlUnit) {
   const now = new Date();
   for (const kind of ['materials', 'sizes', 'frames', 'glasses'] as const) {
@@ -90,10 +93,12 @@ export async function ensureSqlPrintCatalog(unit: SqlUnit) {
   }
 }
 
+/** Tải dữ liệu tra cứu danh mục in phục vụ tính báo giá. */
 export async function loadSqlPrintCatalogLookup(unit: SqlUnit): Promise<PrintCatalogLookup> {
   return loadSqlPrintCatalogLookupRows(unit);
 }
 
+/** Khởi tạo dữ liệu mặc định nếu trống và trả về toàn bộ danh mục in (chỉ Admin xem được mục đã tắt). */
 export async function getPrintCatalog(currentActor: SqlActor, includeInactiveRequested: boolean) {
   const includeInactive = currentActor.roles.some((r) => r === 1) && includeInactiveRequested;
   return transaction(async (unit) => {
@@ -112,10 +117,12 @@ export async function getPrintCatalog(currentActor: SqlActor, includeInactiveReq
   });
 }
 
+/** Lưu tệp ảnh minh họa danh mục in và trả về đường dẫn truy cập. */
 export async function uploadPrintCatalogImage(file: Express.Multer.File) {
   return storePrintCatalogImage(file);
 }
 
+/** Tạo mới hoặc cập nhật một tùy chọn trong danh mục sản phẩm in. */
 export async function savePrintCatalogOption(
   currentActor: SqlActor,
   editing: boolean,
@@ -191,6 +198,7 @@ export async function savePrintCatalogOption(
   }, true);
 }
 
+/** Xóa mềm một tùy chọn trong danh mục sản phẩm in. */
 export async function deletePrintCatalogOption(
   currentActor: SqlActor,
   rawKind: string,

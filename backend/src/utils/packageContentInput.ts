@@ -1,5 +1,6 @@
 import type { PackageDetailsInput } from '../types/packageContent';
 
+/** Kiểm tra giá trị là object hợp lệ (không phải null/array) và ép kiểu, ném Error nếu sai. */
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Nội dung gói không hợp lệ.');
@@ -7,6 +8,7 @@ const record = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
+/** Kiểm tra chuỗi văn bản không chứa ký tự điều khiển và không vượt quá giới hạn. */
 const text = (value: unknown, max = 4000): string => {
   if (value === undefined) return '';
   if (typeof value !== 'string' || value.length > max || /[\u0000-\u0008]/.test(value)) {
@@ -15,6 +17,7 @@ const text = (value: unknown, max = 4000): string => {
   return value.trim();
 };
 
+/** Đọc và chuyển đổi danh sách các dòng dữ liệu với số lượng tối đa cho phép. */
 const rows = <T>(value: unknown, parse: (row: unknown) => T, max = 30): T[] => {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max) {
@@ -23,12 +26,14 @@ const rows = <T>(value: unknown, parse: (row: unknown) => T, max = 30): T[] => {
   return value.map(parse);
 };
 
+/** Kiểm tra trường văn bản bắt buộc không được để trống. */
 const required = (value: unknown, label: string, max = 200): string => {
   const result = text(value, max);
   if (!result) throw new Error(`Vui lòng nhập ${label}.`);
   return result;
 };
 
+/** Validate payload nội dung gói dịch vụ (version, các mục details và đối chiếu gallery với filesCount ảnh upload). */
 export function readPackageContent(raw: unknown, filesCount: number) {
   const body = record(raw);
   if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) {

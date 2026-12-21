@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   calendar,
@@ -12,6 +12,7 @@ import {
   removeSchedule,
 } from './staffSchedules.controller';
 
+/** Khởi tạo router quản lý lịch chụp và lịch cá nhân của thợ chụp. */
 export function scheduleRoutes() {
   const schedules = Router();
   schedules.use(sqlProtect);

@@ -23,6 +23,7 @@ export const limits = {
 };
 export const sections = { approach: 4, audience: 4, milestones: 6 };
 
+/** Trích xuất toàn bộ URL ảnh đại diện, ảnh bìa và ảnh tác phẩm từ nội dung portfolio. */
 export function contentImages(content: Record<string, any>) {
   return [
     content.portraitUrl,
@@ -31,6 +32,7 @@ export function contentImages(content: Record<string, any>) {
   ].filter(Boolean) as string[];
 }
 
+/** Lấy danh sách DTO các concept đã phân công cho hồ sơ thợ chụp ảnh. */
 export async function assignedConcepts(unit: SqlUnit, profileId: string) {
   const rows = await findAssignedConceptRows(unit, profileId);
   return Promise.all(
@@ -43,6 +45,7 @@ export async function assignedConcepts(unit: SqlUnit, profileId: string) {
   );
 }
 
+/** Tải bản ghi nội dung portfolio kèm danh sách ảnh tác phẩm và giá trị mặc định. */
 export async function contentRow(
   unit: SqlUnit,
   id: string,
@@ -66,6 +69,7 @@ export async function contentRow(
   return { ...row, content };
 }
 
+/** Tổng hợp trạng thái nháp, chờ duyệt và bản công khai hiện tại của portfolio thợ. */
 export async function portfolioState(unit: SqlUnit, owner: string) {
   const profile = await profileRow(unit, owner);
   if (!profile) throw new SqlProblem(404, 'Chưa có hồ sơ thợ.');
@@ -106,6 +110,7 @@ export async function portfolioState(unit: SqlUnit, owner: string) {
   };
 }
 
+/** Tạo DTO hồ sơ portfolio công khai đã duyệt kèm các concept và ảnh hợp lệ. */
 export async function publicPortfolio(unit: SqlUnit, owner: string) {
   const profile = await profileRow(unit, owner);
   if (
@@ -138,6 +143,7 @@ export async function publicPortfolio(unit: SqlUnit, owner: string) {
   };
 }
 
+/** Tạo DTO danh sách toàn bộ concept và các concept đã phân công cho thợ. */
 export async function photographerConceptsDto(unit: SqlUnit, photographerSqlId: string) {
   const profile = await findProfileIdByPhotographerId(unit, photographerSqlId);
   const allConcepts = await findAllActiveConcepts(unit);
@@ -158,6 +164,7 @@ export async function photographerConceptsDto(unit: SqlUnit, photographerSqlId: 
   };
 }
 
+/** Chuyển đổi bản ghi gửi duyệt portfolio sang DTO hiển thị trong danh sách. */
 export async function portfolioReviewListItemDto(unit: SqlUnit, row: Record<string, any>) {
   return {
     _id: String(row.id),
@@ -171,6 +178,7 @@ export async function portfolioReviewListItemDto(unit: SqlUnit, row: Record<stri
   };
 }
 
+/** Chuyển đổi nội dung bản gửi duyệt portfolio sang DTO chi tiết kèm thông tin thợ. */
 export async function portfolioReviewDetailDto(
   unit: SqlUnit,
   content: Record<string, any> & { content: Record<string, any> },

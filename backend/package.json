@@ -14,7 +14,7 @@
     "check": "tsc --noEmit && prettier --check \"src/**/*.{ts,json}\"",
     "test": "npm run test:mysql",
     "test:mysql:print": "node --require ./tests/environment.cjs --test tests/mysql-print-orders.cjs",
-    "test:mysql": "node --require ./tests/environment.cjs --test --test-concurrency=1 tests/mysql-print-orders.cjs tests/mysql-foundation.cjs tests/mysql-sale.cjs tests/mysql-yearbook.cjs tests/mysql-service-orders.cjs tests/mysql-staff-api.cjs tests/mysql-albums.cjs tests/mysql-album-import.cjs tests/mysql-album-transport.cjs tests/mysql-files.cjs",
+    "test:mysql": "node --require ./tests/environment.cjs --test --test-concurrency=1 tests/mysql-print-orders.cjs tests/mysql-foundation.cjs tests/mysql-sale.cjs tests/mysql-yearbook.cjs tests/mysql-service-orders.cjs tests/mysql-staff-api.cjs tests/mysql-albums.cjs tests/mysql-album-transport.cjs",
     "test:mysql:sale-browser": "node ../ops/tests/run-sale-browser.cjs",
     "format": "prettier --write \"src/**/*.{ts,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,json}\"",

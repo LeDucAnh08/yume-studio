@@ -22,6 +22,7 @@ import {
   type YearbookRow,
 } from './yearbook.repository';
 
+/** Trả về thông tin hướng dẫn chuyển khoản ngân hàng từ biến môi trường. */
 export function paymentInstructions() {
   return {
     bankName: process.env.PAYMENT_BANK_NAME?.trim() || '',
@@ -31,6 +32,7 @@ export function paymentInstructions() {
   };
 }
 
+/** Xác định giai đoạn hiển thị hiện tại của đơn kỷ yếu dựa trên lịch chụp và yêu cầu thay đổi. */
 export function yearbookStage(
   row: YearbookRow,
   schedule: YearbookRow | null,
@@ -72,11 +74,13 @@ export function yearbookStage(
   );
 }
 
+/** Tạo biểu thức SQL tính giai đoạn hiện tại của đơn kỷ yếu cho truy vấn danh sách. */
 export function yearbookStageSql(y = 'y', s = 's') {
   const lifecycle = `(CASE WHEN ${y}.lifecycle='change_pending' THEN COALESCE((SELECT c.previous_lifecycle FROM order_changes c WHERE c.order_id=${y}.order_id AND c.is_current=1 LIMIT 1),CASE WHEN ${s}.id IS NOT NULL THEN 'confirmed' ELSE 'intake' END) ELSE COALESCE(${y}.lifecycle,'intake') END)`;
   return `CASE WHEN ${y}.intake_status='rejected' THEN 'rejected' WHEN ${y}.intake_status='cancelled' OR ${y}.lifecycle='cancelled' THEN 'cancelled' WHEN ${y}.intake_status='pending' THEN 'pending' WHEN ${lifecycle} IN ('delivered','accepted') THEN 'delivered' WHEN ${lifecycle}='completed' THEN 'completed' WHEN ${lifecycle} IN ('confirmed','shooting','editing','revision_requested') THEN CASE WHEN ${s}.start_at IS NOT NULL AND ${s}.end_at>${s}.start_at THEN CASE WHEN UTC_TIMESTAMP(3)<${s}.start_at THEN 'confirmed' WHEN UTC_TIMESTAMP(3)<${s}.end_at THEN 'active' ELSE 'editing' END WHEN ${lifecycle} IN ('editing','revision_requested') THEN 'editing' ELSE 'confirmed' END ELSE 'awaiting_confirmation' END`;
 }
 
+/** Map danh sách ảnh trong một lần bàn giao (local hoặc Drive) sang DTO trả về client. */
 export async function photoList(unit: SqlUnit, deliveryId: string, orderId: string) {
   const rows = await findYearbookDeliveryItems(unit, deliveryId);
   return Promise.all(
@@ -106,6 +110,7 @@ export async function photoList(unit: SqlUnit, deliveryId: string, orderId: stri
   );
 }
 
+/** Tổng hợp dữ liệu booking và workflow kỷ yếu thành DTO chi tiết theo quyền người dùng. */
 export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
   const access = await yearbookAccess(unit, row, user),
     monetary = access.operator || access.owner;
@@ -319,6 +324,7 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
   };
 }
 
+/** Tạo DTO chi tiết booking kỷ yếu gồm costume hold intake, snapshot và order_events theo quyền xem. */
 export async function bookingRecordDto(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
   const dto = await yearbookDto(unit, row, user),
     access = await yearbookAccess(unit, row, user),
@@ -366,6 +372,7 @@ export async function bookingRecordDto(unit: SqlUnit, row: YearbookRow, user: Sq
   };
 }
 
+/** Chuyển đổi danh sách đơn kỷ yếu và thông tin ekip thành mảng DTO cho feed. */
 export function yearbookFeedDto(
   rows: YearbookRow[],
   crew: YearbookRow[],
@@ -441,6 +448,7 @@ export function yearbookFeedDto(
   });
 }
 
+/** Chuyển đổi danh sách sự kiện đơn kỷ yếu thành DTO thông báo kèm trạng thái chưa đọc. */
 export function yearbookNotificationDto(
   events: YearbookRow[],
   bookingIds: string[],

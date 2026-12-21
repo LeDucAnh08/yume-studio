@@ -1,7 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   integer,
   json,
@@ -13,7 +10,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { conceptEvent } from '../conceptOrders/conceptOrders.dto';
 import {
@@ -62,6 +59,7 @@ import {
 
 export { parseSePayPayload };
 
+/** Xác thực chữ ký HMAC-SHA256 và timestamp (sai lệch tối đa 300s) của webhook SePay, throw 401 nếu không hợp lệ. */
 export function authenticateSePay(
   body: Buffer,
   signature: unknown,
@@ -86,15 +84,18 @@ export function authenticateSePay(
     throw new SqlProblem(401, 'Invalid SePay signature');
 }
 
+/** Trích xuất mã tham chiếu thanh toán duy nhất từ nội dung chuyển khoản và mã SePay. */
 const referenceFrom = (content: string, code?: string) => {
   const matches = [
     ...new Set(content.toUpperCase().match(/\b(?:YUME|RENT|RENB|CONC|PRIN)[A-F0-9]{16}\b/g) || []),
   ];
   return matches.length === 1 && (!code || code.toUpperCase() === matches[0]) ? matches[0] : null;
 };
+/** Tính hash SHA-256 cho dữ liệu BankData SePay đã chuẩn hóa. */
 const payloadHash = (data: BankData) =>
   createHash('sha256').update(JSON.stringify(data)).digest('hex');
 
+/** Kiểm tra dữ liệu biên lai mới có khớp hoàn toàn với bản ghi đã lưu hay không. */
 function sameReceipt(row: Record<string, any>, data: BankData) {
   return (
     integer(row.amount) === data.amount &&
@@ -108,11 +109,13 @@ function sameReceipt(row: Record<string, any>, data: BankData) {
   );
 }
 
+/** Chuẩn hóa prefix RENB thành RENT rồi tìm payment_request kèm service_type của đơn hàng. */
 async function receiptOrder(unit: SqlUnit, reference: string) {
   const canonical = reference.replace(/^RENB/, 'RENT');
   return findPaymentRequestWithOrderByReference(unit, canonical);
 }
 
+/** Đánh dấu biên lai SePay cần đối soát thủ công (hoặc bỏ qua nếu là tiền ra) kèm lý do. */
 async function markReview(unit: SqlUnit, receipt: any, reason: string, orderId?: string) {
   await updateSepayReceipt(unit, String(receipt.id), {
     status: receipt.direction === 'out' ? 'ignored' : 'review',
@@ -122,6 +125,7 @@ async function markReview(unit: SqlUnit, receipt: any, reason: string, orderId?:
   });
 }
 
+/** Hạch toán giao dịch SePay vào đơn thuê trang phục (cọc hoặc phần còn lại) hoặc chuyển review nếu không đủ điều kiện. */
 async function applyRental(
   unit: SqlUnit,
   receipt: any,
@@ -238,6 +242,7 @@ async function applyRental(
   return true;
 }
 
+/** Đối chiếu và hạch toán một biên lai SePay đang chờ vào đúng loại đơn dịch vụ. */
 async function applyReceipt(unit: SqlUnit, receipt: any) {
   const config = paymentProviderConfig(),
     reference = referenceFrom(receipt.content, receipt.code),
@@ -398,6 +403,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
   }
 }
 
+/** Xử lý hạch toán biên lai SePay trong transaction và chuyển sang review khi có lỗi nghiệp vụ. */
 export async function processSePayReceipt(value: string) {
   try {
     await transaction(async (unit) => {
@@ -423,6 +429,7 @@ export async function processSePayReceipt(value: string) {
   }
 }
 
+/** Tiếp nhận payload webhook SePay, phát hiện xung đột trùng mã và kích hoạt hạch toán biên lai. */
 export async function ingestSePayPayload(input: unknown) {
   const data = parseSePayPayload(input),
     config = paymentProviderConfig(),
@@ -480,120 +487,7 @@ export async function ingestSePayPayload(input: unknown) {
   return id;
 }
 
-const journalDirectory = () => {
-  const isolated =
-    process.env.NODE_ENV === 'test' &&
-    process.env.MYSQL_WEBHOOK_TEST_ISOLATION === 'true' &&
-    ['127.0.0.1', 'localhost'].includes(process.env.MYSQL_HOST || '') &&
-    /^studio_mysql_test_[a-f0-9]{16}$/.test(process.env.MYSQL_DATABASE || '');
-  return path.resolve(
-    __dirname,
-    '../../../../.workflow-tools',
-    isolated ? 'mysql-test-journal/' + process.env.MYSQL_DATABASE : 'mysql-webhook-journal',
-  );
-};
-let journalReady: Promise<void> | undefined;
-async function prepareJournal() {
-  if (!journalReady)
-    journalReady = (async () => {
-      const directory = journalDirectory();
-      await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      if (process.platform === 'win32') {
-        const user = execFileSync('whoami.exe', [], { encoding: 'utf8', windowsHide: true }).trim();
-        execFileSync('icacls.exe', [directory, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)F`], {
-          windowsHide: true,
-          stdio: 'ignore',
-        });
-      }
-    })();
-  return journalReady;
-}
-
-export async function journalWebhook(body: Buffer, signature: string, timestamp: string) {
-  authenticateSePay(body, signature, timestamp);
-  const payload = JSON.parse(body.toString('utf8'));
-  parseSePayPayload(payload);
-  await prepareJournal();
-  const config = paymentProviderConfig(),
-    record = {
-      version: 1,
-      body: body.toString('base64'),
-      signature,
-      timestamp,
-      acceptedAt: new Date().toISOString(),
-      mode: config.mode,
-      target: sqlIdentity().fingerprint,
-    },
-    hash = createHash('sha256').update(body).digest('hex'),
-    destination = path.join(journalDirectory(), hash + '.json');
-  try {
-    await fs.access(destination);
-    return hash;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  const temporary = path.join(journalDirectory(), hash + '.' + randomUUID() + '.tmp'),
-    integrity = createHmac('sha256', config.secret).update(JSON.stringify(record)).digest('hex'),
-    file = await fs.open(temporary, 'wx', 0o600);
-  try {
-    await file.writeFile(JSON.stringify({ ...record, integrity }) + '\n', 'utf8');
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-  try {
-    await fs.link(temporary, destination);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  } finally {
-    await fs.unlink(temporary);
-  }
-  return hash;
-}
-
-export async function replayWebhookJournal() {
-  await prepareJournal();
-  const config = paymentProviderConfig();
-  let count = 0;
-  for (const name of await fs.readdir(journalDirectory())) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-    const filename = path.join(journalDirectory(), name);
-    try {
-      await fs.access(filename + '.done');
-      continue;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    const { integrity, ...record } = JSON.parse(await fs.readFile(filename, 'utf8')),
-      expected = createHmac('sha256', config.secret).update(JSON.stringify(record)).digest('hex');
-    if (
-      typeof integrity !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(integrity) ||
-      !timingSafeEqual(Buffer.from(integrity, 'hex'), Buffer.from(expected, 'hex')) ||
-      record.version !== 1 ||
-      record.mode !== config.mode ||
-      record.target !== sqlIdentity().fingerprint
-    )
-      throw new SqlProblem(503, 'Nhật ký webhook không khớp chữ ký hoặc database đích.');
-    const body = Buffer.from(record.body, 'base64');
-    if (createHash('sha256').update(body).digest('hex') + '.json' !== name)
-      throw new SqlProblem(503, 'Nhật ký webhook không khớp nội dung.');
-    authenticateSePay(body, record.signature, record.timestamp, +new Date(record.acceptedAt));
-    const id = await ingestSePayPayload(JSON.parse(body.toString('utf8'))),
-      done = await fs.open(filename + '.done', 'wx', 0o600);
-    try {
-      await done.writeFile(
-        JSON.stringify({ receiptId: id, processedAt: new Date().toISOString() }) + '\n',
-      );
-      await done.sync();
-    } finally {
-      await done.close();
-    }
-    count++;
-  }
-  return count;
-}
-
+/** Tạo và hạch toán biên lai SePay giả lập (theo Idempotency-Key) trong môi trường development sandbox cho admin/khách hàng. */
 export async function simulateSandboxPayment(
   currentActor: SqlActor,
   reference: unknown,
@@ -682,6 +576,7 @@ export async function simulateSandboxPayment(
   }, true);
 }
 
+/** Lấy danh sách phân trang các biên lai SePay chưa xử lý hoặc có xung đột. */
 export async function listPendingSePayReceipts(page: number, limit: number) {
   return readSql(async (unit) => {
     const rows = await findPendingSepayReceipts(unit, page, limit),
@@ -693,6 +588,7 @@ export async function listPendingSePayReceipts(page: number, limit: number) {
   });
 }
 
+/** Cho phép quản trị viên đối soát thủ công biên lai SePay đang chờ kiểm tra vào đơn thuê. */
 export async function resolveRentalSePayReceipt(
   by: SqlActor,
   receiptId: string,

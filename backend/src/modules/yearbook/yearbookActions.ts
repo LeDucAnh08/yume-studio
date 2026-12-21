@@ -8,7 +8,7 @@ import {
   SqlProblem,
   type SqlUnit,
 } from '../../mysql/database';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest, advanceVersion } from '../../mysql/commands';
 import { text, vietnamDate } from '../catalog/catalog.dto';
@@ -68,6 +68,7 @@ import { preflightDriveDelivery, publishDriveDelivery } from '../albums/albums.s
 import { preflightDeliveryPhotos, publishLocalDelivery } from '../albums/deliveries.service';
 import { enqueueServiceEmail, enqueueOrderStateEmail } from '../notifications/email.service';
 
+/** Kiểm tra điều kiện nghiệp vụ (assert) và ném SqlProblem với HTTP status nếu không đạt. */
 function requireState(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
@@ -86,6 +87,7 @@ const ownerActions = [
 ];
 const photographerActions = ['progress.update', 'delivery.revision.start'];
 
+/** Đảm bảo có yêu cầu thanh toán SePay hợp lệ cho số tiền còn lại của đơn kỷ yếu. */
 async function ensureYearbookBalancePayment(
   unit: SqlUnit,
   row: YearbookRow,
@@ -127,6 +129,7 @@ async function ensureYearbookBalancePayment(
   });
 }
 
+/** Kiểm tra và chuẩn hóa dữ liệu báo giá kỷ yếu trước khi lưu. */
 function quoteInput(value: any) {
   requireState(
     value && Array.isArray(value.lines) && value.lines.length >= 1 && value.lines.length <= 30,
@@ -175,6 +178,7 @@ function quoteInput(value: any) {
   };
 }
 
+/** Xác định danh sách ID thợ chụp được yêu cầu từ payload, lịch đề xuất hoặc ekip đã gán. */
 async function requestedTeam(unit: SqlUnit, row: YearbookRow, body: any, schedule: any) {
   if (Array.isArray(body.photographerIds)) return resolveYearbookTeam(unit, body.photographerIds);
   if (body.photographerId) return resolveYearbookTeam(unit, [body.photographerId]);
@@ -187,6 +191,7 @@ async function requestedTeam(unit: SqlUnit, row: YearbookRow, body: any, schedul
   return findAssignedCrewIds(unit, row.id);
 }
 
+/** Xác nhận lịch chụp, ekip và trang phục khi báo giá đã được chấp nhận và đơn đủ tiền cọc. */
 async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user: SqlActor) {
   const { current: quote } = await yearbookQuote(unit, row.id),
     money = await yearbookPayments(unit, row.id);
@@ -226,6 +231,7 @@ async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user
   );
 }
 
+/** Ghi nhận khoản thu cọc, tất toán hoặc hoàn tiền thủ công cho đơn kỷ yếu. */
 export async function recordYearbookPayment(
   unit: SqlUnit,
   row: YearbookRow,
@@ -330,6 +336,7 @@ export async function recordYearbookPayment(
     await updateYearbookOrder(unit, row.id, { lifecycle: 'completed' });
 }
 
+/** Phát hành bản bàn giao ảnh hậu kỳ từ Drive, ảnh tải lên hoặc đường dẫn ngoài. */
 async function publishYearbookDelivery(unit: SqlUnit, row: YearbookRow, body: any, user: SqlActor) {
   const version = (row.delivery_version || 0) + 1,
     local = body.deliveryPhotoIds || [],
@@ -377,6 +384,7 @@ async function publishYearbookDelivery(unit: SqlUnit, row: YearbookRow, body: an
   await enqueueServiceEmail(unit, row.id, 'photos_delivered', version);
 }
 
+/** Thực thi action trên workflow kỷ yếu với kiểm tra quyền, idempotency (claimCommand) và optimistic locking (expectedVersion). */
 export async function runYearbookAction(
   orderValue: string,
   currentUser: SqlActor,
@@ -1041,6 +1049,7 @@ export async function runYearbookAction(
   return dto;
 }
 
+/** Tự động hủy các đơn kỷ yếu quá hạn chờ duyệt hoặc quá hạn giữ lịch chưa đủ tiền cọc. */
 export async function expireYearbookBookings(now = new Date()) {
   const cutoff = new Date(vietnamDate(now) + 'T00:00:00+07:00');
   const ids = await readSql((unit) => findExpirableYearbookOrderIds(unit, cutoff, now));

@@ -19,12 +19,14 @@ export const COLLECTIONS: Record<PrintCatalogKind, string> = {
   products: 'print_products',
 };
 
+/** Đếm tổng số tùy chọn hiện có trong bảng danh mục in tương ứng. */
 export async function countPrintCatalogOptions(unit: SqlUnit, kind: PrintCatalogKind) {
   const table = TABLES[kind];
   const count = await unit.one<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM ${table}`);
   return Number(count?.cnt || 0);
 }
 
+/** Thêm mới một bản ghi tùy chọn vào bảng danh mục in. */
 export async function insertPrintCatalogOption(
   unit: SqlUnit,
   kind: PrintCatalogKind,
@@ -33,6 +35,7 @@ export async function insertPrintCatalogOption(
   return unit.insert(TABLES[kind], row);
 }
 
+/** Cập nhật thông tin bản ghi tùy chọn trong bảng danh mục in. */
 export async function updatePrintCatalogOption(
   unit: SqlUnit,
   kind: PrintCatalogKind,
@@ -42,6 +45,7 @@ export async function updatePrintCatalogOption(
   return unit.update(TABLES[kind], 'id', id, row);
 }
 
+/** Liệt kê các bản ghi tùy chọn chưa xóa của danh mục in theo trạng thái hoạt động. */
 export async function listPrintCatalogRows(
   unit: SqlUnit,
   kind: PrintCatalogKind,
@@ -53,14 +57,17 @@ export async function listPrintCatalogRows(
   return unit.rows(`SELECT * FROM ${TABLES[kind]} ${where} ORDER BY display_order, name, id`);
 }
 
+/** Lấy toàn bộ bản ghi tùy chọn của một loại danh mục in. */
 export async function listAllPrintCatalogRows(unit: SqlUnit, kind: PrintCatalogKind) {
   return unit.rows(`SELECT * FROM ${TABLES[kind]}`);
 }
 
+/** Tìm bản ghi tùy chọn danh mục in theo ID nội bộ. */
 export async function findPrintCatalogRowById(unit: SqlUnit, kind: PrintCatalogKind, id: string) {
   return unit.one(`SELECT * FROM ${TABLES[kind]} WHERE id=?`, [id]);
 }
 
+/** Lock FOR UPDATE bản ghi tùy chọn danh mục in chưa xóa (deleted_at IS NULL). */
 export async function findPrintCatalogRowForUpdate(
   unit: SqlUnit,
   kind: PrintCatalogKind,
@@ -71,6 +78,7 @@ export async function findPrintCatalogRowForUpdate(
   ]);
 }
 
+/** Quy đổi ID bên ngoài sang ID nội bộ của bảng danh mục in. */
 export async function resolvePrintCatalogId(
   unit: SqlUnit,
   kind: PrintCatalogKind,
@@ -79,6 +87,7 @@ export async function resolvePrintCatalogId(
   return unit.resolve(TABLES[kind], externalId, [COLLECTIONS[kind]]);
 }
 
+/** Tải bảng tra cứu chất liệu, kích thước, khung và kính để tính giá in. */
 export async function loadSqlPrintCatalogLookupRows(unit: SqlUnit): Promise<PrintCatalogLookup> {
   const toMap = async (kind: 'materials' | 'sizes' | 'frames' | 'glasses') => {
     const rows = await listAllPrintCatalogRows(unit, kind);

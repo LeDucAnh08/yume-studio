@@ -8,7 +8,7 @@ import {
   transaction,
   type SqlUnit,
 } from '../../mysql/database';
-import { normalizedEmail } from '../accounts/accounts.service';
+import { normalizedEmail } from '../auth/auth.service';
 import { assertSqlRuntime, sqlJobConfig, sqlQueue } from '../jobs/jobs.service';
 import {
   orderStateEmailPayloadDto,
@@ -41,8 +41,10 @@ import {
 } from './email.repository';
 
 const RETRY_WINDOW = 23 * 3600000;
+/** Tạo hash SHA-256 dạng hex từ chuỗi đầu vào. */
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
+/** Đọc và kiểm tra tính hợp lệ của cấu hình gửi email trong môi trường hiện tại. */
 export function sqlEmailConfig() {
   if (process.env.EMAIL_ENABLED === 'false') return null;
   const env = process.env,
@@ -93,7 +95,7 @@ export function sqlEmailConfig() {
   };
 }
 
-/** Called inside the business transaction, after the corresponding state change. */
+/** Đưa email duyệt dịch vụ hoặc bàn giao ảnh vào email_outbox (chỉ gọi trong transaction sau khi đã lưu thay đổi trạng thái). */
 export async function enqueueServiceEmail(
   unit: SqlUnit,
   orderId: string,
@@ -132,6 +134,7 @@ export async function enqueueServiceEmail(
   });
 }
 
+/** Tổng hợp trạng thái hiện tại, lịch chụp, ekip và fingerprint thay đổi của đơn hàng để kiểm tra và tạo email thông báo. */
 async function orderNoticeState(unit: SqlUnit, orderId: string) {
   const order = await findOrderById(unit, orderId);
   if (!order || !['yearbook', 'concept', 'rental'].includes(order.service_type)) return null;
@@ -185,7 +188,7 @@ async function orderNoticeState(unit: SqlUnit, orderId: string) {
   };
 }
 
-/** Only call after the effective change has been persisted in this transaction. */
+/** Đưa email thông báo xác nhận, thay đổi hoặc hủy lịch đơn hàng vào email_outbox (chỉ gọi trong transaction sau khi đã lưu thay đổi). */
 export async function enqueueOrderStateEmail(
   unit: SqlUnit,
   orderId: string,
@@ -236,6 +239,7 @@ export async function enqueueOrderStateEmail(
   });
 }
 
+/** Tạo token xác minh (kèm giới hạn tần suất), cập nhật bảng users và đưa email xác minh vào email_outbox. */
 export async function requestSqlEmailVerification(unit: SqlUnit, userId: string, value: unknown) {
   const config = sqlEmailConfig();
   if (!config) throw new SqlProblem(503, 'Tính năng email tạm chưa khả dụng.');
@@ -282,12 +286,13 @@ export async function requestSqlEmailVerification(unit: SqlUnit, userId: string,
   return verificationRequestDto(email, config.mode === 'test');
 }
 
+/** Claim một job từ email_outbox, kiểm tra lại điều kiện hợp lệ và gửi email qua Resend hoặc test transport. */
 export async function processSqlEmail(
   id?: string,
   transport?: (payload: Record<string, any>, key: string) => Promise<string>,
 ) {
   const config = sqlEmailConfig();
-  if (!config || process.env.MYSQL_MAINTENANCE_MODE === 'true') return 'idle';
+  if (!config) return 'idle';
   await assertSqlRuntime();
   const lease = randomUUID();
   const job = await transaction<Record<string, any> | null>(async (unit) => {
@@ -415,9 +420,10 @@ export async function processSqlEmail(
   }
 }
 
+/** Điều phối các email đang chờ trong email_outbox sang queue BullMQ hoặc xử lý trực tiếp ở chế độ legacy. */
 export async function dispatchSqlEmails() {
   const config = sqlEmailConfig();
-  if (!config || process.env.MYSQL_MAINTENANCE_MODE === 'true') return;
+  if (!config) return;
   await assertSqlRuntime();
   if (sqlJobConfig().mode === 'legacy') {
     for (let n = 0; n < 20; n++) if ((await processSqlEmail()) === 'idle') break;

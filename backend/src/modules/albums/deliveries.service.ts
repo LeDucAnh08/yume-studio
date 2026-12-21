@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { commandKey } from '../../mysql/commands';
 import { readSql, SqlProblem, transaction, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import {
   type AlbumService,
   ensureAlbum,
@@ -61,6 +61,7 @@ const upload = multer({
 
 let active = 0;
 
+/** Kiểm tra quyền staff (khi write=true) và trạng thái đơn hàng/lịch chụp hợp lệ để thao tác ảnh bàn giao. */
 export async function requireUpload(
   unit: SqlUnit,
   service: AlbumService,
@@ -83,12 +84,14 @@ export async function requireUpload(
   return access;
 }
 
+/** Xác thực các ảnh gốc dùng để thay thế đều đang được chọn và khả dụng. */
 export async function validateReplacementOriginals(unit: SqlUnit, orderId: string, ids: string[]) {
   for (const id of ids)
     if (!(await isOriginalPhotoSelectedAndAvailable(unit, orderId, id)))
       throw new SqlProblem(409, 'Ảnh gốc hoặc yêu cầu chỉnh sửa đã thay đổi. Tải lại album.');
 }
 
+/** Kiểm tra danh sách mã ảnh hậu kỳ hợp lệ, thuộc đơn hàng và không trùng ảnh gốc. */
 export async function validateDeliveryPhotos(unit: SqlUnit, orderId: string, input: unknown) {
   if (
     !Array.isArray(input) ||
@@ -111,6 +114,7 @@ export async function validateDeliveryPhotos(unit: SqlUnit, orderId: string, inp
   return rows;
 }
 
+/** Kiểm tra tệp ảnh gốc và ảnh thu nhỏ trên đĩa đều sẵn sàng trước khi bàn giao. */
 export async function preflightDeliveryPhotos(orderId: string, input: unknown) {
   const files = await readSql(async (unit) =>
     Promise.all(
@@ -126,6 +130,7 @@ export async function preflightDeliveryPhotos(orderId: string, input: unknown) {
       });
 }
 
+/** Kiểm tra danh sách ảnh upload hợp lệ và tạo bản ghi deliveries (source='local') kèm delivery_items. */
 export async function publishLocalDelivery(
   unit: SqlUnit,
   orderId: string,
@@ -145,6 +150,7 @@ export async function publishLocalDelivery(
   return photos;
 }
 
+/** Dọn dẹp các tệp ảnh bàn giao đã xóa mềm và tệp tạm quá hạn trên đĩa. */
 export async function cleanupSqlDeliveryPhotos(now = Date.now()) {
   await ensureDeliveryStorage();
   let removed = 0;
@@ -184,6 +190,7 @@ export async function cleanupSqlDeliveryPhotos(now = Date.now()) {
   return removed;
 }
 
+/** Lấy danh sách DTO ảnh hậu kỳ chưa bàn giao của đơn hàng cho ekip. */
 export async function listUndeliveredPhotos(
   service: AlbumService,
   orderId: string,
@@ -197,6 +204,7 @@ export async function listUndeliveredPhotos(
   });
 }
 
+/** Nhận file upload, kiểm tra magic bytes/sharp, tạo ảnh JPEG + thumbnail WebP và lưu uploaded_delivery_files có idempotency. */
 export async function uploadDeliveryPhoto(
   req: Request,
   res: Response,
@@ -327,6 +335,7 @@ export async function uploadDeliveryPhoto(
   }
 }
 
+/** Tìm nguồn ảnh Drive đã bàn giao (tiền tố drive-) hoặc file upload local theo quyền truy cập đơn hàng. */
 export async function loadDeliveryPhoto(
   service: AlbumService,
   orderParamId: string,
@@ -349,6 +358,7 @@ export async function loadDeliveryPhoto(
   });
 }
 
+/** Stream ảnh bàn giao (bản gốc hoặc thumbnail) từ Drive hoặc thư mục local về HTTP response. */
 export async function streamDeliveryPhoto(
   res: Response,
   found: Awaited<ReturnType<typeof loadDeliveryPhoto>>,
@@ -362,6 +372,7 @@ export async function streamDeliveryPhoto(
   }
 }
 
+/** Xóa mềm ảnh nháp hậu kỳ chưa bàn giao và gỡ bỏ tệp trên đĩa. */
 export async function deleteDraftDeliveryPhoto(
   service: AlbumService,
   orderParamId: string,

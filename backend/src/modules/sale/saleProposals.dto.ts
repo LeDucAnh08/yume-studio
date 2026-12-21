@@ -15,6 +15,7 @@ import {
   findYearbookPackageById,
 } from './saleProposals.repository';
 
+/** Tính hash chuẩn hóa (sort key theo quy tắc MySQL JSON) cho summary để đối chiếu khi tạo đơn. */
 export function saleSummaryFingerprint(value: unknown) {
   // MySQL JSON canonicalizes object key order; array order remains significant.
   const sort = (entry: any): any =>
@@ -30,6 +31,7 @@ export function saleSummaryFingerprint(value: unknown) {
   return digest(sort(JSON.parse(JSON.stringify(value))));
 }
 
+/** Kiểm tra dữ liệu và tính toán tóm tắt chi phí, điều khoản cho yêu cầu đặt hộ theo từng dịch vụ. */
 export async function saleSummary(unit: SqlUnit, service: string, input: any) {
   text(input.contactName, service === 'rental' ? 120 : 100);
   const phone = text(input.phone, 25);
@@ -119,6 +121,7 @@ export async function saleSummary(unit: SqlUnit, service: string, input: any) {
   };
 }
 
+/** Chuyển đổi yêu cầu đặt hộ, các revision và preview summary (cho Admin/Sale) sang DTO. */
 export async function proposalDto(unit: SqlUnit, row: any, user: SqlActor) {
   const client = await findUserNameById(unit, row.client_id);
   const revisions = await findProposalRevisionsWithSender(unit, row.id);

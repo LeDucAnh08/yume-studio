@@ -15,6 +15,7 @@ export type UserRow = {
   updated_at: Date;
 };
 
+/** Chuyển đổi bản ghi người dùng từ SQL sang đối tượng DTO nội bộ. */
 export async function userDto(
   unit: SqlUnit,
   row: UserRow,
@@ -34,6 +35,7 @@ export async function userDto(
   };
 }
 
+/** Loại bỏ trường sqlId nội bộ để trả về thông tin người dùng công khai. */
 export const publicUser = (user: SqlActor) => {
   const { sqlId: _internal, ...result } = user;
   return result;

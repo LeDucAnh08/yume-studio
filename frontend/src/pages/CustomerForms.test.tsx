@@ -281,7 +281,7 @@ describe('Customer form presentation keeps submission contracts', () => {
       screen.queryByText(/Email chưa được xác minh|Email đã được xác minh/),
     ).not.toBeInTheDocument();
   });
-  it('saves name and email through the shared profile submit button', async () => {
+  it('saves only the name on submit and sends verification from the dedicated button', async () => {
     mocks.emailVerification = true;
     mocks.requestEmail.mockResolvedValue({ email: 'customer@example.test', emailVerifiedAt: null });
     renderPage(<ProfilePage />, '/account/profile', '/account/profile');
@@ -293,8 +293,10 @@ describe('Customer form presentation keeps submission contracts', () => {
       screen.getByLabelText('Họ tên hiển thị').className,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(mocks.updateProfile).toHaveBeenCalledWith({ name: 'Tên mới' }));
+    expect(mocks.requestEmail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Xác minh email' }));
     await waitFor(() => expect(mocks.requestEmail).toHaveBeenCalledWith('customer@example.test'));
-    expect(mocks.updateProfile).toHaveBeenCalledWith({ name: 'Tên mới' });
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Đã ghi nhận yêu cầu xác minh email.',
     );
@@ -302,34 +304,41 @@ describe('Customer form presentation keeps submission contracts', () => {
       email: 'customer@example.test',
       emailVerifiedAt: null,
     });
+    expect(mocks.requestEmail).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the entered email and allows retry when verification fails after saving name', async () => {
+  it('validates the email before sending and keeps it for retry when sending fails', async () => {
     mocks.emailVerification = true;
     mocks.requestEmail.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
       email: 'customer@example.test',
       emailVerifiedAt: null,
     });
     renderPage(<ProfilePage />, '/account/profile', '/account/profile');
+    fireEvent.click(screen.getByRole('button', { name: 'Xác minh email' }));
+    expect(await screen.findByText('Vui lòng nhập email.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'bad@localhost' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác minh email' }));
+    expect(await screen.findByText(/Nhập địa chỉ email hợp lệ/)).toBeInTheDocument();
+    expect(mocks.requestEmail).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Email'), {
       target: { value: 'customer@example.test' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác minh email' }));
     await screen.findByText('Chưa thể gửi email. Vui lòng thử lại.');
     expect(screen.getByLabelText('Email')).toHaveValue('customer@example.test');
-    expect(mocks.toast.success).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác minh email' }));
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Đã ghi nhận yêu cầu xác minh email.',
     );
     expect(mocks.requestEmail).toHaveBeenCalledTimes(2);
   });
 
-  it('does not resend verification when saving an unchanged verified email', async () => {
+  it('hides the verify button and does not resend for an already verified email', async () => {
     mocks.emailVerification = true;
     mocks.auth.user.email = 'customer@example.test';
     mocks.auth.user.emailVerifiedAt = '2026-11-10T00:00:00.000Z';
     renderPage(<ProfilePage />, '/account/profile', '/account/profile');
+    expect(screen.queryByRole('button', { name: 'Xác minh email' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalled());
     expect(mocks.requestEmail).not.toHaveBeenCalled();

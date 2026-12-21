@@ -13,7 +13,8 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { loadUser, lockActor, userDto } from '../accounts/accounts.service';
+import { loadUser, userDto } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { albumAccess } from '../albums/albums.service';
 import { type AlbumService } from '../albums/albums.dto';
 import { executeAlbumCommand } from '../albums/albums.service';
@@ -38,6 +39,7 @@ import {
   renewOperationLease,
 } from './jobs.repository';
 
+/** Đọc và validate cấu hình BACKGROUND_JOBS_MODE, namespace theo DB fingerprint và REDIS_URL. */
 export function sqlJobConfig() {
   const mode = process.env.BACKGROUND_JOBS_MODE || 'legacy';
   if (!['legacy', 'bullmq'].includes(mode)) throw new Error('Invalid BACKGROUND_JOBS_MODE');
@@ -62,10 +64,12 @@ export function sqlJobConfig() {
 }
 
 let workerInstance: string | undefined;
+/** Gán hoặc xóa workerInstance hiện tại để kiểm tra quyền xử lý (fencing) với job_runtime. */
 export const setSqlWorkerInstance = (value: string | undefined) => {
   workerInstance = value;
 };
 
+/** Kiểm tra mode, namespace và worker_id giữa process hiện tại với job_runtime (lỗi 503 nếu lệch hoặc bị fence). */
 export async function assertSqlRuntime(unit?: SqlUnit) {
   const check = async (u: SqlUnit) => {
     const config = sqlJobConfig(),
@@ -79,6 +83,7 @@ export async function assertSqlRuntime(unit?: SqlUnit) {
   return unit ? check(unit) : readSql(check);
 }
 
+/** Đảm bảo bản ghi runtime tồn tại và hợp lệ khi khởi động hệ thống tác vụ nền. */
 export async function initializeSqlRuntime() {
   const config = sqlJobConfig();
   await transaction(async (unit) => {
@@ -87,6 +92,7 @@ export async function initializeSqlRuntime() {
   });
 }
 
+/** Khởi tạo kết nối Redis cho API hoặc worker BullMQ theo cấu hình hiện hành. */
 export function sqlRedis(worker = false) {
   const config = sqlJobConfig();
   if (config.mode !== 'bullmq') throw new Error('BullMQ is disabled');
@@ -104,6 +110,7 @@ export function sqlRedis(worker = false) {
 const queues = new Map<string, Queue>();
 let connection: Redis | undefined;
 
+/** Lấy hoặc khởi tạo BullMQ Queue instance (album-sync, maintenance, email) với retry và prefix theo namespace. */
 export function sqlQueue(name: 'album-sync' | 'maintenance' | 'email') {
   const config = sqlJobConfig();
   if (config.mode !== 'bullmq') throw new Error('BullMQ is disabled');
@@ -125,6 +132,7 @@ export function sqlQueue(name: 'album-sync' | 'maintenance' | 'email') {
   return queues.get(name)!;
 }
 
+/** Đóng tất cả các queue BullMQ đang mở và ngắt kết nối Redis dùng chung. */
 export async function closeSqlQueues() {
   await Promise.allSettled([...queues.values()].map((queue) => queue.close()));
   queues.clear();
@@ -132,6 +140,7 @@ export async function closeSqlQueues() {
   connection = undefined;
 }
 
+/** Kiểm tra quyền staff (role 1, 3) trên album đơn hàng và chặn lỗi 409 nếu đơn concept chưa chụp xong. */
 async function operationAccess(
   unit: SqlUnit,
   service: AlbumService,
@@ -147,6 +156,7 @@ async function operationAccess(
   return access;
 }
 
+/** Validate payload, kiểm tra idempotency (command_key) và version album để tạo background operation đồng bộ mới. */
 export async function submitSqlAlbumOperation(
   service: AlbumService,
   id: string,
@@ -227,10 +237,11 @@ export async function submitSqlAlbumOperation(
   }, true);
 }
 
+/** Quét các operation pending hoặc hết hạn lease trong DB để đẩy job vào queue album-sync và đồng bộ job failed. */
 export async function dispatchSqlOperations() {
   await assertSqlRuntime();
   const config = sqlJobConfig();
-  if (config.mode !== 'bullmq' || process.env.MYSQL_MAINTENANCE_MODE === 'true') return;
+  if (config.mode !== 'bullmq') return;
   const rows = await readSql((unit) => findPendingOrStaleOperations(unit, config.namespace));
   const queue = sqlQueue('album-sync');
   for (const row of rows) {
@@ -255,12 +266,12 @@ export async function dispatchSqlOperations() {
   }
 }
 
+/** Claim lease, gia hạn định kỳ và thực thi lệnh đồng bộ album từ Drive kèm xử lý retry theo backoff. */
 export async function executeSqlAlbumOperation(
   value: string,
   suppliedSource?: Awaited<ReturnType<typeof listDriveFolders>>,
 ) {
   await assertSqlRuntime();
-  if (process.env.MYSQL_MAINTENANCE_MODE === 'true') return 'idle';
   const token = randomUUID(),
     config = sqlJobConfig();
   const row = await transaction((unit) =>
@@ -303,10 +314,7 @@ export async function executeSqlAlbumOperation(
       source,
       async (unit) => {
         await assertSqlRuntime(unit);
-        if (
-          process.env.MYSQL_MAINTENANCE_MODE === 'true' ||
-          !(await completeOperationLease(unit, row.id, config.namespace, token))
-        )
+        if (!(await completeOperationLease(unit, row.id, config.namespace, token)))
           throw new SqlProblem(409, 'Tác vụ đã mất quyền xử lý.');
       },
     );
@@ -331,6 +339,7 @@ export async function executeSqlAlbumOperation(
   }
 }
 
+/** Kiểm tra quyền truy cập và trả về background operation mới nhất của đơn hàng (yearbook hoặc concept). */
 export async function getLatestBackgroundOperation(
   user: SqlActor,
   service: string,
@@ -345,6 +354,7 @@ export async function getLatestBackgroundOperation(
   });
 }
 
+/** Lấy chi tiết một background operation theo ID sau khi kiểm tra tồn tại (404) và quyền truy cập. */
 export async function getBackgroundOperationById(user: SqlActor, operationId: string) {
   return readSql(async (unit) => {
     const row = await findOperationWithServiceById(unit, operationId);
@@ -354,6 +364,7 @@ export async function getBackgroundOperationById(user: SqlActor, operationId: st
   });
 }
 
+/** Assert runtime và thống kê số lượng job theo trạng thái (waiting, active, delayed, failed) của các queue BullMQ. */
 export async function getBackgroundJobsHealth() {
   const runtime = await assertSqlRuntime(),
     config = sqlJobConfig(),

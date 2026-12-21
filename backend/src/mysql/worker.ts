@@ -22,9 +22,9 @@ import {
   sqlEmailConfig,
 } from '../modules/notifications/email.service';
 
+/** Chạy chu kỳ hết hạn đơn (kỷ yếu, concept, thuê đồ, in ấn), dọn ảnh bàn giao cũ và gửi `email_outbox` ở chế độ `legacy`. */
 export async function sqlMaintenance() {
   await assertSqlRuntime();
-  if (process.env.MYSQL_MAINTENANCE_MODE === 'true') return;
   await expireYearbookBookings(new Date());
   await expireConceptOrdersSql();
   await expireRentalOrdersSql();
@@ -32,6 +32,7 @@ export async function sqlMaintenance() {
   await cleanupSqlDeliveryPhotos();
   if (sqlJobConfig().mode === 'legacy') await dispatchSqlEmails();
 }
+/** Xử lý một job đồng bộ album trên BullMQ và hoãn lại nếu tác vụ vẫn đang bận hoặc chờ thử lại. */
 export async function processSqlAlbumJob(job: Job, token?: string) {
   const config = sqlJobConfig();
   if (job.data?.schemaVersion !== 2 || job.data.namespace !== config.namespace)
@@ -52,6 +53,7 @@ export async function processSqlAlbumJob(job: Job, token?: string) {
     }
   }
 }
+/** Khởi chạy tiến trình worker BullMQ cho MySQL để xử lý email, đồng bộ album và bảo trì định kỳ. */
 export async function runSqlWorker() {
   process.env.PROCESS_ROLE = 'worker';
   const identity = await initializeSql();

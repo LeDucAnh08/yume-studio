@@ -1,5 +1,6 @@
 import { json, type SqlUnit } from '../../mysql/database';
 
+/** Thêm bản ghi email vào bảng email_outbox (bỏ qua nếu trùng dedupe_key). */
 export async function insertEmailOutbox(
   unit: SqlUnit,
   input: {
@@ -38,6 +39,7 @@ export async function insertEmailOutbox(
   );
 }
 
+/** Lấy thông tin đơn hàng và khách hàng phục vụ gửi email thông báo dịch vụ. */
 export async function findOrderClientForServiceEmail(unit: SqlUnit, orderId: string) {
   return unit.one(
     'SELECT o.service_type,o.client_id,u.name,u.username,u.email,u.email_verified_at,u.is_active FROM orders o JOIN users u ON u.id=o.client_id WHERE o.id=?',
@@ -45,6 +47,7 @@ export async function findOrderClientForServiceEmail(unit: SqlUnit, orderId: str
   );
 }
 
+/** Lấy lifecycle, hạn đặt cọc và agreement_snapshot của đơn kỷ yếu trong bảng yearbook_orders. */
 export async function findYearbookApprovalSnapshot(unit: SqlUnit, orderId: string) {
   return unit.one(
     'SELECT lifecycle,package_reservation_expires_at,agreement_snapshot FROM yearbook_orders WHERE order_id=?',
@@ -52,10 +55,12 @@ export async function findYearbookApprovalSnapshot(unit: SqlUnit, orderId: strin
   );
 }
 
+/** Truy vấn bản ghi trong bảng orders theo ID. */
 export async function findOrderById(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT * FROM orders WHERE id=?', [orderId]);
 }
 
+/** Lấy bản ghi chi tiết đơn hàng từ bảng dịch vụ tương ứng. */
 export async function findOrderDetailByServiceTable(
   unit: SqlUnit,
   table: 'yearbook_orders' | 'concept_orders' | 'rental_orders',
@@ -64,10 +69,12 @@ export async function findOrderDetailByServiceTable(
   return unit.one(`SELECT * FROM ${table} WHERE order_id=?`, [orderId]);
 }
 
+/** Lấy thông tin lịch chụp gắn với đơn hàng. */
 export async function findScheduleByOrderId(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT * FROM schedules WHERE order_id=?', [orderId]);
 }
 
+/** Lấy danh sách nhân sự trong ekip của lịch chụp kèm tên người dùng. */
 export async function findScheduleCrewWithUsers(unit: SqlUnit, scheduleId: string) {
   return unit.rows(
     "SELECT c.user_id,c.role,u.name,u.username FROM schedule_crew c JOIN users u ON u.id=c.user_id WHERE c.schedule_id=? ORDER BY CASE c.role WHEN 'lead' THEN 0 ELSE 1 END,c.user_id",
@@ -75,6 +82,7 @@ export async function findScheduleCrewWithUsers(unit: SqlUnit, scheduleId: strin
   );
 }
 
+/** Tìm báo giá hiện hành đã được khách hàng chấp nhận của đơn hàng. */
 export async function findCurrentAcceptedQuote(unit: SqlUnit, orderId: string) {
   return unit.one(
     'SELECT * FROM quotes WHERE order_id=? AND is_current=1 AND accepted_at IS NOT NULL',
@@ -82,6 +90,7 @@ export async function findCurrentAcceptedQuote(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Tìm mã yêu cầu thay đổi đơn hàng đã áp dụng gần nhất. */
 export async function findLatestAppliedOrderChangeId(unit: SqlUnit, orderId: string) {
   return unit.one(
     "SELECT id FROM order_changes WHERE order_id=? AND status='applied' ORDER BY accepted_at DESC,id DESC LIMIT 1",
@@ -89,6 +98,7 @@ export async function findLatestAppliedOrderChangeId(unit: SqlUnit, orderId: str
   );
 }
 
+/** Tìm người dùng đang hoạt động và đã xác minh email theo mã người dùng. */
 export async function findActiveVerifiedUserById(unit: SqlUnit, userId: string) {
   return unit.one(
     'SELECT * FROM users WHERE id=? AND is_active=1 AND email_verified_at IS NOT NULL',
@@ -96,10 +106,12 @@ export async function findActiveVerifiedUserById(unit: SqlUnit, userId: string) 
   );
 }
 
+/** Lock (FOR UPDATE) và lấy thông tin người dùng đang active để cập nhật xác minh email. */
 export async function findActiveUserForUpdate(unit: SqlUnit, userId: string) {
   return unit.one('SELECT * FROM users WHERE id=? AND is_active=1 FOR UPDATE', [userId]);
 }
 
+/** Cập nhật các trường thông tin và mã xác minh email của người dùng. */
 export async function updateUserEmailVerification(
   unit: SqlUnit,
   userId: string,
@@ -108,6 +120,7 @@ export async function updateUserEmailVerification(
   return unit.update('users', 'id', userId, values);
 }
 
+/** Claim và lock (FOR UPDATE SKIP LOCKED) job tiếp theo từ email_outbox bằng lease_token để gửi. */
 export async function claimNextEmailOutboxJob(
   unit: SqlUnit,
   mode: string,
@@ -133,6 +146,7 @@ export async function claimNextEmailOutboxJob(
   return row;
 }
 
+/** Cập nhật trạng thái kết thúc và xóa lease_token cho job trong email_outbox. */
 export async function finishEmailOutboxJob(
   unit: SqlUnit,
   jobId: string,
@@ -154,14 +168,17 @@ export async function finishEmailOutboxJob(
     });
 }
 
+/** Tìm người dùng đang hoạt động khớp với mã người dùng và địa chỉ email. */
 export async function findActiveUserWithEmail(unit: SqlUnit, userId: string, email: string) {
   return unit.one('SELECT * FROM users WHERE id=? AND is_active=1 AND email=?', [userId, email]);
 }
 
+/** Tìm đơn hàng thuộc quyền sở hữu của khách hàng chỉ định. */
 export async function findOrderForClient(unit: SqlUnit, orderId: string, clientId: string) {
   return unit.one('SELECT * FROM orders WHERE id=? AND client_id=?', [orderId, clientId]);
 }
 
+/** Kiểm tra trạng thái duyệt đơn kỷ yếu còn hiệu lực trước khi gửi email thông báo. */
 export async function isYearbookApprovalStillValid(
   unit: SqlUnit,
   orderId: string,
@@ -173,6 +190,7 @@ export async function isYearbookApprovalStillValid(
   ));
 }
 
+/** Kiểm tra delivery version ảnh bàn giao có còn là version hiện hành của đơn hàng hay không. */
 export async function isPhotoDeliveryStillCurrent(
   unit: SqlUnit,
   serviceType: string,
@@ -198,6 +216,7 @@ export async function isPhotoDeliveryStillCurrent(
   );
 }
 
+/** Ghi nhận first_attempt_at và bật cờ delivery_uncertain cho job đang gửi trong email_outbox. */
 export async function stampEmailOutboxAttempt(
   unit: SqlUnit,
   jobId: string,
@@ -210,6 +229,7 @@ export async function stampEmailOutboxAttempt(
   );
 }
 
+/** Lấy danh sách ID các bản ghi email_outbox đã đến hạn gửi hoặc quá hạn lease (tối đa 100 dòng). */
 export async function findPendingDispatchEmailIds(unit: SqlUnit, mode: string, namespace: string) {
   return unit.rows(
     `SELECT id FROM email_outbox WHERE mode=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.namespace'))=? AND JSON_EXTRACT(payload,'$.schemaVersion')=2

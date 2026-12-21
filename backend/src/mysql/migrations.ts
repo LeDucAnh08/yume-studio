@@ -5,6 +5,7 @@ import { json, readJson, type SqlUnit } from './database';
 
 // SQL migrations intentionally contain plain SQL, no DELIMITER/procedures.
 // Split only outside quoted strings/comments; never enable multipleStatements.
+/** Tách tệp SQL thuần thành danh sách từng câu lệnh độc lập ngoài chuỗi và chú thích. */
 export function splitSql(source: string): string[] {
   const result: string[] = [];
   let statement = '',
@@ -65,6 +66,7 @@ export function splitSql(source: string): string[] {
   if (statement.trim()) result.push(statement.trim());
   return result;
 }
+/** Đọc file SQL migration trong `docs/database/mysql`, tính SHA-256 và tách thành danh sách câu lệnh. */
 export function migrationSource(
   name:
     | '001-initial-schema.sql'
@@ -88,7 +90,7 @@ export function migrationSource(
   };
 }
 
-/** Explicit additive upgrade; each DDL statement is restartable after inspection. */
+/** Chạy migration bổ sung schema email (`004`, `005`), kiểm tra checksum và lưu trạng thái vào `seed_markers`. */
 export async function upgradeEmailSchema(unit: SqlUnit) {
   for (const [name, key] of [
     ['004-service-email.sql', 'codex:mysql:schema:004'],
@@ -110,6 +112,7 @@ export async function upgradeEmailSchema(unit: SqlUnit) {
   }
 }
 
+/** Áp dụng migration bổ sung bảng và cột cho luồng đề xuất Sale (003). */
 export async function upgradeSaleSchema(unit: SqlUnit) {
   const source = migrationSource('003-sale-proposals.sql');
   const key = 'codex:mysql:schema:003';
@@ -129,6 +132,7 @@ export async function upgradeSaleSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Áp dụng migration bổ sung bảng danh mục và đơn đặt in ấn (004). */
 export async function upgradePrintSchema(unit: SqlUnit) {
   const source = migrationSource('004-print-orders.sql');
   // Email already uses receipt 004 on the configured database. Keep that receipt
@@ -156,6 +160,7 @@ export async function upgradePrintSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Áp dụng migration bổ sung thông tin hợp đồng và CRM lớp học (005). */
 export async function upgradeClassCrmSchema(unit: SqlUnit) {
   const source = migrationSource('005-class-crm-contracts.sql');
   const key = 'codex:mysql:schema:005-class-crm';
@@ -175,6 +180,7 @@ export async function upgradeClassCrmSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Áp dụng migration bổ sung token phản hồi công khai cho lớp học (006). */
 export async function upgradeClassFeedbackSchema(unit: SqlUnit) {
   const source = migrationSource('006-class-feedback-token.sql');
   const key = 'codex:mysql:schema:006-class-feedback';
@@ -195,6 +201,7 @@ export async function upgradeClassFeedbackSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Áp dụng migration bổ sung cột giá đền bù cho trang phục nếu chưa tồn tại (007). */
 export async function upgradeCostumeCompensationSchema(unit: SqlUnit) {
   const source = migrationSource('007-costume-compensation-price.sql');
   const key = 'codex:mysql:schema:007-costume-compensation';
@@ -220,6 +227,7 @@ export async function upgradeCostumeCompensationSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Áp dụng migration bổ sung thông tin gói và đặt cọc cho lớp học (008). */
 export async function upgradeClassDepositPackageSchema(unit: SqlUnit) {
   const source = migrationSource('008-class-deposit-package.sql');
   const key = 'codex:mysql:schema:008-class-deposit-package';
@@ -240,6 +248,7 @@ export async function upgradeClassDepositPackageSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'complete' })],
   );
 }
+/** Thống kê số bảng, foreign key, ràng buộc `CHECK` và generated column của schema hiện tại. */
 export async function schemaFacts(unit: SqlUnit) {
   const counts = await unit.one<{
     tables: number;
@@ -253,6 +262,7 @@ export async function schemaFacts(unit: SqlUnit) {
     (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND generation_expression<>'') AS generated_columns`);
   return counts!;
 }
+/** Khởi tạo toàn bộ schema MySQL từ đầu trên cơ sở dữ liệu trống và kiểm tra thông số. */
 export async function applyFreshSchema(unit: SqlUnit) {
   const existing = await unit.rows(
     'SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()',
@@ -282,7 +292,7 @@ export async function applyFreshSchema(unit: SqlUnit) {
   return facts;
 }
 
-/** Upgrade the known empty Railway baseline; DDL never runs inside a data transaction. */
+/** Nâng cấp schema baseline `001` đang trống bằng migration `002-source-compatibility.sql` và ghi tiến trình vào `seed_markers`. */
 export async function upgradeEmptyBaseline(unit: SqlUnit) {
   const migration = migrationSource('002-source-compatibility.sql'),
     key = 'codex:mysql:schema:002';

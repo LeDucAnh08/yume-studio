@@ -1,5 +1,6 @@
 import type { SqlUnit } from '../../mysql/database';
 
+/** Tải các dữ liệu lớp, gói, ekip, trang phục và đơn hàng liên quan của lịch chụp. */
 export async function loadScheduleDtoRelations(unit: SqlUnit, row: Record<string, any>) {
   const [cls, pkg, crew, costumes, reservations, order] = await Promise.all([
     row.class_id ? unit.one('SELECT * FROM classYearbook WHERE id=?', [row.class_id]) : null,
@@ -23,14 +24,17 @@ export async function loadScheduleDtoRelations(unit: SqlUnit, row: Record<string
   return { cls, pkg, crew, costumes, reservations, order };
 }
 
+/** Resolve external ID của lịch chụp (schedules) sang ID nội bộ trong bảng schedules. */
 export async function resolveScheduleId(unit: SqlUnit, value: unknown) {
   return unit.resolve('schedules', value, ['schedules']);
 }
 
+/** Tìm bản ghi trong schedules theo ID, hỗ trợ FOR UPDATE khi lock=true. */
 export async function findScheduleById(unit: SqlUnit, id: string, lock = false) {
   return unit.one(`SELECT * FROM schedules WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
 }
 
+/** Kiểm tra một nhân sự có nằm trong ekip của lịch chụp hay không. */
 export async function findScheduleCrewMember(unit: SqlUnit, scheduleId: string, userId: string) {
   return unit.one('SELECT schedule_id FROM schedule_crew WHERE schedule_id=? AND user_id=?', [
     scheduleId,
@@ -38,10 +42,12 @@ export async function findScheduleCrewMember(unit: SqlUnit, scheduleId: string, 
   ]);
 }
 
+/** Kiểm tra thợ chụp ảnh còn đang hoạt động theo ID. */
 export async function findActivePhotographerById(unit: SqlUnit, id: string) {
   return unit.one('SELECT id FROM users WHERE id=? AND role_id=3 AND is_active=1', [id]);
 }
 
+/** Tìm lịch chụp khác bị trùng khung giờ hoặc ngày chụp của thợ chụp. */
 export async function findPhotographerScheduleConflict(
   unit: SqlUnit,
   exclude: string,
@@ -56,6 +62,7 @@ export async function findPhotographerScheduleConflict(
   );
 }
 
+/** Kiểm tra thợ chụp có lịch báo bận trong khoảng thời gian yêu cầu hay không. */
 export async function findPhotographerUnavailability(
   unit: SqlUnit,
   userId: string,
@@ -68,6 +75,7 @@ export async function findPhotographerUnavailability(
   );
 }
 
+/** Kiểm tra thợ chụp có đang bị hold ở phase package_hold còn hạn trong order_crew không. */
 export async function findPhotographerOrderCrewHold(
   unit: SqlUnit,
   userId: string,
@@ -80,6 +88,7 @@ export async function findPhotographerOrderCrewHold(
   );
 }
 
+/** Kiểm tra thợ chụp có trùng lịch concept_orders đã confirmed hoặc đang hold còn hạn không. */
 export async function findPhotographerConceptConflict(
   unit: SqlUnit,
   userId: string,
@@ -92,30 +101,37 @@ export async function findPhotographerConceptConflict(
   );
 }
 
+/** Resolve external ID của user sang ID nội bộ trong bảng users. */
 export async function resolveUserId(unit: SqlUnit, value: unknown) {
   return unit.resolve('users', value, ['users']);
 }
 
+/** Resolve external ID của gói kỷ yếu (packages) sang ID nội bộ trong yearbook_packages. */
 export async function resolveYearbookPackageId(unit: SqlUnit, value: unknown) {
   return unit.resolve('yearbook_packages', value, ['packages']);
 }
 
+/** Kiểm tra sự tồn tại của gói chụp kỷ yếu theo ID. */
 export async function findYearbookPackageExists(unit: SqlUnit, id: string) {
   return unit.one('SELECT id FROM yearbook_packages WHERE id=?', [id]);
 }
 
+/** Kiểm tra nhân sự điều phối (Admin hoặc Sale) còn đang hoạt động. */
 export async function findActiveCoordinatorById(unit: SqlUnit, id: string) {
   return unit.one('SELECT id FROM users WHERE id=? AND role_id IN (1,7) AND is_active=1', [id]);
 }
 
+/** Resolve external ID của trang phục (costumes) sang ID nội bộ trong bảng costumes. */
 export async function resolveCostumeId(unit: SqlUnit, value: unknown) {
   return unit.resolve('costumes', value, ['costumes']);
 }
 
+/** Kiểm tra sự tồn tại của trang phục theo ID. */
 export async function findCostumeExists(unit: SqlUnit, id: string) {
   return unit.one('SELECT id FROM costumes WHERE id=?', [id]);
 }
 
+/** Lấy danh sách kích cỡ và số lượng tồn kho tình trạng tốt của trang phục. */
 export async function listGoodCostumeInventorySizes(unit: SqlUnit, costumeId: string) {
   return unit.rows(
     "SELECT size,SUM(quantity) AS quantity FROM costume_inventory WHERE costume_id=? AND `condition`='good' GROUP BY size HAVING SUM(quantity)>0",
@@ -123,6 +139,7 @@ export async function listGoodCostumeInventorySizes(unit: SqlUnit, costumeId: st
   );
 }
 
+/** Tính tổng số lượng tồn kho tình trạng tốt theo trang phục và kích cỡ. */
 export async function sumGoodCostumeInventory(unit: SqlUnit, costumeId: unknown, size: unknown) {
   return unit.one(
     "SELECT COALESCE(SUM(quantity),0) AS good FROM costume_inventory WHERE costume_id=? AND size=? AND `condition`='good'",
@@ -130,6 +147,7 @@ export async function sumGoodCostumeInventory(unit: SqlUnit, costumeId: unknown,
   );
 }
 
+/** Tính tổng số lượng trang phục đã được giữ hoặc sử dụng trong ngày chỉ định. */
 export async function sumUsedCostumeReservations(
   unit: SqlUnit,
   costumeId: unknown,
@@ -143,6 +161,7 @@ export async function sumUsedCostumeReservations(
   );
 }
 
+/** Kiểm tra có lịch chụp nào dùng trang phục cùng ngày mà chưa ghi nhận giữ đồ chi tiết. */
 export async function findUnknownScheduleCostumeUsage(
   unit: SqlUnit,
   costumeId: unknown,
@@ -155,32 +174,39 @@ export async function findUnknownScheduleCostumeUsage(
   );
 }
 
+/** Thêm mới một bản ghi lịch chụp vào bảng schedules. */
 export async function insertSchedule(unit: SqlUnit, data: Record<string, unknown>) {
   return unit.insert('schedules', data);
 }
 
+/** Cập nhật bản ghi lịch chụp theo ID. */
 export async function updateScheduleRow(unit: SqlUnit, id: string, data: Record<string, unknown>) {
   return unit.update('schedules', 'id', id, data);
 }
 
+/** Xóa toàn bộ danh sách ekip gắn với lịch chụp. */
 export async function deleteScheduleCrew(unit: SqlUnit, scheduleId: unknown) {
   return unit.execute('DELETE FROM schedule_crew WHERE schedule_id=?', [scheduleId]);
 }
 
+/** Xóa các bản ghi giữ trang phục ở phase='schedule' của lịch chụp trong costume_reservations. */
 export async function deleteSchedulePhaseCostumeReservations(unit: SqlUnit, scheduleId: unknown) {
   return unit.execute("DELETE FROM costume_reservations WHERE schedule_id=? AND phase='schedule'", [
     scheduleId,
   ]);
 }
 
+/** Xóa toàn bộ bản ghi giữ trang phục gắn với lịch chụp. */
 export async function deleteAllScheduleCostumeReservations(unit: SqlUnit, scheduleId: unknown) {
   return unit.execute('DELETE FROM costume_reservations WHERE schedule_id=?', [scheduleId]);
 }
 
+/** Xóa danh sách trang phục liên kết với lịch chụp. */
 export async function deleteScheduleCostumes(unit: SqlUnit, scheduleId: unknown) {
   return unit.execute('DELETE FROM schedule_costumes WHERE schedule_id=?', [scheduleId]);
 }
 
+/** Thêm một thành viên ekip vào lịch chụp với vai trò lead hoặc support. */
 export async function insertScheduleCrewMember(
   unit: SqlUnit,
   scheduleId: unknown,
@@ -194,6 +220,7 @@ export async function insertScheduleCrewMember(
   ]);
 }
 
+/** Liên kết một trang phục với lịch chụp. */
 export async function insertScheduleCostume(
   unit: SqlUnit,
   scheduleId: unknown,
@@ -205,18 +232,22 @@ export async function insertScheduleCostume(
   ]);
 }
 
+/** Thêm mới một bản ghi giữ trang phục. */
 export async function insertCostumeReservation(unit: SqlUnit, data: Record<string, unknown>) {
   return unit.insert('costume_reservations', data);
 }
 
+/** Xóa bản ghi lịch chụp khỏi bảng schedules theo ID. */
 export async function deleteScheduleRow(unit: SqlUnit, scheduleId: unknown) {
   return unit.execute('DELETE FROM schedules WHERE id=?', [scheduleId]);
 }
 
+/** Kiểm tra người dùng có vai trò thợ chụp tồn tại theo ID. */
 export async function findPhotographerUser(unit: SqlUnit, id: string) {
   return unit.one('SELECT id FROM users WHERE id=? AND role_id=3', [id]);
 }
 
+/** Lấy danh sách lịch chụp của thợ chụp trong khoảng ngày yêu cầu. */
 export async function listPhotographerCalendarRows(
   unit: SqlUnit,
   photographerId: string,
@@ -229,6 +260,7 @@ export async function listPhotographerCalendarRows(
   );
 }
 
+/** Truy vấn danh sách lịch chụp có phân trang theo điều kiện lọc. */
 export async function querySchedules(
   unit: SqlUnit,
   filter: string,
@@ -246,6 +278,7 @@ export async function querySchedules(
   return { total, rows };
 }
 
+/** Tìm lịch chụp gần nhất của một lớp học, có lọc theo thợ chụp nếu cần. */
 export async function findLatestCustomerScheduleRow(
   unit: SqlUnit,
   classId: unknown,
@@ -257,6 +290,7 @@ export async function findLatestCustomerScheduleRow(
   );
 }
 
+/** Lấy pipeline_stage và activity_logs của lớp trong classYearbook kèm khóa FOR UPDATE. */
 export async function findClassPipelineForUpdate(unit: SqlUnit, classId: unknown) {
   return unit.one(
     'SELECT id,pipeline_stage,activity_logs FROM classYearbook WHERE id=? FOR UPDATE',
@@ -264,6 +298,7 @@ export async function findClassPipelineForUpdate(unit: SqlUnit, classId: unknown
   );
 }
 
+/** Cập nhật trạng thái quy trình chăm sóc của lớp học. */
 export async function updateClassPipelineStage(
   unit: SqlUnit,
   classId: string,

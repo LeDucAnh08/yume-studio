@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   getCategories,
@@ -13,6 +13,7 @@ import {
   removeCategory,
 } from './staffFinance.controller';
 
+/** Khởi tạo router quản lý danh mục và giao dịch tài chính. */
 export function financeRoutes() {
   const categories = Router(),
     transactions = Router();

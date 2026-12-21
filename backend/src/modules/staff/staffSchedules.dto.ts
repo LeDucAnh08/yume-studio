@@ -5,9 +5,11 @@ import { loadScheduleDtoRelations } from './staffSchedules.repository';
 
 const HOUR = 3600000;
 
+/** Chuyển đổi mốc thời gian sang chuỗi giờ phút theo múi giờ Việt Nam. */
 const clock = (value: Date | string | null, legacy?: string) =>
   value ? new Date(+new Date(value) + 7 * HOUR).toISOString().slice(11, 16) : legacy || undefined;
 
+/** Chuyển đổi bản ghi lịch chụp và các liên kết sang định dạng DTO trả về API. */
 export async function scheduleDto(unit: SqlUnit, row: Record<string, any>) {
   const { cls, pkg, crew, costumes, reservations, order } = await loadScheduleDtoRelations(
     unit,
@@ -68,6 +70,7 @@ export async function scheduleDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Chuyển đổi lịch chụp thành mục hiển thị gọn trên lịch cá nhân của thợ chụp. */
 export function photographerCalendarItemDto(
   dto: Awaited<ReturnType<typeof scheduleDto>>,
   role: string,

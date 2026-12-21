@@ -2,7 +2,7 @@ import { json, readSql, SqlProblem, transaction } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import type { PackageImage } from '../../types/packageContent';
 import { readPackageContent } from '../../utils/packageContentInput';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { extractPackageGallery, packageContentDto } from './packageContent.dto';
 import {
   findPackageForContent,
@@ -12,6 +12,7 @@ import {
 } from './packageContent.repository';
 import { deletePackageImages, storePackageImage } from './packageMedia';
 
+/** Validate payload, lưu ảnh upload, kiểm tra details_version (optimistic locking) và cập nhật details trong transaction (tự xóa ảnh mới nếu lỗi). */
 export async function updatePackageContent(
   user: SqlActor,
   packageId: string,

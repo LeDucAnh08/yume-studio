@@ -2,6 +2,7 @@ import { integer, type SqlUnit } from '../../mysql/database';
 import { classDto, staffPerson } from './staffData.dto';
 import { findClassByIdForSummary, loadTransactionDtoRelations } from './staffFinance.repository';
 
+/** Chuyển đổi bản ghi danh mục thu chi sang định dạng DTO trả về API. */
 export async function categoryDto(unit: SqlUnit, row: Record<string, any>) {
   return {
     _id: await unit.external('finance_categories', row.id, 'categories'),
@@ -14,6 +15,7 @@ export async function categoryDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Chuyển đổi bản ghi giao dịch tài chính sang định dạng DTO kèm thông tin liên kết. */
 export async function transactionDto(unit: SqlUnit, row: Record<string, any>, populate = true) {
   const { cls, cat, order } = await loadTransactionDtoRelations(unit, row);
   const service = order?.service_type,
@@ -74,6 +76,7 @@ export async function transactionDto(unit: SqlUnit, row: Record<string, any>, po
   };
 }
 
+/** Chuyển đổi dữ liệu tổng hợp thu, chi và lợi nhuận theo lớp sang DTO. */
 export async function transactionSummaryDto(unit: SqlUnit, row: Record<string, any>) {
   const cls = row.id ? await findClassByIdForSummary(unit, row.id) : null;
   return {

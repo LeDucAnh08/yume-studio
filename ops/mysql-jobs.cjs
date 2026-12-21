@@ -5,7 +5,7 @@ async function main(command){
   process.env.TS_NODE_PROJECT=path.join(root,'backend/tsconfig.json');r('ts-node/register/transpile-only');
   const db=require('../backend/src/mysql/database'),jobs=require('../backend/src/modules/jobs/jobs.service');
   try{
-    if(db.databaseEngine()!=='mysql')throw new Error('SQL worker control requires configured DB_ENGINE=mysql');
+    if(process.env.DB_ENGINE!=='mysql')throw new Error('SQL worker control requires configured DB_ENGINE=mysql');
     const identity=await db.initializeSql();if(process.env.MYSQL_PRIMARY_FINGERPRINT!==identity.fingerprint)throw new Error('Worker target fingerprint mismatch');
     const config=jobs.sqlJobConfig(),runtime=await jobs.assertSqlRuntime();if(config.mode!=='bullmq')throw new Error('SQL worker control requires explicit BullMQ mode');
     const healthy=runtime.worker_heartbeat_at&&Date.now()- +new Date(runtime.worker_heartbeat_at)<30000&&!runtime.worker_stopped_at;

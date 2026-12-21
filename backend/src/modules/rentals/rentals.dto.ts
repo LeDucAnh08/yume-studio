@@ -27,6 +27,7 @@ export const rentalStageStatuses = {
 
 export type RentalStage = keyof typeof rentalStageStatuses;
 
+/** Map status nội bộ của đơn thuê sang stage hiển thị public. */
 export const getRentalStage = (status: string): RentalStage => {
   const entry = Object.entries(rentalStageStatuses).find(([, statuses]) =>
     (statuses as readonly string[]).includes(status),
@@ -34,6 +35,7 @@ export const getRentalStage = (status: string): RentalStage => {
   return (entry?.[0] as RentalStage | undefined) ?? 'awaiting_confirmation';
 };
 
+/** Trả về danh sách status nội bộ tương ứng với tham số filter view của đơn thuê. */
 export const rentalViewStatuses = (view: string): readonly string[] | undefined => {
   if (Object.prototype.hasOwnProperty.call(rentalStageStatuses, view))
     return rentalStageStatuses[view as RentalStage];
@@ -47,13 +49,16 @@ export const rentalViewStatuses = (view: string): readonly string[] | undefined 
 };
 
 export const DAY = 86400000;
+/** Chuyển đổi ngày hoặc mốc thời gian sang chuỗi YYYY-MM-DD theo giờ Việt Nam. */
 export const dayString = (value: Date | string | number) =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? value
     : new Date(+new Date(value) + 7 * 3600000).toISOString().slice(0, 10);
+/** Chuyển đổi giá trị thời gian về mốc 00:00:00 giờ Việt Nam của ngày tương ứng. */
 export const calendarDay = (value: Date | string | number) =>
   new Date(dayString(value) + 'T00:00:00+07:00');
 
+/** Parse và kiểm tra định dạng YYYY-MM-DD, thứ tự ngày nhận/trả và giới hạn tối đa 366 ngày thuê. */
 export function rentalPeriod(receive: unknown, returned: unknown, future = true) {
   const parse = (value: unknown) => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -73,6 +78,7 @@ export function rentalPeriod(receive: unknown, returned: unknown, future = true)
   return { receiveDate, returnDate, rentalDays: days };
 }
 
+/** Đọc cấu hình chính sách thuê từ env, tạo danh sách điều khoản và hash SHA-256 thành policy version. */
 export function rentalPolicy() {
   const setting = (key: string, fallback: number, min: number, max: number) =>
     integer(process.env[key] ?? fallback, key, min, max);
@@ -127,6 +133,7 @@ export function rentalPolicy() {
   };
 }
 
+/** Kiểm tra ngày nhận và ngày trả có đáp ứng thời gian đặt trước và ngày làm việc. */
 export function validateRentalDates(
   period: { receiveDate: Date; returnDate: Date },
   now = new Date(),
@@ -146,16 +153,20 @@ export function validateRentalDates(
   return policy;
 }
 
+/** Tính tổng số tiền thực nhận ròng (tiền thu trừ tiền hoàn) của đơn thuê. */
 export const netRental = (order: any) =>
   order.payments.reduce(
     (sum: number, payment: any) =>
       sum + (payment.kind === 'refund' ? -payment.amount : payment.amount),
     0,
   );
+/** Kiểm tra đơn thuê đã ghi nhận bất kỳ khoản cọc hoặc thanh toán nào chưa. */
 export const rentalPaid = (order: any) =>
   !!order.paymentLockedAt || order.payments.some((p: any) => p.kind !== 'refund' && p.amount > 0);
+/** Tính tổng số tiền phải thu dựa trên báo giá và hình thức đặt cọc. */
 export const rentalCharge = (quote: any) =>
   integer(quote.fee + (quote.depositKind === 'advance' ? 0 : quote.deposit), 'Tổng phải thu');
+/** Xác định tổng số tiền phải thanh toán hiện tại dựa trên trạng thái đơn thuê. */
 export const rentalPayable = (order: any) =>
   ['expired', 'payment_review'].includes(order.status) && order.autoCheckout
     ? 0
@@ -167,6 +178,7 @@ export const rentalPayable = (order: any) =>
           : order.quote.fee
         : rentalCharge(order.quote);
 
+/** Tính toán tổng hợp số tiền đã nhận, phải thu, còn thiếu và cần hoàn của đơn thuê. */
 export function rentalFinancials(order: any) {
   const received = netRental(order),
     payable = rentalPayable(order);
@@ -183,6 +195,7 @@ export function rentalFinancials(order: any) {
   };
 }
 
+/** Thêm một bản ghi sự kiện vào danh sách lịch sử của đơn thuê. */
 export const rentalEvent = (order: any, action: string, message: string, by?: SqlActor) =>
   order.events.push({
     action,
@@ -191,6 +204,7 @@ export const rentalEvent = (order: any, action: string, message: string, by?: Sq
     actorSqlId: by?.sqlId,
   });
 
+/** Tính số lượng trang phục khả dụng tối thiểu trong khoảng ngày nhận và ngày trả. */
 export function availableStockForPeriod(
   good: number,
   reservations: { quantity: number; receiveDate: string; returnDate: string }[],
@@ -217,6 +231,7 @@ export function availableStockForPeriod(
   return Math.max(0, good - maximum);
 }
 
+/** Chuyển đổi các bản ghi hold và đơn đang thuê sang các khoảng thời gian chiếm tồn kho (gồm turnaround và quá hạn). */
 export function rentalOccupancy(held: Record<string, any>[]) {
   return held.flatMap((row) => {
     if (['returned', 'completed'].includes(row.rental_status)) {
@@ -243,6 +258,7 @@ export function rentalOccupancy(held: Record<string, any>[]) {
   });
 }
 
+/** Chuyển đổi bản ghi báo giá đơn thuê và các dòng trang phục sang DTO. */
 export async function quoteDto(unit: SqlUnit, row: any) {
   const lines = await findQuoteLines(unit, row.id);
   const costumeIds = [
@@ -290,6 +306,7 @@ export async function quoteDto(unit: SqlUnit, row: any) {
   };
 }
 
+/** Chuyển đổi bản ghi đối soát trả đồ và phụ phí sang DTO. */
 export async function settlementDto(unit: SqlUnit, value: any) {
   return {
     _sqlId: String(value.id),
@@ -305,6 +322,7 @@ export async function settlementDto(unit: SqlUnit, value: any) {
   };
 }
 
+/** Chuyển đổi bản ghi yêu cầu thay đổi hoặc gia hạn đơn thuê sang DTO. */
 export async function changeDto(unit: SqlUnit, value: any) {
   return {
     _sqlId: String(value.id),
@@ -319,10 +337,13 @@ export async function changeDto(unit: SqlUnit, value: any) {
   };
 }
 
+/** Loại bỏ ID SQL nội bộ khỏi từng dòng trang phục khi xuất DTO. */
 const cleanLine = ({ costumeSqlId: _sql, ...line }: any) => line;
+/** Làm sạch thông tin ID nội bộ khỏi đối tượng báo giá trước khi trả về API. */
 const cleanQuote = (quote: any): any =>
   quote ? { ...quote, _sqlId: undefined, lines: quote.lines.map(cleanLine) } : null;
 
+/** Chuyển đổi toàn bộ dữ liệu đơn thuê trang phục sang DTO theo quyền người xem. */
 export async function rentalDto(unit: SqlUnit, order: any, by: SqlActor) {
   const finance = by.roles.some((role) => [1, 6, 7].includes(role));
   let depositPayment = order.paymentRequests.find((p: any) => p.kind === 'deposit');

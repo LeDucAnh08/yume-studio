@@ -46,6 +46,7 @@ import {
 
 const VN = 25200000;
 
+/** Validate định dạng YYYY-MM-DD (giờ VN) và giới hạn 1–366 ngày để tạo khoảng ngày báo cáo. */
 export function analyticsRange(from: unknown, to: unknown, now = new Date()) {
   const today = dayString(now),
     parse = (value: unknown, fallback: string) => {
@@ -71,6 +72,7 @@ export function analyticsRange(from: unknown, to: unknown, now = new Date()) {
   };
 }
 
+/** Tính số liệu tăng trưởng user cùng kỳ tháng trước và 6 tháng gần nhất cho dashboard admin. */
 export async function sqlDashboardUsers(unit: SqlUnit, now = new Date()) {
   const local = new Date(+now + VN),
     start = (offset: number) =>
@@ -91,6 +93,7 @@ export async function sqlDashboardUsers(unit: SqlUnit, now = new Date()) {
   });
 }
 
+/** Tổng hợp công nợ, giá trị dịch vụ và hoàn tiền từ các đơn yearbook và rental đã chấp nhận quote. */
 async function businessRows(unit: SqlUnit) {
   const ids = await findAcceptedYearbookAndRentalOrderIds(unit),
     result: Record<string, any>[] = [];
@@ -162,6 +165,7 @@ async function businessRows(unit: SqlUnit) {
   return result;
 }
 
+/** Validate query filter và lấy dữ liệu dashboard công việc, lịch chụp cho photographer. */
 export async function getPhotographerDashboardData(user: SqlActor, query: Record<string, any>) {
   const period = String(query.period || 'month'),
     service = String(query.service || ''),
@@ -187,6 +191,7 @@ export async function getPhotographerDashboardData(user: SqlActor, query: Record
   );
 }
 
+/** Lấy dữ liệu dashboard thu chi, lớp học và lịch chụp cho admin hoặc staff (hỗ trợ lọc theo userId). */
 export async function getAdminOrStaffDashboard(user: SqlActor, query: Record<string, any>) {
   const admin = user.roles.some((role) => role === 1),
     months = integer(query.months ?? 12, 'Số tháng', 1, 24),
@@ -218,6 +223,7 @@ export async function getAdminOrStaffDashboard(user: SqlActor, query: Record<str
   });
 }
 
+/** Tạo báo cáo tài chính gồm dòng tiền, snapshot công nợ, giá trị đã chấp nhận trong kỳ và danh sách phân trang. */
 export async function getFinanceReport(query: Record<string, any>) {
   const range = analyticsRange(query.from, query.to),
     page = integer(query.page ?? 1, 'Trang', 1, 100000),
@@ -322,6 +328,7 @@ export async function getFinanceReport(query: Record<string, any>) {
   });
 }
 
+/** Tính toán công suất sử dụng, ngày quá tải và tồn kho trang phục theo khoảng ngày. */
 export async function getInventoryReport(query: Record<string, any>) {
   const range = analyticsRange(query.from, query.to),
     page = integer(query.page ?? 1, 'Trang', 1, 100000),

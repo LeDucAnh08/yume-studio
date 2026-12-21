@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import { createRateLimit } from '../../middleware/authRateLimit';
 import { sendResponse } from '../../utils/response';
@@ -16,6 +16,7 @@ import {
   savePortfolio,
 } from './portfolio.controller';
 
+/** Khởi tạo router định tuyến các API portfolio, tải ảnh, phân công concept và duyệt hồ sơ. */
 export function portfolioRoutes() {
   const router = Router();
   router.get('/:id/portfolio-media/:file', getPortfolioMedia);

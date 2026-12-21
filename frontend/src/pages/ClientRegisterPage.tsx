@@ -44,7 +44,7 @@ export default function ClientRegisterPage() {
               name,
               username: username.trim().toLowerCase(),
               password,
-              ...(email?.trim() ? { email: email.trim().toLowerCase() } : {}),
+              email: email.trim().toLowerCase(),
             });
             toast.success('Tạo tài khoản thành công. Hãy đăng nhập.');
             navigate('/login', { state: returnState, replace: true });
@@ -88,7 +88,7 @@ export default function ClientRegisterPage() {
           />
         </CustomerFormField>
         <CustomerFormField
-          label="Email nhận thông báo (không bắt buộc)"
+          label="Email nhận thông báo"
           htmlFor="email"
           hint={
             customerEmailVerificationEnabled
@@ -101,8 +101,12 @@ export default function ClientRegisterPage() {
             id="email"
             type="email"
             autoComplete="email"
+            required
             maxLength={254}
-            {...register('email', { validate: (value) => validateEmail(value) || true })}
+            {...register('email', {
+              required: 'Vui lòng nhập email.',
+              validate: (value) => validateEmail(value, true) || true,
+            })}
           />
         </CustomerFormField>
         <CustomerFormField label="Mật khẩu" htmlFor="password" error={errors.password?.message}>

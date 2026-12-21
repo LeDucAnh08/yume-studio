@@ -2,6 +2,7 @@ import type { SqlUnit } from '../../mysql/database';
 import { classDto } from '../staff/staffData.service';
 import { findFeedbackClassById } from './feedback.repository';
 
+/** Chuyển đổi bản ghi đánh giá từ cơ sở dữ liệu sang DTO phản hồi API. */
 export async function feedbackDto(unit: SqlUnit, row: Record<string, any>) {
   const cls = row.class_id ? await findFeedbackClassById(unit, row.class_id) : null;
   return {

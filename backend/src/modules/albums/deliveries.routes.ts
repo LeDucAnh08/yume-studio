@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import type { AlbumService } from './albums.dto';
 import {
   deleteDeliveryPhoto,
@@ -8,6 +8,7 @@ import {
   postDeliveryPhoto,
 } from './deliveries.controller';
 
+/** Khởi tạo router quản lý ảnh hậu kỳ tải lên phục vụ bàn giao. */
 export function deliveryRoutes(service: AlbumService) {
   const router = Router({ mergeParams: true });
   router.use(sqlProtect);

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import type { AlbumService } from './albums.dto';
 import { createRateLimit } from '../../middleware/authRateLimit';
 import {
@@ -13,6 +13,7 @@ import {
   postSharedAlbumOperation,
 } from './albums.controller';
 
+/** Khởi tạo router quản lý và thao tác album gắn với đơn hàng. */
 export function albumRoutes(service: AlbumService) {
   const router = Router({ mergeParams: true });
   router.use(sqlProtect);
@@ -24,6 +25,7 @@ export function albumRoutes(service: AlbumService) {
   return router;
 }
 
+/** Khởi tạo router truy cập album chia sẻ công khai kèm middleware sqlProtect và rate limit. */
 export function sharedAlbumRoutes(service: AlbumService) {
   const router = Router({ mergeParams: true });
   router.use(sqlProtect);

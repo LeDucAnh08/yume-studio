@@ -21,10 +21,12 @@ import {
 
 export type { AlbumAccess, AlbumService };
 
+/** Tạo đường dẫn Google Drive đầy đủ cho thư mục album. */
 export function driveFolderUrl(f: Record<string, any>) {
   return `https://drive.google.com/drive/folders/${f.drive_folder_id}${f.resource_key ? '?resourcekey=' + f.resource_key : ''}`;
 }
 
+/** Chuyển đổi bản ghi ảnh Google Drive sang DTO trả về cho client. */
 export async function drivePhotoDto(
   unit: SqlUnit,
   p: Record<string, any>,
@@ -47,6 +49,7 @@ export async function drivePhotoDto(
   };
 }
 
+/** Lấy và định dạng danh sách yêu cầu chỉnh sửa kèm thông tin thanh toán của đơn hàng. */
 export async function revisionDtos(unit: SqlUnit, orderId: string) {
   const rows = await findRevisionsWithPaymentByOrder(unit, orderId);
   return Promise.all(
@@ -76,6 +79,7 @@ export async function revisionDtos(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Tạo DTO tổng hợp toàn bộ thông tin album, ảnh, thư mục và lịch sử bàn giao. */
 export async function albumDto(
   unit: SqlUnit,
   a: Record<string, any>,

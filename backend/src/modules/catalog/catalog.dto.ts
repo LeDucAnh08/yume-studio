@@ -24,6 +24,7 @@ export const CONCEPT_SETTINGS = Object.freeze({
   version: 0,
 });
 
+/** Validate và trim chuỗi đầu vào theo độ dài tối đa (ném 400 nếu vượt quá hoặc rỗng khi required). */
 export function text(value: unknown, max: number, required = true): string {
   if (value === undefined && !required) return '';
   if (typeof value !== 'string' || value.length > max || (required && !value.trim()))
@@ -34,6 +35,7 @@ export function text(value: unknown, max: number, required = true): string {
   return value.trim();
 }
 
+/** Kiểm tra URL ảnh concept (/images/concepts/*.webp hoặc HTTPS không kèm credentials, ném 400 nếu sai). */
 export function conceptImage(value: unknown): string {
   if (typeof value === 'string' && /^\/images\/concepts\/[a-z0-9][a-z0-9-]*\.webp$/.test(value))
     return value;
@@ -45,9 +47,11 @@ export function conceptImage(value: unknown): string {
   throw new SqlProblem(400, 'Dùng đường dẫn HTTPS hợp lệ.');
 }
 
+/** Chuyển đổi mốc thời gian sang chuỗi ngày YYYY-MM-DD theo múi giờ Việt Nam. */
 export const vietnamDate = (value: Date | string | number) =>
   new Date(+new Date(value) + 7 * 3600000).toISOString().slice(0, 10);
 
+/** Validate thời gian chụp concept (kèm múi giờ, trước 3–90 ngày, khung 09:00–19:00, bước 30 phút) và tính { start, end, cfg }. */
 export function conceptRange(
   pkg: { durationMinutes: number },
   value: unknown,
@@ -80,10 +84,12 @@ export function conceptRange(
   return { start, end, cfg: CONCEPT_SETTINGS };
 }
 
+/** Tạo DTO phản hồi sau khi lưu loại trang phục. */
 export function costumeTypeSavedDto(_id: string, name: string, description: string) {
   return { _id, name, description };
 }
 
+/** Lấy và chuyển đổi toàn bộ loại trang phục sang danh sách DTO. */
 export async function costumeTypes(unit: SqlUnit) {
   return Promise.all(
     (await findAllCostumeTypes(unit)).map(async (row) => ({
@@ -96,10 +102,12 @@ export async function costumeTypes(unit: SqlUnit) {
   );
 }
 
+/** Chuyển đổi một bản ghi trang phục sang DTO. */
 export async function costumeDto(unit: SqlUnit, row: Record<string, any>) {
   return (await costumesDto(unit, [row]))[0];
 }
 
+/** Chuyển đổi danh sách bản ghi trang phục kèm loại và tồn kho sang DTO. */
 export async function costumesDto(unit: SqlUnit, rows: Record<string, any>[]) {
   if (!rows.length) return [];
   const ids = rows.map((row) => String(row.id)),
@@ -139,6 +147,7 @@ export async function costumesDto(unit: SqlUnit, rows: Record<string, any>[]) {
   });
 }
 
+/** Chuyển đổi bản ghi gói chụp kỷ yếu sang DTO. */
 export async function packageDto(unit: SqlUnit, row: Record<string, any>, details = true) {
   const types = await findPackageCostumeTypes(unit, row.id);
   return {
@@ -169,6 +178,7 @@ export async function packageDto(unit: SqlUnit, row: Record<string, any>, detail
   };
 }
 
+/** Chuyển đổi bản ghi concept sang DTO. */
 export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
   const types = await findConceptCostumeTypeIds(unit, row.id);
   return {
@@ -199,6 +209,7 @@ export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Chuyển đổi bản ghi gói dịch vụ concept sang DTO. */
 export async function conceptPackageDto(unit: SqlUnit, row: Record<string, any>) {
   const contents = readJson<Record<string, any>>(row.content, {}),
     types = await findConceptCostumeTypeIds(unit, row.id);
@@ -223,6 +234,7 @@ export async function conceptPackageDto(unit: SqlUnit, row: Record<string, any>)
   };
 }
 
+/** Tổng hợp DTO danh mục concept, gói dịch vụ và cấu hình liên quan. */
 export async function conceptsCatalogDto(
   unit: SqlUnit,
   rows: Record<string, any>[],

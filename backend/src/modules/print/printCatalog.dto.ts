@@ -1,6 +1,7 @@
 import { integer, type SqlUnit } from '../../mysql/database';
 import { COLLECTIONS, TABLES, type PrintCatalogKind } from './printCatalog.repository';
 
+/** Chuyển đổi bản ghi tùy chọn danh mục in sang định dạng DTO trả về client. */
 export async function optionDto(unit: SqlUnit, kind: PrintCatalogKind, row: Record<string, any>) {
   const table = TABLES[kind];
   const base = {

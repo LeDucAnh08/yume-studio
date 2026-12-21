@@ -126,6 +126,7 @@ test('admin publishes a package with photos and guests can view it and book afte
         name: 'Khách gói E2E',
         username: 'package.content.client',
         password: 'E2eClient123!',
+        email: 'package.content.client@example.test',
       },
     });
     expect(registered.ok()).toBe(true);

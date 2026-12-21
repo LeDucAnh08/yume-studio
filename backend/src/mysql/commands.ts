@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
 import { SqlProblem, type SqlUnit } from './database';
 
+/** Tạo mã băm SHA-256 từ dữ liệu JSON (dùng làm fingerprint kiểm tra trùng lặp). */
 export const digest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** Kiểm tra định dạng và trả về khóa Idempotency-Key hợp lệ (8–128 ký tự). */
 export function commandKey(value: unknown): string {
   if (typeof value !== 'string' || !/^[\w.:-]{8,128}$/.test(value))
     throw new SqlProblem(400, 'Thiếu Idempotency-Key hợp lệ.');
   return value;
 }
+/** Ghi nhận khóa idempotency cho lệnh; trả false nếu đã xử lý trước đó, hoặc ném 409 nếu khác payload. */
 export async function claimCommand(
   unit: SqlUnit,
   input: {
@@ -39,6 +42,7 @@ export async function claimCommand(
   });
   return true;
 }
+/** Tăng số version của đơn hàng để chống ghi đè đồng thời (optimistic locking); ném 409 nếu version không khớp. */
 export async function advanceVersion(unit: SqlUnit, orderId: string, expected: unknown) {
   if (!Number.isSafeInteger(expected) || (expected as number) < 0)
     throw new SqlProblem(400, 'Thiếu phiên bản dữ liệu. Hãy tải lại.');

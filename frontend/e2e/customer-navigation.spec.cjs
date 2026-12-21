@@ -36,7 +36,7 @@ test('public pages and the signed-in orders workspace have independent navigatio
 
   const username = 'navigation.' + randomUUID().slice(0, 8);
   const password = 'NavigationTest123!';
-  const registered = await request.post('http://127.0.0.1:5012/api/auth/register', { data: { username, password, name: 'Khách kiểm thử điều hướng' } });
+  const registered = await request.post('http://127.0.0.1:5012/api/auth/register', { data: { username, password, name: 'Khách kiểm thử điều hướng', email: `${username}@example.test` } });
   expect(registered.ok()).toBe(true);
   await page.goto('/login');
   await page.getByLabel('Tên đăng nhập').fill(username);

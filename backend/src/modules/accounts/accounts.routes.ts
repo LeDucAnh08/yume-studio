@@ -1,51 +1,17 @@
 import { Router } from 'express';
-import { sqlProtect } from './accounts.service';
 import { roles } from '../../mysql/http';
-import { authRateLimit } from '../../middleware/authRateLimit';
-import { requireClientPortal } from '../../middleware/featureFlags';
+import { sqlProtect } from '../auth/auth.service';
 import {
-  changePassword,
-  confirmEmailVerification,
   getManagedPhotographers,
-  getMe,
   getRoles,
   getUser,
   listUsersFiltered,
-  login,
-  refreshToken,
-  register,
   removeUser,
-  requestEmailVerification,
-  retiredAccountRequests,
   saveUser,
-  updateProfile,
 } from './accounts.controller';
 
+/** Khởi tạo các router quản lý tài khoản người dùng và vai trò. */
 export function accountsRoutes() {
-  const auth = Router();
-  auth.post('/register', requireClientPortal, authRateLimit, register);
-  auth.post('/login', authRateLimit, login);
-  auth.get('/me', sqlProtect, getMe);
-  auth.post('/refresh', sqlProtect, refreshToken);
-  auth.patch('/change-password', sqlProtect, changePassword);
-  auth.patch('/profile', sqlProtect, updateProfile);
-  auth.post(
-    '/email/request',
-    requireClientPortal,
-    sqlProtect,
-    roles(6),
-    authRateLimit,
-    requestEmailVerification,
-  );
-  auth.post(
-    '/email/confirm',
-    requireClientPortal,
-    sqlProtect,
-    roles(6),
-    authRateLimit,
-    confirmEmailVerification,
-  );
-
   const users = Router();
   users.use(sqlProtect);
   users.get('/photographers', roles(1, 3, 7), listUsersFiltered('WHERE role_id=3 AND is_active=1'));
@@ -65,8 +31,5 @@ export function accountsRoutes() {
   const roleRouter = Router();
   roleRouter.get('/', sqlProtect, roles(1), getRoles);
 
-  const retiredRequests = Router();
-  retiredRequests.use(retiredAccountRequests);
-
-  return { auth, users, roles: roleRouter, accountRequests: retiredRequests };
+  return { users, roles: roleRouter };
 }

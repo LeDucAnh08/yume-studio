@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import { SqlProblem } from '../../mysql/database';
 import { putPackageContent } from './packageContent.controller';
 
+/** Khởi tạo Express Router cập nhật nội dung chi tiết và upload ảnh (multer) cho gói chụp kỷ yếu. */
 export function packageContentRoutes() {
   const router = Router();
   router.use(sqlProtect, roles(1, 7));

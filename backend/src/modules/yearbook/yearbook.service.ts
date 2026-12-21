@@ -9,7 +9,7 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { packageDto, text, vietnamDate } from '../catalog/catalog.dto';
 import { enqueueServiceEmail } from '../notifications/email.service';
 import { isOperator } from '../sale/salePolicy';
@@ -56,10 +56,12 @@ import {
 
 export { confirmYearbookOrder, expireYearbookBookings };
 
+/** Kiểm tra điều kiện nghiệp vụ (assert) và ném SqlProblem với HTTP status nếu không đạt. */
 function requireState(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
 
+/** Validate và tạo agreement snapshot cho đơn theo gói (kiểm tra khớp giá, detailsVersion và cùng ngày chụp). */
 export function readAgreement(
   input: any,
   pkg: Record<string, any>,
@@ -123,6 +125,7 @@ export function readAgreement(
   };
 }
 
+/** Truy vấn danh sách đơn kỷ yếu có phân trang và bộ lọc theo quyền người dùng. */
 export async function yearbookFeed(
   unit: SqlUnit,
   user: SqlActor,
@@ -203,6 +206,7 @@ export async function yearbookFeed(
   };
 }
 
+/** Validate payload, kiểm tra idempotency theo creation_key và tạo đơn kỷ yếu kèm costume hold tạm thời 15 phút. */
 export async function createYearbook(
   unit: SqlUnit,
   user: SqlActor,
@@ -405,11 +409,13 @@ export async function createYearbook(
   return { id, created: true };
 }
 
+/** Chạy expireYearbookBookings (throttled) rồi truy vấn danh sách workflow kỷ yếu theo query. */
 export async function listYearbookWorkflows(user: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql((unit) => yearbookFeed(unit, user, query));
 }
 
+/** Lấy danh sách thông báo của các đơn kỷ yếu phù hợp với quyền người dùng. */
 export async function listYearbookNotifications(user: SqlActor) {
   const admin = isOperator(user);
   return readSql(async (unit) => {
@@ -418,6 +424,7 @@ export async function listYearbookNotifications(user: SqlActor) {
   });
 }
 
+/** Cập nhật mốc thời gian đã đọc thông báo cho người dùng hiện tại. */
 export async function markYearbookNotificationsRead(currentActor: SqlActor, rawAt: unknown) {
   const at = new Date(String(rawAt));
   requireState(
@@ -431,6 +438,7 @@ export async function markYearbookNotificationsRead(currentActor: SqlActor, rawA
   });
 }
 
+/** Chạy expireYearbookBookings (throttled) và lấy danh sách booking kỷ yếu dạng bookingRecordDto. */
 export async function listYearbookBookings(user: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql(async (unit) => {
@@ -448,6 +456,7 @@ export async function listYearbookBookings(user: SqlActor, query: Record<string,
   });
 }
 
+/** Tạo booking kỷ yếu cho khách (role 6) trong transaction có kiểm tra Idempotency-Key. */
 export async function createYearbookBooking(
   currentActor: SqlActor,
   body: any,
@@ -460,11 +469,13 @@ export async function createYearbookBooking(
   );
 }
 
+/** Chạy expireYearbookBookings (throttled) và trả về chi tiết workflow dạng yearbookDto. */
 export async function getYearbookWorkflowById(user: SqlActor, id: string) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql(async (unit) => yearbookDto(unit, await loadYearbook(unit, id), user));
 }
 
+/** Thay thế toàn bộ roster học sinh trong transaction với Idempotency-Key và optimistic locking (expectedVersion). */
 export async function replaceYearbookMembers(
   currentActor: SqlActor,
   bookingId: string,
@@ -520,6 +531,7 @@ export async function replaceYearbookMembers(
   return readSql(async (unit) => yearbookDto(unit, await loadYearbook(unit, id), currentActor));
 }
 
+/** Duyệt hoặc từ chối booking kỷ yếu (ủy quyền qua package.approve nếu có agreement hoặc cập nhật intake_status và gửi email). */
 export async function reviewYearbookBooking(
   currentActor: SqlActor,
   bookingId: string,
@@ -567,6 +579,7 @@ export async function reviewYearbookBooking(
   return { message: 'Đã phản hồi yêu cầu', data: { _id: bookingId } };
 }
 
+/** Giải phóng costume hold giai đoạn intake của đơn (chỉ admin role 1) và ghi order_events. */
 export async function releaseYearbookCostumeHold(
   currentActor: SqlActor,
   bookingId: string,
@@ -585,6 +598,7 @@ export async function releaseYearbookCostumeHold(
   return { costumeSelections: dto.costumeSelections, costumeHold: dto.costumeHold };
 }
 
+/** Lấy thông tin chi tiết booking kỷ yếu theo mã đơn sau khi kiểm tra quyền truy cập. */
 export async function getYearbookBookingById(user: SqlActor, bookingId: string) {
   return readSql(async (unit) => {
     const row = await loadYearbook(unit, bookingId);
@@ -593,6 +607,7 @@ export async function getYearbookBookingById(user: SqlActor, bookingId: string) 
   });
 }
 
+/** Tìm và xác thực đơn kỷ yếu đang mở link tự nhập học sinh theo hash của token (hoặc ném 404). */
 async function findMemberIntake(unit: SqlUnit, token: string, lock = false) {
   requireState(
     token.length >= 32 && token.length <= 128,
@@ -614,6 +629,7 @@ async function findMemberIntake(unit: SqlUnit, token: string, lock = false) {
   return row;
 }
 
+/** Lấy thông tin gói, lớp và trang phục cho trang tự nhập danh sách học sinh qua token. */
 export async function getMemberIntakeContext(token: string) {
   return readSql(async (unit) => {
     const row = await findMemberIntake(unit, token);
@@ -626,6 +642,7 @@ export async function getMemberIntakeContext(token: string) {
   });
 }
 
+/** Lưu thông tin học sinh tự nộp qua token và tăng version workflow nếu roster có thay đổi. */
 export async function submitMemberIntake(
   currentActor: SqlActor,
   token: string,

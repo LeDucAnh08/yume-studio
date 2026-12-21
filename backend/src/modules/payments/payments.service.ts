@@ -19,6 +19,7 @@ import {
   sumNonRefundPaymentsForRequest,
 } from './payments.repository';
 
+/** Validate cấu hình SePay, lock đơn hàng, sinh reference theo service_type và lưu bản ghi mới vào payment_requests. */
 export async function createPaymentRequest(
   unit: SqlUnit,
   input: {
@@ -64,7 +65,7 @@ export async function createPaymentRequest(
   return { id, ...row };
 }
 
-/** Caller owns resource/order locks and applies service confirmation before committing. */
+/** Ghi nhận thanh toán vào payments và finance_transactions (cập nhật payment_requests/sepay_receipts nếu khớp); caller phải giữ lock đơn/tài nguyên và xác nhận dịch vụ trước khi commit. */
 export async function postPayment(
   unit: SqlUnit,
   input: {

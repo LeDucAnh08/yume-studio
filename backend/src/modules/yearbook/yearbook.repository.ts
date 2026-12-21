@@ -11,8 +11,10 @@ import { isOperator } from '../sale/salePolicy';
 
 export type YearbookRow = Record<string, any>;
 
+/** Kiểm tra actor có role admin (role_id = 1) hay không. */
 export const isYearbookAdmin = (user: SqlActor) => user.roles.some((role) => role === 1);
 
+/** Load đơn từ orders + yearbook_orders (có thể FOR UPDATE), parse các snapshot JSON hoặc ném 404. */
 export async function loadYearbook(
   unit: SqlUnit,
   value: unknown,
@@ -30,6 +32,7 @@ export async function loadYearbook(
   return row;
 }
 
+/** Kiểm tra quyền truy cập của actor đối với đơn kỷ yếu (operator, owner hoặc assigned crew) hoặc ném 404. */
 export async function yearbookAccess(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
   const admin = isYearbookAdmin(user),
     owner = String(row.client_id) === user.sqlId;
@@ -43,6 +46,7 @@ export async function yearbookAccess(unit: SqlUnit, row: YearbookRow, user: SqlA
   return { admin, owner, assigned, operator: isOperator(user) };
 }
 
+/** Ghi một bản ghi sự kiện vào order_events cho đơn kỷ yếu (kèm tiền tố Sale nếu actor có role 7). */
 export async function yearbookEvent(
   unit: SqlUnit,
   row: YearbookRow,
@@ -63,6 +67,7 @@ export async function yearbookEvent(
   });
 }
 
+/** Lấy báo giá hiện hành và lịch sử báo giá kèm các dòng chi tiết của đơn kỷ yếu. */
 export async function yearbookQuote(unit: SqlUnit, orderId: string) {
   const rows = await unit.rows(
     'SELECT * FROM quotes WHERE order_id=? ORDER BY is_current DESC,version DESC,id DESC',
@@ -102,6 +107,7 @@ export async function yearbookQuote(unit: SqlUnit, orderId: string) {
   };
 }
 
+/** Lưu báo giá mới làm báo giá hiện hành và ghi các dòng chi tiết báo giá. */
 export async function saveYearbookQuote(
   unit: SqlUnit,
   row: YearbookRow,
@@ -142,6 +148,7 @@ export async function saveYearbookQuote(
   return id;
 }
 
+/** Lấy danh sách giao dịch thanh toán và tổng hợp số tiền đã thu, đã hoàn của đơn. */
 export async function yearbookPayments(unit: SqlUnit, id: string) {
   const rows = await unit.rows('SELECT * FROM payments WHERE order_id=? ORDER BY received_at,id', [
     id,
@@ -165,6 +172,7 @@ export async function yearbookPayments(unit: SqlUnit, id: string) {
   return { entries, totalReceived, totalRefunded, netReceived: totalReceived - totalRefunded };
 }
 
+/** Lấy yêu cầu thay đổi hoặc hủy hiện hành cùng lịch sử thay đổi của đơn. */
 export async function yearbookChanges(unit: SqlUnit, id: string) {
   const rows = await unit.rows(
     'SELECT * FROM order_changes WHERE order_id=? ORDER BY is_current DESC,id DESC',
@@ -190,6 +198,7 @@ export async function yearbookChanges(unit: SqlUnit, id: string) {
   };
 }
 
+/** Lấy danh sách học sinh hiện hành của đơn kỷ yếu hoặc fallback từ snapshot ban đầu. */
 export async function yearbookRoster(unit: SqlUnit, row: YearbookRow) {
   if (!row.workflow_created_at)
     return row.intakeStudents.map((member: any, position: number) => ({
@@ -225,6 +234,7 @@ export async function yearbookRoster(unit: SqlUnit, row: YearbookRow) {
   );
 }
 
+/** Lấy danh sách trang phục và size khả dụng thuộc các loại đi kèm gói kỷ yếu. */
 export async function allowedYearbookCostumes(unit: SqlUnit, row: YearbookRow) {
   const ids: string[] = [];
   for (const value of row.packageSnapshot.costumeIds || [])
@@ -254,6 +264,7 @@ export async function allowedYearbookCostumes(unit: SqlUnit, row: YearbookRow) {
   }));
 }
 
+/** Lấy danh sách ảnh thuộc một lần bàn giao của đơn kỷ yếu. */
 export async function findYearbookDeliveryItems(unit: SqlUnit, deliveryId: string) {
   return unit.rows(
     'SELECT i.*,u.name,u.width,u.height,u.original_photo_id,a.drive_metadata,a.version AS photo_version FROM delivery_items i LEFT JOIN uploaded_delivery_files u ON u.id=i.uploaded_file_id LEFT JOIN album_photos a ON a.id=i.album_photo_id WHERE i.delivery_id=? ORDER BY i.position,i.id',
@@ -261,20 +272,24 @@ export async function findYearbookDeliveryItems(unit: SqlUnit, deliveryId: strin
   );
 }
 
+/** Tìm bản ghi lịch chụp theo mã đơn kỷ yếu. */
 export async function findYearbookSchedule(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT * FROM schedules WHERE order_id=?', [orderId]);
 }
 
+/** Query và lock (FOR UPDATE) bản ghi schedules theo order_id trong transaction. */
 export async function findScheduleForUpdate(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT * FROM schedules WHERE order_id=? FOR UPDATE', [orderId]);
 }
 
+/** Lấy toàn bộ sự kiện nhật ký của đơn theo thứ tự thời gian. */
 export async function findYearbookEvents(unit: SqlUnit, orderId: string) {
   return unit.rows('SELECT * FROM order_events WHERE order_id=? ORDER BY occurred_at,id', [
     orderId,
   ]);
 }
 
+/** Lấy danh sách sự kiện giai đoạn booking theo đối tượng người xem. */
 export async function findYearbookBookingEvents(unit: SqlUnit, orderId: string, audience: string) {
   return unit.rows(
     "SELECT * FROM order_events WHERE order_id=? AND source='booking' AND audience=? ORDER BY occurred_at,id",
@@ -282,6 +297,7 @@ export async function findYearbookBookingEvents(unit: SqlUnit, orderId: string, 
   );
 }
 
+/** Lấy danh sách thành viên ekip kèm thông tin người dùng được gắn cho đơn. */
 export async function findYearbookCrewWithUsers(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT c.*,u.name,u.username FROM order_crew c JOIN users u ON u.id=c.user_id WHERE c.order_id=? ORDER BY CASE c.phase WHEN 'resource' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END,c.id",
@@ -289,10 +305,12 @@ export async function findYearbookCrewWithUsers(unit: SqlUnit, orderId: string) 
   );
 }
 
+/** Lấy danh sách các phiên bản bàn giao ảnh của đơn. */
 export async function findYearbookDeliveries(unit: SqlUnit, orderId: string) {
   return unit.rows('SELECT * FROM deliveries WHERE order_id=? ORDER BY version', [orderId]);
 }
 
+/** Lấy danh sách yêu cầu chỉnh sửa ảnh của đơn kỷ yếu. */
 export async function findYearbookRevisions(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT * FROM revision_requests WHERE order_id=? AND kind='yearbook' ORDER BY id",
@@ -300,10 +318,12 @@ export async function findYearbookRevisions(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Lấy đánh giá dịch vụ của khách hàng theo mã đơn. */
 export async function findYearbookFeedback(unit: SqlUnit, orderId: string) {
   return unit.one('SELECT * FROM feedback WHERE order_id=?', [orderId]);
 }
 
+/** Lấy các costume_reservations đang active ở phase 'workflow' (chưa released/expired). */
 export async function findYearbookWorkflowCostumes(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT * FROM costume_reservations WHERE order_id=? AND phase='workflow' AND status NOT IN ('released','expired') ORDER BY id",
@@ -311,6 +331,7 @@ export async function findYearbookWorkflowCostumes(unit: SqlUnit, orderId: strin
   );
 }
 
+/** Lấy danh sách costume_reservations ở phase 'intake' của đơn. */
 export async function findYearbookIntakeHolds(unit: SqlUnit, orderId: string) {
   return unit.rows(
     "SELECT * FROM costume_reservations WHERE order_id=? AND phase='intake' ORDER BY id",
@@ -318,6 +339,7 @@ export async function findYearbookIntakeHolds(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Query danh sách đơn kỷ yếu phân trang kèm tổng tiền, crew phase 'assigned' và external ID. */
 export async function queryYearbookFeed(
   unit: SqlUnit,
   params: {
@@ -360,6 +382,7 @@ export async function queryYearbookFeed(
   return { total, rows, crew, orderIds, userIds };
 }
 
+/** Lấy tối đa 100 thông báo gần nhất của dịch vụ kỷ yếu theo quyền người dùng. */
 export async function findYearbookNotifications(unit: SqlUnit, admin: boolean, userId: string) {
   const events = await unit.rows(
     `SELECT e.*,o.client_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.service_type='yearbook' AND e.audience=?${admin ? '' : ' AND o.client_id=?'} ORDER BY e.occurred_at DESC,e.id DESC LIMIT 100`,
@@ -371,6 +394,7 @@ export async function findYearbookNotifications(unit: SqlUnit, admin: boolean, u
   return { events, bookingIds };
 }
 
+/** Cập nhật mốc thời gian đã đọc thông báo của người dùng nếu mới hơn hiện tại. */
 export async function markYearbookNotificationsReadAt(unit: SqlUnit, userId: string, at: Date) {
   await unit.execute(
     'UPDATE users SET notification_read_at=GREATEST(COALESCE(notification_read_at,?),?) WHERE id=?',
@@ -378,6 +402,7 @@ export async function markYearbookNotificationsReadAt(unit: SqlUnit, userId: str
   );
 }
 
+/** Tìm đơn kỷ yếu đã tạo trước đó theo client_id và creation_key để kiểm tra idempotency. */
 export async function findPriorYearbookOrder(unit: SqlUnit, clientId: string, key: string) {
   return unit.one(
     "SELECT id,creation_fingerprint FROM orders WHERE service_type='yearbook' AND client_id=? AND creation_key=?",
@@ -385,12 +410,14 @@ export async function findPriorYearbookOrder(unit: SqlUnit, clientId: string, ke
   );
 }
 
+/** Resolve external ID gói chụp và lấy bản ghi từ yearbook_packages. */
 export async function findYearbookPackageByExternalId(unit: SqlUnit, packageValue: string) {
   const packageId = await unit.resolve('yearbook_packages', packageValue, ['packages']);
   const pkg = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [packageId]);
   return { packageId, pkg };
 }
 
+/** Insert bản ghi mới vào orders và yearbook_orders (intake_status='pending', version=0). */
 export async function insertYearbookOrder(
   unit: SqlUnit,
   order: {
@@ -446,6 +473,7 @@ export async function insertYearbookOrder(
   return id;
 }
 
+/** Lấy thông tin trang phục kèm tên loại và phân loại mặt hàng theo ID. */
 export async function findCostumeWithType(unit: SqlUnit, costumeId: string) {
   return unit.one(
     'SELECT c.name,c.costume_type_id,t.name AS type_name,c.item_kind FROM costumes c JOIN costume_types t ON t.id=c.costume_type_id WHERE c.id=?',
@@ -453,6 +481,7 @@ export async function findCostumeWithType(unit: SqlUnit, costumeId: string) {
   );
 }
 
+/** Tạo costume_reservations tạm thời (phase='intake', status='temporary') cho đơn kỷ yếu. */
 export async function insertIntakeCostumeReservation(
   unit: SqlUnit,
   data: {
@@ -484,6 +513,7 @@ export async function insertIntakeCostumeReservation(
   });
 }
 
+/** Cập nhật các trường dữ liệu của bảng yearbook_orders theo mã đơn. */
 export async function updateYearbookOrder(
   unit: SqlUnit,
   orderId: string,
@@ -492,6 +522,7 @@ export async function updateYearbookOrder(
   await unit.update('yearbook_orders', 'order_id', orderId, values);
 }
 
+/** Cập nhật costume_reservations phase 'intake' sang 'approved' hoặc 'released' khi review đơn. */
 export async function updateIntakeCostumeReservationsOnReview(
   unit: SqlUnit,
   orderId: string,
@@ -507,6 +538,7 @@ export async function updateIntakeCostumeReservationsOnReview(
   );
 }
 
+/** Chuyển costume_reservations phase 'intake' sang 'released' và lưu release_reason. */
 export async function releaseIntakeCostumeHold(unit: SqlUnit, orderId: string, note: string) {
   return unit.execute(
     "UPDATE costume_reservations SET status='released',released_at=UTC_TIMESTAMP(3),release_reason=? WHERE order_id=? AND phase='intake' AND status IN ('temporary','approved')",
@@ -514,6 +546,7 @@ export async function releaseIntakeCostumeHold(unit: SqlUnit, orderId: string, n
   );
 }
 
+/** Tìm order_id đang mở link tự nhập học sinh theo token hash (member_entry_token_hash). */
 export async function findMemberIntakeOrderId(unit: SqlUnit, tokenHash: string) {
   return unit.one(
     'SELECT order_id FROM yearbook_orders WHERE member_entry_token_hash=? AND member_entry_opened=1',
@@ -521,6 +554,7 @@ export async function findMemberIntakeOrderId(unit: SqlUnit, tokenHash: string) 
   );
 }
 
+/** Tìm tài khoản quản trị viên mặc định đang hoạt động để gán phụ trách hệ thống. */
 export async function defaultSuperadminUser(unit: SqlUnit) {
   const username = (process.env.SEED_ADMIN_USERNAME || 'superadmin').trim();
   const byUsername = await unit.one<{ id: string; name: string; username: string }>(
@@ -533,10 +567,12 @@ export async function defaultSuperadminUser(unit: SqlUnit) {
   );
 }
 
+/** Thêm một bản ghi học sinh mới vào bảng studentYearbook. */
 export async function insertStudentYearbook(unit: SqlUnit, values: Record<string, any>) {
   return unit.insert('studentYearbook', values);
 }
 
+/** Lưu external alias (namespace 'bookingworkflows') cho bản ghi studentYearbook. */
 export async function rememberWorkflowStudentAlias(
   unit: SqlUnit,
   externalId: string,
@@ -545,6 +581,7 @@ export async function rememberWorkflowStudentAlias(
   await unit.remember('bookingworkflows', externalId, 'studentYearbook', sqlId);
 }
 
+/** Tính tổng tiền đã thu ròng và thời điểm đặt cọc gần nhất của đơn. */
 export async function getYearbookDepositStats(unit: SqlUnit, orderId: string) {
   return unit.one<{ net: number; last_at: Date | null }>(
     "SELECT COALESCE(SUM(CASE WHEN kind='refund' THEN -amount ELSE amount END),0) AS net, MAX(CASE WHEN kind='deposit' THEN received_at ELSE NULL END) AS last_at FROM payments WHERE order_id=?",
@@ -552,10 +589,12 @@ export async function getYearbookDepositStats(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Thêm một bản ghi lớp học mới vào bảng classYearbook. */
 export async function insertClassYearbook(unit: SqlUnit, values: Record<string, any>) {
   return unit.insert('classYearbook', values);
 }
 
+/** Liên kết lớp học với đơn kỷ yếu, danh sách học sinh và các giao dịch tài chính chưa gán lớp. */
 export async function linkClassToYearbookOrder(unit: SqlUnit, orderId: string, classId: string) {
   await unit.update('yearbook_orders', 'order_id', orderId, { class_id: classId });
   await unit.execute('UPDATE studentYearbook SET class_id=? WHERE order_id=?', [classId, orderId]);
@@ -565,6 +604,7 @@ export async function linkClassToYearbookOrder(unit: SqlUnit, orderId: string, c
   );
 }
 
+/** Query và lock (FOR UPDATE) bản ghi classYearbook theo id trong transaction. */
 export async function findClassYearbookForUpdate(unit: SqlUnit, classId: string) {
   return unit.one(
     'SELECT id,pipeline_stage,assigned_sale_id,selected_package_id,deposit_amount,deposit_date,activity_logs FROM classYearbook WHERE id=? FOR UPDATE',
@@ -572,6 +612,7 @@ export async function findClassYearbookForUpdate(unit: SqlUnit, classId: string)
   );
 }
 
+/** Cập nhật thông tin lớp học kỷ yếu theo mã lớp. */
 export async function updateClassYearbook(
   unit: SqlUnit,
   classId: string,
@@ -580,6 +621,7 @@ export async function updateClassYearbook(
   await unit.update('classYearbook', 'id', classId, updates);
 }
 
+/** Đồng bộ tổng sĩ số, số nam và số nữ của lớp học từ danh sách học sinh của đơn. */
 export async function updateYearbookClassCounts(unit: SqlUnit, row: YearbookRow) {
   if (!row.class_id) return;
   const counts = await unit.one(
@@ -594,16 +636,19 @@ export async function updateYearbookClassCounts(unit: SqlUnit, row: YearbookRow)
   });
 }
 
+/** Resolve internal ID của studentYearbook từ external ID (bookingworkflows/students). */
 export async function resolveStudentYearbookId(unit: SqlUnit, value: unknown) {
   return unit.resolve('studentYearbook', value, ['bookingworkflows', 'students']);
 }
 
+/** Cộng offset 1000000 vào position của studentYearbook để tránh trùng unique index khi reorder. */
 export async function shiftStudentYearbookPositions(unit: SqlUnit, orderId: string) {
   await unit.execute('UPDATE studentYearbook SET position=position+1000000 WHERE order_id=?', [
     orderId,
   ]);
 }
 
+/** Xóa một bản ghi học sinh khỏi đơn kỷ yếu. */
 export async function deleteStudentYearbookMember(
   unit: SqlUnit,
   memberId: string,
@@ -612,6 +657,7 @@ export async function deleteStudentYearbookMember(
   await unit.execute('DELETE FROM studentYearbook WHERE id=? AND order_id=?', [memberId, orderId]);
 }
 
+/** Cập nhật thông tin của một học sinh trong bảng studentYearbook. */
 export async function updateStudentYearbookMember(
   unit: SqlUnit,
   memberId: string,
@@ -620,6 +666,7 @@ export async function updateStudentYearbookMember(
   await unit.update('studentYearbook', 'id', memberId, data);
 }
 
+/** Lấy request_fingerprint đã lưu trong studentYearbook theo order_id và request_id. */
 export async function findStudentRequestFingerprint(
   unit: SqlUnit,
   orderId: string,
@@ -631,18 +678,21 @@ export async function findStudentRequestFingerprint(
   );
 }
 
+/** Đếm số lượng học sinh hiện có của đơn kỷ yếu. */
 export async function countStudentYearbookMembers(unit: SqlUnit, orderId: string) {
   return Number(
     (await unit.one('SELECT COUNT(*) AS n FROM studentYearbook WHERE order_id=?', [orderId]))!.n,
   );
 }
 
+/** Kiểm tra người dùng có phải là thợ chụp đang hoạt động hay không. */
 export async function isActivePhotographer(unit: SqlUnit, userId: string) {
   return !!(await unit.one('SELECT id FROM users WHERE id=? AND role_id=3 AND is_active=1', [
     userId,
   ]));
 }
 
+/** Kiểm tra thợ chụp có bị trùng lịch, lịch bận hoặc giữ chỗ ở đơn khác trong khung giờ chụp. */
 export async function findPhotographerBookingConflict(
   unit: SqlUnit,
   userId: string,
@@ -673,10 +723,12 @@ export async function findPhotographerBookingConflict(
   return !!(schedule || block || packageHold || concept);
 }
 
+/** Resolve danh sách internal user ID từ external ID. */
 export async function resolveUserIds(unit: SqlUnit, values: unknown[]) {
   return Promise.all(values.map((value) => unit.resolve('users', value, ['users'])));
 }
 
+/** Thay thế danh sách order_crew của đơn theo phase (assigned, resource hoặc package_hold). */
 export async function saveYearbookCrew(
   unit: SqlUnit,
   row: YearbookRow,
@@ -701,18 +753,22 @@ export async function saveYearbookCrew(
     });
 }
 
+/** Resolve danh sách internal ID của costume_types từ external ID. */
 export async function resolveCostumeTypeIds(unit: SqlUnit, values: string[]) {
   return Promise.all(values.map((id) => unit.resolve('costume_types', id, ['costumetypes'])));
 }
 
+/** Resolve internal ID của costumes từ external ID. */
 export async function resolveCostumeId(unit: SqlUnit, value: unknown) {
   return unit.resolve('costumes', value, ['costumes']);
 }
 
+/** Lấy mã loại trang phục theo mã trang phục. */
 export async function findCostumeTypeId(unit: SqlUnit, costumeId: string) {
   return unit.one('SELECT costume_type_id FROM costumes WHERE id=?', [costumeId]);
 }
 
+/** Tính tổng số lượng tồn kho tình trạng tốt theo mẫu trang phục và size. */
 export async function sumGoodCostumeInventory(unit: SqlUnit, costumeId: string, size: string) {
   return Number(
     (await unit.one(
@@ -722,6 +778,7 @@ export async function sumGoodCostumeInventory(unit: SqlUnit, costumeId: string, 
   );
 }
 
+/** Kiểm tra xung đột với lịch chụp cũ có gán trang phục nhưng chưa theo dõi theo size. */
 export async function findLegacyScheduleCostumeConflict(
   unit: SqlUnit,
   costumeId: string,
@@ -735,6 +792,7 @@ export async function findLegacyScheduleCostumeConflict(
   );
 }
 
+/** Tìm các costume_reservations đang hiệu lực của đơn khác trùng costume_id, size và khoảng ngày. */
 export async function findActiveCostumeHolds(
   unit: SqlUnit,
   costumeId: string,
@@ -749,6 +807,7 @@ export async function findActiveCostumeHolds(
   );
 }
 
+/** Tạo mới hoặc cập nhật bản ghi lịch chụp cho đơn kỷ yếu. */
 export async function upsertYearbookScheduleRecord(
   unit: SqlUnit,
   existing: Record<string, any> | null,
@@ -770,6 +829,7 @@ export async function upsertYearbookScheduleRecord(
   return String(scheduleId);
 }
 
+/** Thay thế danh sách thợ chụp gắn với bản ghi lịch chụp. */
 export async function replaceScheduleCrew(unit: SqlUnit, scheduleId: string, ids: string[]) {
   await unit.execute('DELETE FROM schedule_crew WHERE schedule_id=?', [scheduleId]);
   for (const [index, id] of ids.entries())
@@ -780,6 +840,7 @@ export async function replaceScheduleCrew(unit: SqlUnit, scheduleId: string, ids
     ]);
 }
 
+/** Chuyển trạng thái giữ chỗ ekip theo gói từ held sang confirmed. */
 export async function confirmHeldPackageCrew(unit: SqlUnit, orderId: string) {
   await unit.execute(
     "UPDATE order_crew SET status='confirmed' WHERE order_id=? AND phase='package_hold' AND status='held'",
@@ -787,6 +848,7 @@ export async function confirmHeldPackageCrew(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Chuyển costume_reservations phase 'intake' sang 'transferred' và ghi nhận giữ trang phục theo lịch mới. */
 export async function replaceScheduleCostumeReservations(
   unit: SqlUnit,
   orderId: string,
@@ -822,6 +884,7 @@ export async function replaceScheduleCostumeReservations(
     ]);
 }
 
+/** Load và lock (FOR UPDATE) đơn từ orders + yearbook_orders để xác nhận tài nguyên. */
 export async function loadYearbookForConfirm(unit: SqlUnit, orderId: string) {
   return unit.one(
     'SELECT o.*,y.* FROM orders o JOIN yearbook_orders y ON y.order_id=o.id WHERE o.id=? FOR UPDATE',
@@ -829,6 +892,7 @@ export async function loadYearbookForConfirm(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Tính tổng số tiền thanh toán ròng (đã trừ hoàn tiền) của đơn. */
 export async function getYearbookNetPaid(unit: SqlUnit, orderId: string) {
   return Number(
     (await unit.one(
@@ -838,6 +902,7 @@ export async function getYearbookNetPaid(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Lấy danh sách user_id thợ chụp phase 'assigned' (lead trước, support sau). */
 export async function findAssignedCrewIds(unit: SqlUnit, orderId: string) {
   return (
     await unit.rows(
@@ -847,6 +912,7 @@ export async function findAssignedCrewIds(unit: SqlUnit, orderId: string) {
   ).map((item) => String(item.user_id));
 }
 
+/** Tìm và lock (FOR UPDATE) payment_requests loại 'balance' đang 'pending' mới nhất của đơn. */
 export async function findActiveBalancePaymentRequest(unit: SqlUnit, orderId: string) {
   return unit.one(
     "SELECT id,amount,expires_at,provider,mode,bank_code,bank_gateway,account_number FROM payment_requests WHERE order_id=? AND kind='balance' AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
@@ -854,10 +920,12 @@ export async function findActiveBalancePaymentRequest(unit: SqlUnit, orderId: st
   );
 }
 
+/** Đánh dấu payment_requests thành 'void' theo id. */
 export async function voidPaymentRequest(unit: SqlUnit, id: string) {
   await unit.update('payment_requests', 'id', id, { status: 'void' });
 }
 
+/** Tìm mã người dùng của thợ chính được phân công cho đơn. */
 export async function findAssignedLeadCrew(unit: SqlUnit, orderId: string) {
   return unit.one(
     "SELECT user_id FROM order_crew WHERE order_id=? AND phase='assigned' AND role='lead'",
@@ -865,6 +933,7 @@ export async function findAssignedLeadCrew(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Kiểm tra đơn đã từng tạo yêu cầu thanh toán cọc hay chưa. */
 export async function hasDepositPaymentRequest(unit: SqlUnit, orderId: string) {
   return !!(await unit.one(
     "SELECT id FROM payment_requests WHERE order_id=? AND kind='deposit' LIMIT 1",
@@ -872,6 +941,7 @@ export async function hasDepositPaymentRequest(unit: SqlUnit, orderId: string) {
   ));
 }
 
+/** Tạo bản ghi phiên bản bàn giao ảnh mới cho đơn kỷ yếu. */
 export async function insertYearbookDelivery(
   unit: SqlUnit,
   orderId: string,
@@ -889,6 +959,7 @@ export async function insertYearbookDelivery(
   });
 }
 
+/** Cập nhật đường dẫn bàn giao cho một phiên bản giao ảnh của đơn. */
 export async function updateDeliveryUrl(
   unit: SqlUnit,
   orderId: string,
@@ -902,6 +973,7 @@ export async function updateDeliveryUrl(
   ]);
 }
 
+/** Đánh dấu tất cả yêu cầu chỉnh sửa ảnh chưa xử lý của đơn kỷ yếu là đã giải quyết. */
 export async function resolveYearbookRevisions(unit: SqlUnit, orderId: string) {
   await unit.execute(
     "UPDATE revision_requests SET resolved_at=UTC_TIMESTAMP(3),status='resolved' WHERE order_id=? AND kind='yearbook' AND resolved_at IS NULL",
@@ -909,6 +981,7 @@ export async function resolveYearbookRevisions(unit: SqlUnit, orderId: string) {
   );
 }
 
+/** Lấy fingerprint của command đã thực thi trong command_receipts theo scope và dedupe_key. */
 export async function findCommandReceiptFingerprint(
   unit: SqlUnit,
   scope: string,
@@ -920,6 +993,7 @@ export async function findCommandReceiptFingerprint(
   ]);
 }
 
+/** Lấy danh sách ID và vai trò của thợ chụp trong lịch chụp. */
 export async function findScheduleCrewWithRoles(unit: SqlUnit, scheduleId: string) {
   return unit.rows(
     "SELECT user_id,role FROM schedule_crew WHERE schedule_id=? ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END,user_id",
@@ -927,6 +1001,7 @@ export async function findScheduleCrewWithRoles(unit: SqlUnit, scheduleId: strin
   );
 }
 
+/** Lấy danh sách ID thợ chụp thuộc một lịch chụp. */
 export async function findScheduleCrewIds(unit: SqlUnit, scheduleId: string, ordered = false) {
   const sql = ordered
     ? "SELECT user_id FROM schedule_crew WHERE schedule_id=? ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END"
@@ -934,6 +1009,7 @@ export async function findScheduleCrewIds(unit: SqlUnit, scheduleId: string, ord
   return (await unit.rows(sql, [scheduleId])).map((item) => String(item.user_id));
 }
 
+/** Đánh dấu báo giá đã được khách hàng chấp nhận kèm thời điểm xác nhận. */
 export async function acceptQuoteRecord(unit: SqlUnit, quoteId: string, acceptedBy: string) {
   await unit.update('quotes', 'id', quoteId, {
     accepted_by: acceptedBy,
@@ -941,6 +1017,7 @@ export async function acceptQuoteRecord(unit: SqlUnit, quoteId: string, accepted
   });
 }
 
+/** Tạo yêu cầu chỉnh sửa ảnh mới cho phiên bản bàn giao kỷ yếu. */
 export async function insertRevisionRequest(
   unit: SqlUnit,
   orderId: string,
@@ -958,6 +1035,7 @@ export async function insertRevisionRequest(
   });
 }
 
+/** Ghi nhận thời điểm khách hàng nghiệm thu một phiên bản bàn giao ảnh. */
 export async function markDeliveryAccepted(unit: SqlUnit, orderId: string, version: number) {
   await unit.execute(
     'UPDATE deliveries SET accepted_at=UTC_TIMESTAMP(3) WHERE order_id=? AND version=?',
@@ -965,10 +1043,12 @@ export async function markDeliveryAccepted(unit: SqlUnit, orderId: string, versi
   );
 }
 
+/** Kiểm tra đơn hàng đã có đánh giá phản hồi từ khách hay chưa. */
 export async function hasFeedbackForOrder(unit: SqlUnit, orderId: string) {
   return !!(await unit.one('SELECT id FROM feedback WHERE order_id=?', [orderId]));
 }
 
+/** Lưu đánh giá phản hồi của khách hàng cho đơn hàng. */
 export async function insertFeedback(
   unit: SqlUnit,
   data: {
@@ -988,16 +1068,19 @@ export async function insertFeedback(
   });
 }
 
+/** Tắt is_current trên các order_changes trước đó của đơn. */
 export async function clearCurrentOrderChanges(unit: SqlUnit, orderId: string) {
   await unit.execute('UPDATE order_changes SET is_current=0 WHERE order_id=? AND is_current=1', [
     orderId,
   ]);
 }
 
+/** Chèn một yêu cầu thay đổi hoặc hủy đơn mới vào bảng order_changes. */
 export async function insertOrderChange(unit: SqlUnit, values: Record<string, any>) {
   await unit.insert('order_changes', values);
 }
 
+/** Cập nhật thông tin một bản ghi yêu cầu thay đổi đơn theo ID. */
 export async function updateOrderChange(
   unit: SqlUnit,
   changeId: string,
@@ -1006,6 +1089,7 @@ export async function updateOrderChange(
   await unit.update('order_changes', 'id', changeId, values);
 }
 
+/** Hủy lịch chụp, release costume_reservations và giải phóng package_hold ekip khi đơn bị hủy. */
 export async function cancelYearbookOrderResources(unit: SqlUnit, orderId: string) {
   await unit.execute(
     "UPDATE schedules SET status='cancelled',updated_at=UTC_TIMESTAMP(3) WHERE order_id=?",
@@ -1021,6 +1105,7 @@ export async function cancelYearbookOrderResources(unit: SqlUnit, orderId: strin
   );
 }
 
+/** Lấy danh sách costume_reservations đã xác nhận ở phase 'workflow' của đơn. */
 export async function findConfirmedWorkflowCostumes(unit: SqlUnit, orderId: string) {
   return (
     await unit.rows(
@@ -1036,6 +1121,7 @@ export async function findConfirmedWorkflowCostumes(unit: SqlUnit, orderId: stri
   }));
 }
 
+/** Tìm danh sách mã đơn kỷ yếu đang chờ duyệt hoặc giữ lịch tạm đã quá hạn. */
 export async function findExpirableYearbookOrderIds(unit: SqlUnit, cutoff: Date, now: Date) {
   return unit.rows(
     "SELECT order_id FROM yearbook_orders WHERE (intake_status='pending' AND requested_start_at<?) OR (package_reservation_status='held' AND package_reservation_expires_at<=?)",
@@ -1043,6 +1129,7 @@ export async function findExpirableYearbookOrderIds(unit: SqlUnit, cutoff: Date,
   );
 }
 
+/** Giải phóng giữ trang phục và đánh dấu hết hạn giữ ekip khi đơn quá hạn. */
 export async function expireYearbookOrderResources(
   unit: SqlUnit,
   orderId: string,
@@ -1059,10 +1146,12 @@ export async function expireYearbookOrderResources(
   );
 }
 
+/** Lấy external ID công khai (namespace 'bookings') của đơn kỷ yếu từ orderId nội bộ. */
 export async function externalOrderId(unit: SqlUnit, orderId: string) {
   return unit.external('orders', orderId, 'bookings');
 }
 
+/** Lấy external ID công khai (namespace 'users') của người dùng từ userId nội bộ. */
 export async function externalUserId(unit: SqlUnit, userId: string) {
   return unit.external('users', userId, 'users');
 }

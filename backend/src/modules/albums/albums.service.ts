@@ -12,7 +12,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { authenticate, lockActor } from '../accounts/accounts.service';
+import { authenticate, lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { enqueueServiceEmail } from '../notifications/email.service';
 import { createPaymentRequest } from '../payments/payments.service';
@@ -94,11 +94,14 @@ import {
 } from './deliveries.repository';
 import { preflightDeliveryPhotos, publishLocalDelivery } from './deliveries.service';
 
+/** Tạo chuỗi hash SHA-256 (hex) từ chuỗi đầu vào. */
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 type Source = Awaited<ReturnType<typeof listDriveFolders>>;
 
+/** Kiểm tra người dùng hiện tại có vai trò quản trị viên hay không. */
 export const isAdmin = (user: SqlActor) => user.roles.some((r) => r === 1);
 
+/** Kiểm tra quyền staff/owner và trạng thái mở album của đơn hàng (ném 404 nếu không hợp lệ). */
 export async function albumAccess(
   unit: SqlUnit,
   service: AlbumService,
@@ -149,6 +152,7 @@ const conceptOperations = [
   'accept',
 ];
 
+/** Xác thực publicId, token hash và hạn chia sẻ của album công khai (ném 404 nếu không khả dụng). */
 async function sharedAccess(
   unit: SqlUnit,
   service: AlbumService,
@@ -183,6 +187,7 @@ async function sharedAccess(
   };
 }
 
+/** Đồng bộ ảnh và thư mục từ Drive vào album_photos theo version (chặn ghi đè ảnh concept đang chọn nếu đổi checksum). */
 async function syncPhotos(
   unit: SqlUnit,
   a: Record<string, any>,
@@ -239,6 +244,7 @@ async function syncPhotos(
   a.skipped = json(source.skipped);
 }
 
+/** Finalize danh sách ảnh đã chọn, lưu round snapshot, tính phí chọn thêm và cập nhật trạng thái album/payment. */
 async function finalize(
   unit: SqlUnit,
   a: Record<string, any>,
@@ -315,6 +321,7 @@ async function finalize(
   }
 }
 
+/** Tạo bản bàn giao (deliveries) từ nguồn Google Drive, kiểm tra số lượng 1–500 ảnh và khớp tên ảnh đã finalize nếu cần. */
 export async function publishDriveDelivery(
   unit: SqlUnit,
   orderId: string,
@@ -380,6 +387,7 @@ export async function publishDriveDelivery(
   return ids;
 }
 
+/** Kiểm tra album version và metadata thực tế trên Google Drive của các ảnh staged trước khi bàn giao. */
 export async function preflightDriveDelivery(orderId: string, expectedVersion: unknown) {
   const photos = await readSql(async (unit) => {
     const a = await findAlbumByOrderId(unit, orderId);
@@ -405,6 +413,7 @@ export async function preflightDriveDelivery(orderId: string, expectedVersion: u
   }
 }
 
+/** Xử lý các thao tác revision concept: feedback, request-extra, resolve, quote, accept-quote và decline-quote. */
 async function conceptRevision(
   unit: SqlUnit,
   a: Record<string, any>,
@@ -532,6 +541,7 @@ async function conceptRevision(
   }
 }
 
+/** Thực thi các command trên album có idempotency (command_receipts), optimistic locking (expectedVersion) và transaction. */
 export async function executeAlbumCommand(
   service: AlbumService,
   id: string,
@@ -863,6 +873,7 @@ export async function executeAlbumCommand(
   }, true);
 }
 
+/** Xác định nguồn ảnh Drive hoặc file local đã upload, kiểm tra quyền xem/tải (allow_download, guest, version). */
 async function photoFor(
   unit: SqlUnit,
   a: Record<string, any>,
@@ -904,6 +915,7 @@ async function photoFor(
   return { file: await externalUploadedDeliveryFileId(unit, id), name: p.name };
 }
 
+/** Stream ảnh gốc hoặc thumbnail từ Drive hoặc thư mục bàn giao về client (kèm header no-store). */
 export async function sendAlbumPhoto(
   res: Response,
   found: Awaited<ReturnType<typeof photoFor>>,
@@ -918,6 +930,7 @@ export async function sendAlbumPhoto(
   } else await sendDeliveryPhoto(res, found.file!, thumb);
 }
 
+/** Lấy albumDto của đơn hàng theo quyền truy cập (trả null với yearbook nháp, ném 404 với concept chưa mở). */
 export async function getAlbumForOrder(service: AlbumService, orderId: string, user: SqlActor) {
   return readSql(async (unit) => {
     const access = await albumAccess(unit, service, orderId, user);
@@ -930,6 +943,7 @@ export async function getAlbumForOrder(service: AlbumService, orderId: string, u
   });
 }
 
+/** Truy xuất thông tin ảnh trong album đơn hàng để xem hoặc tải xuống. */
 export async function getOrderAlbumPhoto(
   service: AlbumService,
   orderId: string,
@@ -946,6 +960,7 @@ export async function getOrderAlbumPhoto(
   });
 }
 
+/** Xuất danh sách tên ảnh đã chọn theo số round đã finalize hoặc từ bản nháp hiện tại (chỉ staff). */
 export async function exportSelectedAlbumNames(
   service: AlbumService,
   orderId: string,
@@ -969,6 +984,7 @@ export async function exportSelectedAlbumNames(
   });
 }
 
+/** Đóng gói và stream file ZIP ảnh bàn giao của đơn concept (kiểm tra allow_download và xác thực lại JWT mỗi ảnh). */
 export async function streamConceptAlbumZip(
   service: AlbumService,
   orderId: string,
@@ -1043,6 +1059,7 @@ export async function streamConceptAlbumZip(
   }
 }
 
+/** Lấy thông tin DTO của album chia sẻ công khai cho khách xem. */
 export async function getSharedAlbum(
   service: AlbumService,
   publicId: string,
@@ -1055,6 +1072,7 @@ export async function getSharedAlbum(
   });
 }
 
+/** Truy xuất thông tin ảnh thuộc album chia sẻ công khai theo token hợp lệ. */
 export async function getSharedAlbumPhoto(
   service: AlbumService,
   publicId: string,

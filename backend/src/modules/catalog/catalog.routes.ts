@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   getConceptsCatalog,
@@ -16,6 +16,7 @@ import {
   saveType,
 } from './catalog.controller';
 
+/** Khởi tạo các Express Router cho danh mục loại trang phục, trang phục, gói kỷ yếu và concept kèm middleware phân quyền. */
 export function catalogRoutes() {
   const types = Router();
   types.use(sqlProtect, roles(1, 7));

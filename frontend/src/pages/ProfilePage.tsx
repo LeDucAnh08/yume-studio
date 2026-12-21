@@ -57,10 +57,12 @@ function ProfileSection() {
   const { user, updateUser } = useAuth();
   const canEditEmail = !!user?.roles.includes(6) && customerEmailVerificationEnabled;
   const [notice, setNotice] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
   const {
     register,
     handleSubmit,
     setError,
+    trigger,
     watch,
     formState: { isSubmitting, errors },
   } = useForm<ProfileFormValues>({
@@ -69,27 +71,35 @@ function ProfileSection() {
   const email = watch('email').trim().toLowerCase();
   const verified = !!user?.emailVerifiedAt && email === user.email;
 
+  // Saving the profile only updates the display name; the verification email
+  // is sent explicitly through the "Xác minh email" button below the field.
   const onSubmit = async (data: ProfileFormValues) => {
     setNotice('');
     try {
       const updated = await authService.updateProfile({ name: data.name });
       updateUser({ name: updated.name });
-      if (canEditEmail && email && !verified) {
-        try {
-          const result = await emailService.request(email);
-          updateUser({ email: result.email, emailVerifiedAt: result.emailVerifiedAt });
-          setNotice(
-            'Đã ghi nhận yêu cầu xác minh email. Đường dẫn xác minh có hiệu lực trong 1 giờ.',
-          );
-        } catch (error) {
-          setError('email', { message: emailError(error) });
-          toast.error('Đã lưu họ tên, nhưng chưa thể cập nhật email. Vui lòng thử lại.');
-          return;
-        }
-      }
       toast.success('Cập nhật thông tin thành công');
     } catch {
       toast.error('Có lỗi xảy ra, vui lòng thử lại');
+    }
+  };
+
+  const sendVerification = async () => {
+    setNotice('');
+    if (!email) {
+      setError('email', { message: 'Vui lòng nhập email.' });
+      return;
+    }
+    if (!(await trigger('email'))) return;
+    setSendingEmail(true);
+    try {
+      const result = await emailService.request(email);
+      updateUser({ email: result.email, emailVerifiedAt: result.emailVerifiedAt });
+      setNotice('Đã ghi nhận yêu cầu xác minh email. Đường dẫn xác minh có hiệu lực trong 1 giờ.');
+    } catch (error) {
+      setError('email', { message: emailError(error) });
+    } finally {
+      setSendingEmail(false);
     }
   };
 
@@ -131,6 +141,17 @@ function ProfileSection() {
             <p className="text-sm text-muted-foreground">
               {verified ? 'Email đã được xác minh.' : 'Email chưa được xác minh.'}
             </p>
+          )}
+          {!verified && (
+            <ProfileButton
+              type="button"
+              variant="secondary"
+              disabled={sendingEmail || isSubmitting}
+              onClick={() => void sendVerification()}
+            >
+              {sendingEmail ? <Spinner className={isCustomer ? 'h-4 w-4' : 'mr-2 h-4 w-4'} /> : null}
+              Xác minh email
+            </ProfileButton>
           )}
           {notice && (
             <p role="status" className="text-sm">

@@ -2,12 +2,14 @@ import { readJson } from '../../mysql/database';
 
 export type OrderNotice = 'schedule_confirmed' | 'order_changed' | 'order_cancelled';
 
+/** Escape các ký tự HTML đặc biệt trong chuỗi văn bản. */
 const escape = (value: string) =>
   value.replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
   );
 
+/** Tạo cấu trúc nội dung email dạng văn bản thuần và HTML kèm nút liên kết. */
 export function emailMessageDto(
   from: string,
   to: string,
@@ -25,6 +27,7 @@ export function emailMessageDto(
   };
 }
 
+/** Tạo payload email thông báo duyệt dịch vụ hoặc bàn giao album ảnh cho khách hàng. */
 export function serviceEmailPayloadDto(input: {
   from: string;
   origin: string;
@@ -85,6 +88,7 @@ export function serviceEmailPayloadDto(input: {
   };
 }
 
+/** Tạo payload email thông báo trạng thái đơn hàng (xác nhận lịch, cập nhật đơn, hủy hoặc hết hạn). */
 export function orderStateEmailPayloadDto(input: {
   from: string;
   origin: string;
@@ -161,6 +165,7 @@ export function orderStateEmailPayloadDto(input: {
   };
 }
 
+/** Tạo payload email chứa liên kết xác minh địa chỉ email cho khách hàng. */
 export function verifyEmailPayloadDto(input: {
   from: string;
   origin: string;
@@ -187,6 +192,7 @@ export function verifyEmailPayloadDto(input: {
   };
 }
 
+/** Tạo DTO phản hồi kết quả yêu cầu gửi email xác minh. */
 export function verificationRequestDto(email: string, testMode: boolean) {
   return { email, emailVerifiedAt: null, testMode };
 }

@@ -78,6 +78,7 @@ export interface PrintQuoteResult {
   giftExpired: boolean;
 }
 
+/** Lấy tùy chọn danh mục đang hoạt động theo ID hoặc báo lỗi nếu ngừng kinh doanh. */
 function activeOption(
   map: Map<string, CatalogOptionRecord>,
   id: string,
@@ -90,6 +91,7 @@ function activeOption(
   return option;
 }
 
+/** Tính toán báo giá chi tiết và phân bổ quyền lợi ảnh tặng cho đơn in. */
 export function calculatePrintQuote(params: {
   source: 'standalone' | 'album';
   items: QuoteItemInput[];

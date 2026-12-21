@@ -1,6 +1,7 @@
 import { integer, SqlProblem, sqlIdentity, type SqlUnit } from '../../mysql/database';
 import { findPaymentRequestsByOrderId } from './payments.repository';
 
+/** Đọc và validate cấu hình SePay từ env (bank, webhook secret, mode sandbox/live); chặn DB hoặc ngân hàng không hợp lệ. */
 export function paymentProviderConfig() {
   const env = process.env;
   const config = {
@@ -74,12 +75,12 @@ export function paymentProviderConfig() {
   return config;
 }
 
+/** Kiểm tra chế độ giả lập thanh toán sandbox có bật hay không (yêu cầu SEPAY_DEMO_UI, development và tắt email). */
 export function paymentSimulationEnabled() {
   if (
     process.env.SEPAY_DEMO_UI !== 'true' ||
     process.env.NODE_ENV !== 'development' ||
-    process.env.EMAIL_ENABLED !== 'false' ||
-    process.env.MYSQL_MAINTENANCE_MODE === 'true'
+    process.env.EMAIL_ENABLED !== 'false'
   )
     return false;
   try {
@@ -89,6 +90,7 @@ export function paymentSimulationEnabled() {
   }
 }
 
+/** Chuyển đổi bản ghi yêu cầu thanh toán sang DTO kèm trạng thái và mã VietQR. */
 export function paymentDto(row: Record<string, any>, received = 0) {
   const total = integer(row.amount, 'Số tiền', 0),
     paid = integer(received, 'Đã thanh toán', 0);
@@ -144,6 +146,7 @@ export function paymentDto(row: Record<string, any>, received = 0) {
   };
 }
 
+/** Lấy danh sách DTO các yêu cầu thanh toán của đơn hàng kèm số tiền đã thu và external ID. */
 export async function paymentRequestsForOrder(unit: SqlUnit, orderId: string) {
   const rows = await findPaymentRequestsByOrderId(unit, orderId);
   return Promise.all(

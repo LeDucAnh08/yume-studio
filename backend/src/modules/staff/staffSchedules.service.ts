@@ -12,7 +12,7 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { acceptedContractTerms, selectAcceptedContractQuote } from '../../utils/workflowContract';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text, vietnamDate } from '../catalog/catalog.dto';
 import { createFolderAndLog, deleteFolderAndRow } from './googleSheet.service';
 import { classRow, staffDate } from './staffData.service';
@@ -60,6 +60,7 @@ export { scheduleDto };
 const HOUR = 3600000,
   DAY = 86400000;
 
+/** Chuẩn hóa giá trị ngày chụp sang định dạng chuỗi YYYY-MM-DD theo giờ Việt Nam. */
 export function scheduleDay(value: unknown) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const parsed = staffDate(value + 'T00:00:00Z');
@@ -70,8 +71,10 @@ export function scheduleDay(value: unknown) {
   return vietnamDate(staffDate(value));
 }
 
+/** Trích xuất mã định danh từ giá trị chuỗi hoặc đối tượng có thuộc tính _id. */
 const identity = (value: any) => (value && typeof value === 'object' ? value._id : value);
 
+/** Resolve ID và lấy lịch chụp (hỗ trợ FOR UPDATE); nếu là thợ chụp thì phải thuộc ekip, ngược lại ném lỗi 404. */
 async function scheduleRow(unit: SqlUnit, value: unknown, user: SqlActor, lock = false) {
   const id = await resolveScheduleId(unit, value),
     row = await findScheduleById(unit, id, lock);
@@ -80,6 +83,7 @@ async function scheduleRow(unit: SqlUnit, value: unknown, user: SqlActor, lock =
   return row;
 }
 
+/** Kiểm tra toàn bộ ekip thợ chụp không bị trùng lịch hay báo bận trong khung giờ. */
 async function crewAvailable(
   unit: SqlUnit,
   ids: string[],
@@ -111,6 +115,7 @@ async function crewAvailable(
   }
 }
 
+/** Parse và validate payload lịch chụp (ngày, giờ, ekip, trang phục, giữ đồ) trước khi lưu. */
 export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<string, any>) {
   const shoot = scheduleDay(body.shootDate),
     startTime = text(body.startTime || '', 20, false),
@@ -226,6 +231,7 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
   };
 }
 
+/** Kiểm tra tồn kho trang phục còn đủ cho toàn bộ khoảng ngày giữ đồ của lịch chụp. */
 async function stockAvailable(unit: SqlUnit, entries: Array<Record<string, any>>, exclude: string) {
   for (const item of entries) {
     const stock = await sumGoodCostumeInventory(unit, item.costume_id, item.size),
@@ -245,6 +251,7 @@ async function stockAvailable(unit: SqlUnit, entries: Array<Record<string, any>>
   }
 }
 
+/** Lưu lịch chụp cùng danh sách ekip, trang phục và giữ đồ sau khi kiểm tra xung đột. */
 export async function saveSchedule(
   unit: SqlUnit,
   payload: Awaited<ReturnType<typeof parseSchedule>>,
@@ -275,6 +282,7 @@ export async function saveSchedule(
   return id;
 }
 
+/** Lấy danh sách lịch chụp theo khoảng ngày tối đa 42 ngày cho một thợ chụp. */
 export async function getPhotographerCalendar(
   currentActor: SqlActor,
   mine: boolean,
@@ -302,6 +310,7 @@ export async function getPhotographerCalendar(
   });
 }
 
+/** Lấy danh sách lịch chụp có phân trang và lọc theo lớp, thợ, trạng thái, ngày. */
 export async function listSchedules(
   currentActor: SqlActor,
   paging: { page: number; limit: number; offset: number },
@@ -344,6 +353,7 @@ export async function listSchedules(
   });
 }
 
+/** Lấy lịch chụp gần nhất của một lớp học theo quyền xem của người dùng hiện tại. */
 export async function getLatestCustomerSchedule(currentActor: SqlActor, customerId: string) {
   return readSql(async (unit) => {
     const cls = await classRow(unit, customerId),
@@ -356,6 +366,7 @@ export async function getLatestCustomerSchedule(currentActor: SqlActor, customer
   });
 }
 
+/** Lấy dữ liệu lịch chụp và báo giá đã chấp nhận để xuất hợp đồng PDF. */
 export async function getScheduleContractPdfData(
   currentActor: SqlActor,
   scheduleId: string,
@@ -391,6 +402,7 @@ export async function getScheduleContractPdfData(
   });
 }
 
+/** Tạo tài liệu PDF hợp đồng chụp ảnh kỷ yếu từ thông tin lịch và báo giá. */
 export function buildScheduleContractPdf(
   dto: Awaited<ReturnType<typeof scheduleDto>>,
   quote: ReturnType<typeof selectAcceptedContractQuote>,
@@ -438,12 +450,14 @@ export function buildScheduleContractPdf(
   return doc;
 }
 
+/** Lấy thông tin chi tiết một lịch chụp theo ID dưới dạng DTO. */
 export async function getScheduleById(currentActor: SqlActor, scheduleId: string) {
   return readSql(async (unit) =>
     scheduleDto(unit, await scheduleRow(unit, scheduleId, currentActor)),
   );
 }
 
+/** Tạo mới lịch chụp và đồng bộ tạo thư mục Drive cùng dòng Google Sheet. */
 export async function createSchedule(currentActor: SqlActor, body: Record<string, any>) {
   if ('workflowBooking' in body || 'conceptOrder' in body)
     throw new SqlProblem(400, 'Liên kết đơn chỉ được quản lý qua luồng dịch vụ.');
@@ -487,6 +501,7 @@ export async function createSchedule(currentActor: SqlActor, body: Record<string
   return result;
 }
 
+/** Cập nhật lịch chụp và tự động chuyển giai đoạn lớp khi lịch hoàn thành. */
 export async function updateSchedule(
   currentActor: SqlActor,
   scheduleId: string,
@@ -585,6 +600,7 @@ export async function updateSchedule(
   }, true);
 }
 
+/** Xóa lịch chụp độc lập và kích hoạt xóa thư mục Drive, dòng Google Sheet tương ứng. */
 export async function deleteSchedule(currentActor: SqlActor, scheduleId: string) {
   const deleted = await transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]),

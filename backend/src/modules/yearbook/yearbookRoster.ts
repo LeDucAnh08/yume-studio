@@ -26,6 +26,7 @@ import {
 
 export { defaultSuperadminUser, updateYearbookClassCounts };
 
+/** Kiểm tra và chuẩn hóa dữ liệu thông tin một học sinh kỷ yếu. */
 export function normalizeYearbookMember(input: any) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new SqlProblem(400, 'Thông tin học sinh không hợp lệ.');
@@ -69,6 +70,7 @@ export function normalizeYearbookMember(input: any) {
   };
 }
 
+/** Khởi tạo trạng thái workflow ban đầu và sao chép danh sách học sinh từ intake vào roster. */
 export async function initializeYearbookWorkflow(unit: SqlUnit, row: YearbookRow) {
   if (row.workflow_created_at) return;
   const now = new Date();
@@ -99,6 +101,7 @@ export async function initializeYearbookWorkflow(unit: SqlUnit, row: YearbookRow
   }
 }
 
+/** Tạo hoặc đồng bộ bản ghi lớp học CRM tương ứng với đơn chụp kỷ yếu. */
 export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
   const dep = await getYearbookDepositStats(unit, row.id);
   const depositNet = Math.max(0, Number(dep?.net || 0));
@@ -184,6 +187,7 @@ export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
   return String(id);
 }
 
+/** Kiểm tra đơn kỷ yếu có đang ở giai đoạn cho phép thu thập danh sách học sinh hay không. */
 export function canCollectYearbookMembers(
   row: YearbookRow,
   quote: Record<string, any> | null,
@@ -197,6 +201,7 @@ export function canCollectYearbookMembers(
   );
 }
 
+/** Thay thế toàn bộ danh sách học sinh của đơn kỷ yếu và lưu lịch sử chỉnh sửa. */
 export async function replaceYearbookRoster(
   unit: SqlUnit,
   row: YearbookRow,
@@ -247,6 +252,7 @@ export async function replaceYearbookRoster(
   await updateYearbookClassCounts(unit, row);
 }
 
+/** Lưu thông tin học sinh tự nộp qua public link, kiểm tra idempotency theo requestId/fingerprint và giới hạn sĩ số. */
 export async function submitYearbookMember(unit: SqlUnit, row: YearbookRow, input: any) {
   const requestId = text(input?.requestId, 128);
   if (!/^[\w.:-]{8,128}$/.test(requestId))

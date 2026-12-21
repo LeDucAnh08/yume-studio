@@ -17,7 +17,7 @@ const { yearbookStage } = require('../src/modules/yearbook/yearbook.dto');
 const { sqlError } = require('../src/mysql/http');
 const email = require('../src/modules/notifications/email.service');
 const jobs = require('../src/modules/jobs/jobs.service');
-const { accountsRoutes } = require('../src/modules/accounts/accounts.routes');
+const { authRoutes } = require('../src/modules/auth/auth.routes');
 const root = path.resolve(__dirname, '../..');
 const database = 'studio_mysql_test_yearbook_' + crypto.randomBytes(8).toString('hex');
 let admin, server, base, ids, tokens, pkg;
@@ -110,7 +110,7 @@ before(async () => {
   app.use(express.json());
   const routers = yearbookRoutes();
   app.use('/api/bookings', routers.bookings);
-  app.use('/api/auth', accountsRoutes().auth);
+  app.use('/api/auth', authRoutes());
   app.use('/api/workflows', routers.workflows);
   app.use('/api/public/member-intake', routers.memberIntake);
   app.use(sqlError);

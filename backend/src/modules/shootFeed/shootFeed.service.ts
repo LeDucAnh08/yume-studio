@@ -22,6 +22,7 @@ const stages = [
   'rejected',
 ];
 
+/** Tổng hợp dữ liệu đơn chụp kỷ yếu và concept kèm ekip và quyền xem thanh toán. */
 export async function shootRows(
   unit: SqlUnit,
   user: SqlActor,
@@ -76,6 +77,7 @@ export async function shootRows(
   return { data, pagination: { page, limit, total } };
 }
 
+/** Kiểm tra quyền xem đơn chụp cá nhân và trả về danh sách đơn chụp phân trang. */
 export async function listShootOrders(
   user: SqlActor,
   personal: boolean,

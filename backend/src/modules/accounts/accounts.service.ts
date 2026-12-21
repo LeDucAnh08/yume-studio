@@ -1,222 +1,32 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { createHash } from 'node:crypto';
-import type { RequestHandler } from 'express';
-import { readSql, transaction, SqlProblem, type SqlUnit } from '../../mysql/database';
+import { readSql, transaction, SqlProblem } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { normalizeUsername, trimmedText } from '../../utils/input';
-import { requestSqlEmailVerification } from '../notifications/email.service';
+import { ACTIVE_ROLES, lockActor, passwordInput } from '../auth/auth.service';
 import { publicUser, userDto, type UserRow } from './accounts.dto';
 import {
-  confirmEmailVerificationToken,
   deleteUserById,
   findActiveRoles,
   findAllPhotographers,
   findPendingPortfolioReviewPhotographers,
   findPhotographerScheduleStats,
-  findUserByUsernameWithPassword,
   findUsersByFilter,
   insertUser,
   loadUser,
-  lockUserAccessById,
   resolveUserId,
   updateUserById,
 } from './accounts.repository';
 
 export { loadUser, publicUser, userDto, type UserRow };
 
-export const ACTIVE_ROLES = [1, 3, 6, 7] as const;
-
+/** Kiểm tra và trích xuất đúng một mã vai trò hợp lệ từ đầu vào. */
 export function oneRole(value: unknown): 1 | 3 | 6 | 7 {
   if (!Array.isArray(value) || value.length !== 1 || !ACTIVE_ROLES.includes(value[0]))
     throw new SqlProblem(400, 'Chọn đúng một vai trò hợp lệ cho tài khoản.');
   return value[0];
 }
 
-export function passwordInput(value: unknown): string {
-  if (typeof value !== 'string' || value.length < 8 || Buffer.byteLength(value, 'utf8') > 72)
-    throw new SqlProblem(400, 'Mật khẩu từ 8 ký tự và tối đa 72 byte.');
-  return value;
-}
-
-export function normalizedEmail(value: unknown): string | null {
-  if (value === undefined || value === '') return null;
-  if (typeof value !== 'string') throw new SqlProblem(400, 'Nhập địa chỉ email hợp lệ.');
-  const email = value.trim().toLowerCase();
-  if (
-    email.length > 254 ||
-    !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/.test(email) ||
-    email.includes('..') ||
-    email.startsWith('.') ||
-    email.includes('.@')
-  )
-    throw new SqlProblem(400, 'Nhập địa chỉ email hợp lệ.');
-  return email;
-}
-
-export async function lockActor(
-  unit: SqlUnit,
-  current: SqlActor,
-  allowed: readonly number[] = ACTIVE_ROLES,
-  otherUsers: string[] = [],
-): Promise<SqlActor> {
-  const ids = [...new Set([current.sqlId, ...otherUsers])].sort((a, b) =>
-    BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0,
-  );
-  let row: Record<string, any> | null = null;
-  for (const id of ids) {
-    const locked = await lockUserAccessById(unit, id);
-    if (id === current.sqlId) row = locked;
-  }
-  if (!row || !row.is_active || !allowed.includes(row.role_id))
-    throw new SqlProblem(403, 'Quyền tài khoản đã thay đổi. Vui lòng đăng nhập lại.');
-  return { ...current, roles: [row.role_id] };
-}
-
-export const signToken = (id: string) =>
-  jwt.sign({ id }, process.env.JWT_SECRET as string, {
-    expiresIn: (process.env.JWT_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn'],
-  });
-
-export async function authenticate(header?: string): Promise<SqlActor> {
-  if (!header?.startsWith('Bearer ')) throw new SqlProblem(401, 'Not authenticated');
-  try {
-    const payload = jwt.verify(header.slice(7), process.env.JWT_SECRET as string);
-    if (typeof payload === 'string' || typeof payload.id !== 'string')
-      throw new SqlProblem(401, 'Phiên đăng nhập không hợp lệ.');
-    const user = await readSql(async (unit) => {
-      const row = await loadUser(unit, payload.id);
-      if (!row || !row.is_active || !ACTIVE_ROLES.includes(row.role_id)) return null;
-      return userDto(unit, row);
-    });
-    if (!user) throw new SqlProblem(401, 'Tài khoản không tồn tại hoặc không hoạt động.');
-    return user;
-  } catch (error) {
-    if (
-      error instanceof jwt.JsonWebTokenError ||
-      error instanceof jwt.TokenExpiredError ||
-      (error instanceof SqlProblem && [400, 401, 404].includes(error.status))
-    )
-      throw new SqlProblem(401, 'Invalid or expired token');
-    throw error;
-  }
-}
-
-export const sqlProtect: RequestHandler = (req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const token = req.headers.authorization;
-  if (!token?.startsWith('Bearer ')) {
-    res.status(401).json({ message: 'Not authenticated' });
-    return;
-  }
-  authenticate(token)
-    .then((user) => {
-      (req as typeof req & { actor: SqlActor }).actor = user;
-      next();
-    })
-    .catch((error) => {
-      if (error instanceof SqlProblem && error.status === 401) {
-        res.status(401).json({ message: 'Invalid or expired token' });
-        return;
-      }
-      next(error);
-    });
-};
-
-export async function registerCustomer(body: Record<string, any>) {
-  const username = normalizeUsername(body.username),
-    name = trimmedText(body.name, 100);
-  if (!username) throw new SqlProblem(400, 'Tên đăng nhập gồm 3–40 chữ, số hoặc ._-.');
-  if (!name)
-    throw new SqlProblem(400, 'Họ tên phải có từ 1 đến 100 ký tự và không chỉ gồm khoảng trắng.');
-  const hash = await bcrypt.hash(passwordInput(body.password), 12),
-    email = normalizedEmail(body.email);
-  await transaction((unit) =>
-    insertUser(unit, {
-      username,
-      name,
-      password_hash: hash,
-      email,
-      role_id: 6,
-      is_active: 1,
-      created_at: new Date(),
-      updated_at: new Date(),
-    }),
-  );
-}
-
-export async function loginAccount(body: Record<string, any>) {
-  const username = normalizeUsername(body.username);
-  if (
-    !username ||
-    typeof body.password !== 'string' ||
-    Buffer.byteLength(body.password, 'utf8') > 72
-  )
-    throw new SqlProblem(401, 'Invalid credentials');
-  const found = await readSql(async (unit) => {
-    const row = await findUserByUsernameWithPassword(unit, username);
-    if (
-      !row ||
-      !row.is_active ||
-      !ACTIVE_ROLES.includes(row.role_id) ||
-      !(await bcrypt.compare(body.password, row.password_hash))
-    )
-      return null;
-    return userDto(unit, row);
-  });
-  if (!found) throw new SqlProblem(401, 'Invalid credentials');
-  return { token: signToken(found._id), user: publicUser(found) };
-}
-
-export async function changeOwnPassword(user: SqlActor, body: Record<string, any>) {
-  const next = passwordInput(body.newPassword);
-  if (typeof body.currentPassword !== 'string')
-    throw new SqlProblem(400, 'Nhập mật khẩu hiện tại.');
-  await transaction(async (unit) => {
-    const row = await loadUser(unit, user._id, { lock: true, password: true });
-    if (!row || !row.is_active || !(await bcrypt.compare(body.currentPassword, row.password_hash)))
-      throw new SqlProblem(400, 'Mật khẩu hiện tại không đúng');
-    await updateUserById(unit, row.id, {
-      password_hash: await bcrypt.hash(next, 12),
-      updated_at: new Date(),
-    });
-  });
-}
-
-export async function updateOwnProfile(user: SqlActor, rawName: unknown) {
-  const name = trimmedText(rawName, 100);
-  if (!name) throw new SqlProblem(400, 'Họ tên phải có từ 1 đến 100 ký tự');
-  const updated = await transaction(async (unit) => {
-    await lockActor(unit, user);
-    await updateUserById(unit, user.sqlId, { name, updated_at: new Date() });
-    return userDto(unit, (await loadUser(unit, user._id))!);
-  });
-  return publicUser(updated);
-}
-
-export async function requestOwnEmailVerification(user: SqlActor, email: unknown) {
-  return transaction((unit) => requestSqlEmailVerification(unit, user.sqlId, email));
-}
-
-export async function confirmOwnEmailVerification(user: SqlActor, token: unknown) {
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token))
-    throw new SqlProblem(400, 'Đường dẫn xác minh không hợp lệ.');
-  const updated = await transaction(async (unit) => {
-    const changed = await confirmEmailVerificationToken(
-      unit,
-      user.sqlId,
-      createHash('sha256').update(token).digest('hex'),
-    );
-    if (!changed)
-      throw new SqlProblem(
-        400,
-        'Đường dẫn đã hết hạn, đã sử dụng hoặc không thuộc tài khoản đang đăng nhập.',
-      );
-    return userDto(unit, (await loadUser(unit, user._id))!);
-  });
-  return { email: updated.email, emailVerifiedAt: updated.emailVerifiedAt };
-}
-
+/** Truy vấn danh sách người dùng theo bộ lọc SQL và chuyển sang public DTO (ẩn sqlId). */
 export async function listUsersByFilter(filter: string, values: unknown[] = []) {
   return readSql(async (unit) =>
     Promise.all(
@@ -227,6 +37,7 @@ export async function listUsersByFilter(filter: string, values: unknown[] = []) 
   );
 }
 
+/** Lấy danh sách thợ chụp ảnh kèm trạng thái duyệt hồ sơ và thống kê lịch chụp. */
 export async function listManagedPhotographers() {
   const day = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   return readSql(async (unit) => {
@@ -252,6 +63,7 @@ export async function listManagedPhotographers() {
   });
 }
 
+/** Lấy public DTO của một người dùng theo ID (ném lỗi 404 nếu không tìm thấy). */
 export async function getUserById(id: string) {
   return readSql(async (unit) => {
     const row = await loadUser(unit, id);
@@ -260,6 +72,7 @@ export async function getUserById(id: string) {
   });
 }
 
+/** Tạo mới hoặc cập nhật tài khoản trong bảng users (chỉ admin role 1, chạy trong transaction với lockActor). */
 export async function saveManagedUser(
   currentActor: SqlActor,
   editing: boolean,
@@ -295,6 +108,7 @@ export async function saveManagedUser(
   });
 }
 
+/** Xóa tài khoản trong bảng users (chỉ admin role 1, chạy trong transaction và chặn tự xóa tài khoản đang đăng nhập). */
 export async function deleteManagedUser(currentActor: SqlActor, targetParamId: string) {
   await transaction(async (unit) => {
     const target = await resolveUserId(unit, targetParamId);
@@ -307,6 +121,7 @@ export async function deleteManagedUser(currentActor: SqlActor, targetParamId: s
   });
 }
 
+/** Lấy danh sách các vai trò đang hoạt động của hệ thống. */
 export async function listActiveRoles() {
   return readSql((unit) => findActiveRoles(unit));
 }

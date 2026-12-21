@@ -11,7 +11,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { authenticate, lockActor } from '../accounts/accounts.service';
+import { authenticate, lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import {
   assignedConcepts,
@@ -54,14 +54,18 @@ import {
 
 export { contentImages, portfolioState, publicPortfolio };
 
+/** Trả về đường dẫn thư mục lưu trữ tệp ảnh portfolio. */
 const directory = () =>
   path.resolve(
     process.env.PORTFOLIO_UPLOAD_DIR || path.join(__dirname, '../../../../.data/portfolio-media'),
   );
+/** Tạo đường dẫn API truy cập tệp ảnh portfolio của thợ. */
 const mediaUrl = (owner: string, file: string) =>
   `/api/photographers/${owner}/portfolio-media/${file}`;
+/** Kiểm tra tên tệp ảnh WebP có đúng định dạng UUID hay không. */
 const fileName = (file: string) => /^[a-f0-9-]{36}\.webp$/.test(file);
 
+/** Kiểm tra user thợ chụp ảnh đang hoạt động (throw 403 nếu không), tạo bản ghi photographer_profiles nếu chưa có và trả về dòng đã lock FOR UPDATE. */
 async function ensureProfile(unit: SqlUnit, owner: SqlActor) {
   const user = await findActivePhotographerUserForUpdate(unit, owner.sqlId);
   if (!user) throw new SqlProblem(403, 'Tài khoản thợ không hoạt động.');
@@ -71,6 +75,7 @@ async function ensureProfile(unit: SqlUnit, owner: SqlActor) {
   return (await profileRow(unit, owner._id, true))!;
 }
 
+/** Kiểm tra hợp lệ nội dung văn bản, các mục hồ sơ và danh sách ảnh tác phẩm. */
 function validateContent(input: any, concepts: { _id: string }[], allowed: Set<string>) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new SqlProblem(400, 'Nội dung hồ sơ không hợp lệ.');
@@ -112,11 +117,13 @@ function validateContent(input: any, concepts: { _id: string }[], allowed: Set<s
   return { content, images };
 }
 
+/** Kiểm tra hồ sơ đã có ảnh đại diện để đủ điều kiện gửi duyệt hoặc công khai. */
 function publishable(content: Record<string, any>) {
   if (!content.portraitUrl)
     throw new SqlProblem(400, 'Vui lòng tải lên ảnh đại diện trước khi gửi duyệt.');
 }
 
+/** Xóa các tệp ảnh mới tải lên nhưng không còn được tham chiếu trong cơ sở dữ liệu. */
 async function cleanupUploads(owner: string, urls: string[]) {
   let referenced: Set<string>;
   try {
@@ -134,6 +141,7 @@ async function cleanupUploads(owner: string, urls: string[]) {
   }
 }
 
+/** Xác thực quyền xem ảnh công khai hoặc nội bộ và trả về đường dẫn tệp ảnh trên đĩa. */
 export async function resolvePortfolioMediaFile(
   ownerParamId: string,
   file: string,
@@ -180,15 +188,18 @@ export async function resolvePortfolioMediaFile(
   return path.join(directory(), found.owner, file);
 }
 
+/** Tạo hồ sơ nếu chưa có và trả về trạng thái portfolio của thợ hiện tại. */
 export async function getOwnPortfolio(user: SqlActor) {
   await transaction((unit) => ensureProfile(unit, user));
   return readSql((unit) => portfolioState(unit, user._id));
 }
 
+/** Lấy thông tin portfolio công khai của thợ chụp ảnh theo ID. */
 export async function getPublicPortfolioById(ownerId: string) {
   return readSql((unit) => publicPortfolio(unit, ownerId));
 }
 
+/** Resize/lưu ảnh WebP, kiểm tra optimistic locking (revision) và lưu nháp hoặc gửi duyệt revision mới cho portfolio của thợ. */
 export async function saveOwnPortfolio(
   user: SqlActor,
   submit: boolean,
@@ -302,6 +313,7 @@ export async function saveOwnPortfolio(
   }
 }
 
+/** Kiểm tra tài khoản thợ và trả về DTO các concept được phân công. */
 async function loadPhotographerConcepts(unit: SqlUnit, rawId: string) {
   const photographerSqlId = await resolveUserId(unit, rawId);
   const person = await findPhotographerUser(unit, photographerSqlId);
@@ -309,10 +321,12 @@ async function loadPhotographerConcepts(unit: SqlUnit, rawId: string) {
   return photographerConceptsDto(unit, photographerSqlId);
 }
 
+/** Lấy DTO danh sách các concept chưa bị xóa và danh sách ID concept đã phân công cho thợ chụp ảnh. */
 export async function getPhotographerConcepts(photographerId: string) {
   return readSql((unit) => loadPhotographerConcepts(unit, photographerId));
 }
 
+/** Cập nhật danh sách concept phân công cho thợ chụp ảnh trong transaction. */
 export async function updatePhotographerConcepts(
   currentActor: SqlActor,
   photographerId: string,
@@ -343,6 +357,7 @@ export async function updatePhotographerConcepts(
   }, true);
 }
 
+/** Lấy danh sách phân trang các bản gửi duyệt portfolio theo trạng thái và thợ. */
 export async function listPortfolioReviews(query: Record<string, any>) {
   const page = integer(query.page ?? 1, 'Trang', 1, 100000),
     limit = integer(query.limit ?? 20, 'Số bản ghi', 1, 50),
@@ -367,6 +382,7 @@ export async function listPortfolioReviews(query: Record<string, any>) {
   return { rows: result.rows, pagination: { total: result.total, page, limit } };
 }
 
+/** Lấy chi tiết một bản gửi duyệt portfolio theo ID. */
 export async function getPortfolioReviewDetail(reviewId: string) {
   return readSql(async (unit) => {
     const content = await contentRow(unit, await resolveReviewContentId(unit, reviewId));
@@ -375,6 +391,7 @@ export async function getPortfolioReviewDetail(reviewId: string) {
   });
 }
 
+/** Phê duyệt hoặc từ chối bản gửi portfolio và cập nhật bản công khai nếu được duyệt. */
 export async function reviewPortfolioSubmission(
   currentActor: SqlActor,
   decision: 'approve' | 'reject',

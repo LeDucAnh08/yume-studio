@@ -15,15 +15,18 @@ export type SqlActor = {
 export interface SqlRequest extends Request {
   actor?: SqlActor;
 }
+/** Wrap Express async handler để tự động chuyển lỗi bị reject sang middleware `next(error)`. */
 export const handle =
   (work: (req: SqlRequest, res: Response) => Promise<unknown>): RequestHandler =>
   (req, res, next) => {
     Promise.resolve(work(req, res)).catch(next);
   };
+/** Lấy thông tin người dùng đã xác thực từ request hoặc ném lỗi 401 nếu thiếu. */
 export const actor = (req: SqlRequest): SqlActor => {
   if (!req.actor) throw new SqlProblem(401, 'Phiên đăng nhập đã hết hạn.');
   return req.actor;
 };
+/** Tạo middleware kiểm tra người dùng hiện tại có ít nhất một vai trò được phép. */
 export const roles =
   (...allowed: number[]): RequestHandler =>
   (req, _res, next) => {
@@ -35,6 +38,7 @@ export const roles =
       next(error);
     }
   };
+/** Middleware xử lý lỗi chuẩn hóa cho API MySQL, chuyển lỗi SQL và nghiệp vụ thành HTTP JSON. */
 export function sqlError(error: Error, _req: Request, res: Response, _next: NextFunction) {
   if (res.headersSent) return;
   if (error instanceof SqlProblem) {

@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import { getShootOrders } from './shootFeed.controller';
 
+/** Khai báo route lấy danh sách đơn chụp toàn studio (/shoot-orders) và cá nhân (/photographer-orders) cho role 1, 3, 7. */
 export function shootFeedRoutes() {
   const router = Router();
   for (const [path, personal] of [

@@ -8,7 +8,7 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { checkoutConceptSql } from '../conceptOrders/conceptOrders.service';
 import { createRentalSql } from '../rentals/rentals.service';
@@ -37,6 +37,7 @@ import {
 
 const services = ['yearbook', 'concept', 'rental'];
 
+/** Kiểm tra dữ liệu JSON đầu vào của yêu cầu đặt hộ có hợp lệ và dưới 1 MB. */
 function payloadInput(value: any) {
   if (
     !value ||
@@ -48,6 +49,7 @@ function payloadInput(value: any) {
   return value;
 }
 
+/** Tải proposal theo ID (hỗ trợ lock FOR UPDATE), kiểm tra quyền xem và ẩn bản draft với khách hàng. */
 async function loadProposal(unit: SqlUnit, id: string, user: SqlActor, lock = false) {
   const row = await findSaleProposalById(unit, id, lock);
   if (
@@ -59,6 +61,7 @@ async function loadProposal(unit: SqlUnit, id: string, user: SqlActor, lock = fa
   return row;
 }
 
+/** Đối chiếu summary fingerprint, tạo đơn chính thức (yearbook/concept/rental) cho khách và cập nhật trạng thái confirmed. */
 async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: SqlActor) {
   const payload = readJson<any>(revision.payload, {});
   if (row.service_type === 'rental') {
@@ -131,6 +134,7 @@ async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: 
   });
 }
 
+/** Lấy các chỉ số thống kê tổng hợp cho dashboard Sale. */
 export async function getSaleDashboard() {
   return readSql(async (unit) => {
     const row = await findSaleDashboardCounts(unit);
@@ -138,6 +142,7 @@ export async function getSaleDashboard() {
   });
 }
 
+/** Tìm kiếm khách hàng đang hoạt động phục vụ chọn khách khi tạo yêu cầu đặt hộ. */
 export async function searchSaleCustomers(rawSearch: unknown) {
   const search = text(rawSearch || '', 100, false);
   return readSql(async (unit) => {
@@ -152,6 +157,7 @@ export async function searchSaleCustomers(rawSearch: unknown) {
   });
 }
 
+/** Liệt kê yêu cầu đặt hộ theo trang và phạm vi quyền của người dùng. */
 export async function listSaleProposals(user: SqlActor, page: number) {
   return readSql(async (unit) => {
     const where = isOperator(user) ? '' : "WHERE client_id=? AND status<>'draft'";
@@ -181,6 +187,7 @@ export async function listSaleProposals(user: SqlActor, page: number) {
   });
 }
 
+/** Tạo bản nháp yêu cầu đặt hộ mới cho khách hàng đang hoạt động. */
 export async function createSaleProposal(currentActor: SqlActor, body: Record<string, any>) {
   if (!services.includes(body.serviceType)) throw new SqlProblem(400, 'Chọn dịch vụ hợp lệ.');
   const payload = payloadInput(body.payload),
@@ -205,10 +212,12 @@ export async function createSaleProposal(currentActor: SqlActor, body: Record<st
   });
 }
 
+/** Lấy chi tiết một yêu cầu đặt hộ kèm tóm tắt xem trước và các phiên bản. */
 export async function getSaleProposal(user: SqlActor, id: string) {
   return readSql(async (unit) => proposalDto(unit, await loadProposal(unit, id, user), user));
 }
 
+/** Xóa vĩnh viễn proposal chưa phát sinh đơn chính thức sau khi kiểm tra expectedVersion. */
 export async function deleteSaleProposal(
   currentActor: SqlActor,
   id: string,
@@ -227,6 +236,7 @@ export async function deleteSaleProposal(
   });
 }
 
+/** Thực thi action trên proposal (save, send, withdraw, decline, confirm, complete) với kiểm tra version và summaryFingerprint. */
 export async function executeSaleProposalAction(
   currentActor: SqlActor,
   id: string,

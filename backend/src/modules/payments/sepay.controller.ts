@@ -5,12 +5,12 @@ import { sendResponse } from '../../utils/response';
 import {
   authenticateSePay,
   ingestSePayPayload,
-  journalWebhook,
   listPendingSePayReceipts,
   resolveRentalSePayReceipt,
   simulateSandboxPayment,
 } from './sepay.service';
 
+/** Xử lý yêu cầu giả lập thanh toán SePay trong môi trường sandbox. */
 export const simulateSePay = handle(async (req: SqlRequest, res: Response) => {
   const result = await simulateSandboxPayment(
     actor(req),
@@ -20,6 +20,7 @@ export const simulateSePay = handle(async (req: SqlRequest, res: Response) => {
   sendResponse(res, 200, true, 'Đã giả lập thanh toán; không chuyển tiền thật.', result);
 });
 
+/** Tiếp nhận, xác thực chữ ký và xử lý webhook giao dịch từ SePay. */
 export const handleSePayWebhook = async (req: Request, res: Response) => {
   try {
     if (!Buffer.isBuffer(req.body)) throw new SqlProblem(400, 'JSON raw body required');
@@ -32,9 +33,7 @@ export const handleSePayWebhook = async (req: Request, res: Response) => {
     } catch {
       throw new SqlProblem(400, 'Invalid JSON');
     }
-    if (process.env.MYSQL_MAINTENANCE_MODE === 'true')
-      await journalWebhook(req.body, signature!, timestamp!);
-    else await ingestSePayPayload(payload);
+    await ingestSePayPayload(payload);
     res.status(200).json({ success: true });
   } catch (error) {
     const status = error instanceof SqlProblem ? error.status : 500;
@@ -51,6 +50,7 @@ export const handleSePayWebhook = async (req: Request, res: Response) => {
   }
 };
 
+/** Lấy danh sách biên lai SePay đang chờ xử lý hoặc cần đối soát theo trang. */
 export const getSePayReceipts = handle(async (req: SqlRequest, res: Response) => {
   const page = integer(req.query.page ?? 1, 'Trang', 1, 100000),
     limit = integer(req.query.limit ?? 20, 'Số dòng', 1, 50);
@@ -58,6 +58,7 @@ export const getSePayReceipts = handle(async (req: SqlRequest, res: Response) =>
   sendResponse(res, 200, true, 'OK', result.data, { page, limit, total: result.total });
 });
 
+/** Đối soát thủ công một biên lai SePay cần kiểm tra vào đơn thuê trang phục. */
 export const resolveRentalReceipt = handle(async (req: SqlRequest, res: Response) => {
   await resolveRentalSePayReceipt(actor(req), req.params.id, req.body?.rentalId, req.body?.note);
   sendResponse(res, 200, true, 'Đã đối soát giao dịch vào đơn thuê.');
