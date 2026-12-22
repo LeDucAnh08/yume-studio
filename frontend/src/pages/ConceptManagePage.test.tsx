@@ -3,6 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConceptManagePage from './ConceptManagePage';
 import { Concept, ManagedCatalog, conceptService } from '../services/conceptService';
 
+vi.mock('../components/ImageCropDialog', () => ({
+  ImageCropDialog: ({ file, onConfirm }: { file: File | null; onConfirm: (file: File) => void }) =>
+    file ? (
+      <button type="button" onClick={() => onConfirm(file)}>
+        Dùng ảnh này
+      </button>
+    ) : null,
+}));
 vi.mock('../services/conceptService', async (original) => ({
   ...(await original<typeof import('../services/conceptService')>()),
   conceptService: { manage: vi.fn(), save: vi.fn(), uploadImage: vi.fn() },
@@ -281,6 +289,8 @@ describe('concept management table', () => {
     fireEvent.change(screen.getByLabelText('Chọn ảnh bìa từ máy tính'), {
       target: { files: [new File(['img'], 'cover.jpg', { type: 'image/jpeg' })] },
     });
+    expect(conceptService.uploadImage).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dùng ảnh này', hidden: true }));
     await waitFor(() => expect(conceptService.uploadImage).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeEnabled());
     save();

@@ -53,7 +53,7 @@ export default function ConceptCatalogPage() {
             <div className="concept-catalog-grid">
               {packages.map((pkg, index) => {
                 const concept = catalog.concepts.find((item) => item._id === pkg.concept);
-                const image = pkg.imageUrl || concept?.coverUrl || concept?.gallery?.[0]?.url;
+                const image = concept?.coverUrl || pkg.imageUrl || concept?.gallery?.[0]?.url;
                 return (
                   <article className="concept-catalog-card" key={pkg._id}>
                     {image && (

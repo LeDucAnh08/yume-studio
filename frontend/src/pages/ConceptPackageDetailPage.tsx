@@ -33,7 +33,7 @@ export default function ConceptPackageDetailPage() {
   const gallery = concept?.gallery || [];
   const showcase = pkg?.showcase;
   const viewerPhotos = photoGroup === 'showcase' ? showcase?.images || [] : gallery;
-  const image = pkg?.imageUrl || concept?.coverUrl || gallery[0]?.url;
+  const image = concept?.coverUrl || pkg?.imageUrl || gallery[0]?.url;
   const selectPackage = () => {
     if (!pkg) return;
     const draft = readConceptDraft(user?._id || null);

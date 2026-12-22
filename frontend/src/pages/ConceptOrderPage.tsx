@@ -1,7 +1,7 @@
 import { studioDay } from '../services/conceptCalendar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { DepositCheckout } from '../components/customer/DepositCheckout';
 import {
   conceptBookingPath,
@@ -43,6 +43,7 @@ import {
 } from '../components/customer/CustomerOrderControls';
 import '../styles/customer-orders.css';
 import '../styles/concept-order-detail.css';
+import { AdminConceptOrder } from '../components/AdminConceptOrder';
 
 export default function ConceptOrderPage() {
   const customer = useCustomerAppearance();
@@ -70,6 +71,7 @@ export default function ConceptOrderPage() {
   const [order, setOrder] = useState<ConceptOrder | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  const [adminTab, setAdminTab] = useState({ orderId: '', value: 'overview' });
   const [staff, setStaff] = useState<Photographer[]>([]),
     [editor, setEditor] = useState(''),
     [refund, setRefund] = useState(''),
@@ -177,7 +179,7 @@ export default function ConceptOrderPage() {
   };
   if (!order)
     return (
-      <div className={customer ? 'customer-orders customer-orders--detail' : 'concept-workspace'}>
+      <div className={customer ? 'customer-orders customer-orders--detail' : 'admin-concept-page'}>
         <p role={error ? 'alert' : 'status'}>{error || 'Đang tải hồ sơ…'}</p>
       </div>
     );
@@ -369,14 +371,98 @@ export default function ConceptOrderPage() {
     );
   }
 
-  const shootDetails = (
-    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-      <h2 className={customer ? 'customer-section-title' : undefined}>Buổi chụp</h2>
-      {!customer && (
-        <p>
-          {order.contactName} · {order.phone} · {order.people} người
-        </p>
+  const wardrobeLabel =
+    (
+      {
+        pending: 'Chờ chuẩn bị',
+        prepared: 'Đã chuẩn bị',
+        returned: 'Đã thu hồi',
+      } as Record<string, string>
+    )[order.wardrobe] || '—';
+  const staffShootDetails = (
+    <section className="concept-card shoot-card" aria-labelledby="shoot-card-title">
+      <div className="shoot-card__head">
+        <h2 id="shoot-card-title">Buổi chụp</h2>
+        <span className="shoot-card__badge" data-state={order.wardrobe}>
+          Trang phục: {wardrobeLabel}
+        </span>
+      </div>
+      <dl className="shoot-card__facts">
+        <div>
+          <dt>Người liên hệ</dt>
+          <dd>{order.contactName || '—'}</dd>
+        </div>
+        <div>
+          <dt>Điện thoại</dt>
+          <dd>{order.phone ? <a href={`tel:${order.phone}`}>{order.phone}</a> : '—'}</dd>
+        </div>
+        <div>
+          <dt>Số người</dt>
+          <dd>{order.people} người</dd>
+        </div>
+      </dl>
+      <div className="shoot-card__block">
+        <h3>Yêu cầu của khách</h3>
+        <p className="shoot-card__brief">{order.brief || 'Chưa có yêu cầu riêng.'}</p>
+        {!!order.references.length && (
+          <ul className="shoot-card__links" aria-label="Ảnh mẫu tham khảo">
+            {order.references.map((url, i) => (
+              <li key={url}>
+                <a href={url} target="_blank" rel="noreferrer">
+                  Ảnh mẫu tham khảo{order.references.length > 1 ? ` ${i + 1}` : ''}
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {!!order.wardrobeMeasurements?.length && (
+        <div className="shoot-card__block" aria-label="Số đo chuẩn bị trang phục" role="group">
+          <h3>Số đo chuẩn bị trang phục</h3>
+          <div className="shoot-card__table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Người</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Chiều cao</th>
+                  <th scope="col">Cân nặng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.wardrobeMeasurements.map((row, i) => (
+                  <tr key={i}>
+                    <th scope="row">Người {i + 1}</th>
+                    <td>{row.size}</td>
+                    <td>{row.heightCm} cm</td>
+                    <td>{row.weightKg} kg</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
+      {!!order.costumes.length && (
+        <div className="shoot-card__block">
+          <h3>Trang phục đã chọn</h3>
+          <ul className="shoot-card__chips">
+            {order.costumes.map((c) => (
+              <li key={`${c.costumeId}:${c.size}`}>
+                {c.name} · size {c.size} × {c.quantity}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+  const shootDetails = !customer ? (
+    staffShootDetails
+  ) : (
+    <section className="customer-order-surface">
+      <h2 className="customer-section-title">Buổi chụp</h2>
       <p className="whitespace-pre-wrap break-words">{order.brief || 'Chưa có yêu cầu riêng.'}</p>
       {order.references.map((url) => (
         <p key={url}>
@@ -541,7 +627,7 @@ export default function ConceptOrderPage() {
                 : { title: terminal ? conceptStatus[order.status] : 'Theo dõi lịch chụp' }
           }
           events={events}
-          scheduleDetails={<div className="concept-workspace">{shootDetails}</div>}
+          scheduleDetails={<div className="admin-concept-page">{shootDetails}</div>}
           delivery={
             albumAvailable ? (
               <ConceptDeliveryWorkspace order={order} onOrderChange={() => void load()} />
@@ -657,10 +743,246 @@ export default function ConceptOrderPage() {
       )}
     </>
   );
+  const coordPanel = order.canManage && ['confirmed', 'shot'].includes(order.status) && (
+    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Điều phối</h2>
+      <label>
+        Hậu kỳ phụ trách
+        <Select value={editor} onChange={(e) => setEditor(e.target.value)}>
+          <option value="">Chọn nhân sự</option>
+          {staff.map((p) => (
+            <option key={p._id} value={p._id}>
+              {p.name || p._id}
+              {p._id === order.editor ? ' (hiện tại)' : ''}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <Button
+        disabled={!editor || busy}
+        onClick={() => void command('assign', { editorId: editor })}
+      >
+        Phân công hậu kỳ
+      </Button>
+      <div className="concept-actions">
+        <Button disabled={busy} onClick={() => void command('wardrobe', { status: 'prepared' })}>
+          Đã chuẩn bị đồ
+        </Button>
+        {order.status === 'shot' && (
+          <Button disabled={busy} onClick={() => void command('wardrobe', { status: 'returned' })}>
+            Đã thu hồi đồ
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+
+  const performPanel = order.canEdit && order.status === 'confirmed' && (
+    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Thực hiện buổi chụp</h2>
+      <Button
+        disabled={busy || Date.parse(order.startAt) > now}
+        onClick={() => void command('shot')}
+      >
+        Đánh dấu đã chụp
+      </Button>
+    </section>
+  );
+
+  const reschedPanel = order.canReschedule && (
+    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Đổi lịch miễn phí</h2>
+      <p>
+        Một lần, trước ít nhất 48 giờ. Giữ nguyên gói và thợ; tồn trang phục kiểm tra lại khi xác
+        nhận.
+      </p>
+      <label>
+        Ngày mới
+        <Input
+          type="date"
+          required
+          min={studioDay()}
+          value={day}
+          onChange={(e) => {
+            setDay(e.target.value);
+            setNewTime('');
+          }}
+        />
+      </label>
+      <label>
+        Khung giờ mới
+        <Select value={newTime} onChange={(e) => setNewTime(e.target.value)}>
+          <option value="">Chọn khung giờ</option>
+          {slots.map((s) => (
+            <option key={s.startAt} value={s.startAt}>
+              {vnTime(s.startAt)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <Button disabled={busy} onClick={() => void command('reschedule', { startAt: newTime })}>
+        Xác nhận đổi lịch
+      </Button>
+    </section>
+  );
+
+  const cancelPanel = order.canCancel && (
+    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Hủy buổi chụp</h2>
+      {!cancel ? (
+        <Button onClick={() => setCancel(true)}>Xem khoản hoàn và hủy</Button>
+      ) : (
+        <>
+          <p>
+            Studio giữ {money(Math.min(retained, order.netReceived))}; khoản dự kiến hoàn{' '}
+            {money(Math.max(0, order.netReceived - retained))}. Số tiền được kiểm tra lại lúc xác
+            nhận.
+          </p>
+          <Button disabled={busy} onClick={() => void command('cancel')}>
+            Xác nhận hủy buổi chụp
+          </Button>
+          <Button onClick={() => setCancel(false)}>Giữ lịch hiện tại</Button>
+        </>
+      )}
+    </section>
+  );
+
+  const refundPanel = order.canAccount && order.refundDue > 0 && (
+    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Ghi nhận hoàn tiền</h2>
+      <p>Thực hiện chuyển khoản trước, sau đó nhập chứng từ hoàn.</p>
+      <label>
+        Số tiền đã hoàn
+        <Input
+          type="number"
+          min="1"
+          max={order.refundDue}
+          value={refund}
+          onChange={(e) => setRefund(e.target.value)}
+        />
+      </label>
+      <label>
+        Mã chứng từ
+        <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+      </label>
+      <Button
+        disabled={busy || !refund || !reference}
+        onClick={() => void command('refund', { amount: Number(refund), reference })}
+      >
+        Ghi nhận đã hoàn
+      </Button>
+    </section>
+  );
+
+  const albumPanel =
+    ['shot', 'completed'].includes(order.status) &&
+    (order.isOwner ? (
+      <ConceptAlbumPanel
+        order={order}
+        showDeliveryLink={!customer}
+        onOrderChange={() => void load()}
+      />
+    ) : (
+      order.canEdit && (
+        <section className="concept-card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2>Bàn giao ảnh</h2>
+            <Button asChild variant="outline">
+              <Link to={`/concept-orders/${id}/delivery`} state={location.state}>
+                Xem ảnh bàn giao
+              </Link>
+            </Button>
+          </div>
+          <ConceptDeliveryWorkspace order={order} onOrderChange={() => void load()} />
+        </section>
+      )
+    ));
+
+  const reconcilePanel = order.canAccount && (
+    <details className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <summary>Đối soát chứng từ SePay</summary>
+      <p>
+        Chứng từ phải đang cần đối soát, đúng tài khoản nhận và chưa ghi cho đơn khác. Với cọc lỗi,
+        hủy đơn trước để ghi nhận tiền cần hoàn.
+      </p>
+      <label>
+        Mã chứng từ SePay
+        <Input value={receiptId} onChange={(e) => setReceiptId(e.target.value)} />
+      </label>
+      <label>
+        Khoản thu
+        <Select value={paymentId} onChange={(e) => setPaymentId(e.target.value)}>
+          <option value="">Khoản cần hoàn của đơn đã hủy/hết hạn</option>
+          {order.paymentRequests
+            .filter((p) => p.status === 'pending' && p.kind !== 'deposit')
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.kind} · {money(p.amount)}
+              </option>
+            ))}
+        </Select>
+      </label>
+      <label>
+        Căn cứ đối soát
+        <Textarea value={reconcileNote} onChange={(e) => setReconcileNote(e.target.value)} />
+      </label>
+      <Button
+        disabled={busy || !receiptId || !reconcileNote}
+        onClick={() => void command('reconcile', { receiptId, paymentId, note: reconcileNote })}
+      >
+        Ghi nhận vào đơn
+      </Button>
+    </details>
+  );
+
+  const exceptionPanel = order.canAccount && !['cancelled', 'expired'].includes(order.status) && (
+    <details className={customer ? 'customer-order-surface' : 'concept-card'}>
+      <summary>Hủy ngoại lệ do Studio</summary>
+      <label>
+        Lý do
+        <Textarea value={exceptionNote} onChange={(e) => setExceptionNote(e.target.value)} />
+      </label>
+      <label>
+        Số tiền phải hoàn
+        <Input
+          type="number"
+          min="0"
+          max={order.netReceived}
+          value={exceptionRefund}
+          onChange={(e) => setExceptionRefund(e.target.value)}
+        />
+      </label>
+      <Button
+        disabled={busy || !exceptionNote || exceptionRefund === ''}
+        onClick={() =>
+          void command('exception-cancel', {
+            note: exceptionNote,
+            refundDue: Number(exceptionRefund),
+          })
+        }
+      >
+        Xác nhận hủy ngoại lệ và giải phóng tài nguyên
+      </Button>
+    </details>
+  );
+
+  const historyPanel = (
+    <section className={customer ? 'customer-order-surface' : undefined}>
+      <h2 className={customer ? 'customer-section-title' : undefined}>Lịch sử đơn</h2>
+      <ol className={customer ? 'space-y-3' : undefined}>
+        {[...order.events].reverse().map((e, i) => (
+          <li key={i} className={customer ? 'customer-order-history-item' : undefined}>
+            {vnTime(e.at)} · {e.message}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+
   return (
     <CustomerOrderProfile
       active={customer}
-      legacyClassName="concept-workspace"
+      legacyClassName="admin-concept-page"
       title="Hồ sơ chụp concept"
       status={
         order.isOwner && order.orderStage
@@ -736,70 +1058,16 @@ export default function ConceptOrderPage() {
         </>
       )}
       {error && (
-        <p className={customer ? 'customer-order-error' : 'concept-error'} role="alert">
+        <p
+          className={
+            customer
+              ? 'customer-order-error'
+              : 'rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive'
+          }
+          role="alert"
+        >
           {error}
         </p>
-      )}
-      {!customer && (
-        <>
-          <header className={customer ? 'customer-order-surface' : undefined}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className={customer ? 'customer-order-meta' : 'concept-eyebrow'}>
-                  Hồ sơ chụp concept
-                </p>
-                <h1 className={customer ? 'customer-page-title mt-1' : undefined}>
-                  {customer
-                    ? order.snapshot.name
-                    : `${order.snapshot.conceptName} · ${order.snapshot.name}`}
-                </h1>
-                <p className={customer ? 'customer-order-meta mt-1' : undefined}>
-                  {order.snapshot.conceptName} · {order.people} người
-                </p>
-              </div>
-              <div className="space-y-1 text-right">
-                <span className={customer ? 'customer-status' : undefined}>
-                  {order.isOwner && order.orderStage
-                    ? conceptOrderStageLabels[order.orderStage]
-                    : conceptStatus[order.status]}
-                </span>
-                <p className={customer ? 'customer-caption' : undefined}>
-                  Phiên bản hồ sơ {order.version}
-                </p>
-              </div>
-            </div>
-            <div
-              className={
-                customer ? 'customer-order-summary customer-order-summary--four' : undefined
-              }
-            >
-              <p>
-                <span className="text-muted-foreground">Người liên hệ: </span>
-                {order.contactName}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Điện thoại: </span>
-                {order.phone}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Thời gian chụp: </span>
-                {vnTime(order.startAt)} – {vnTime(order.endAt)}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Thời lượng: </span>
-                {order.snapshot.durationMinutes} phút
-              </p>
-            </div>
-            <p className={customer ? 'customer-order-meta break-all' : undefined}>
-              Mã đơn: {order._id}
-            </p>
-          </header>
-          {customer && (
-            <section className="customer-order-surface">
-              <ConceptOrderProgress order={order} />
-            </section>
-          )}
-        </>
       )}
       {customer && (
         <section className="customer-order-surface">
@@ -813,238 +1081,56 @@ export default function ConceptOrderPage() {
           </p>
         </section>
       )}
-      {shootDetails}
-      {!customer && profilePayments}
-      {order.canManage && ['confirmed', 'shot'].includes(order.status) && (
-        <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <h2 className={customer ? 'customer-section-title' : undefined}>Điều phối</h2>
-          <label>
-            Hậu kỳ phụ trách
-            <Select value={editor} onChange={(e) => setEditor(e.target.value)}>
-              <option value="">Chọn nhân sự</option>
-              {staff.map((p) => (
-                <option key={p._id} value={p._id}>
-                  {p.name || p._id}
-                  {p._id === order.editor ? ' (hiện tại)' : ''}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <Button
-            disabled={!editor || busy}
-            onClick={() => void command('assign', { editorId: editor })}
-          >
-            Phân công hậu kỳ
-          </Button>
-          <div className="concept-actions">
-            <Button
-              disabled={busy}
-              onClick={() => void command('wardrobe', { status: 'prepared' })}
-            >
-              Đã chuẩn bị đồ
-            </Button>
-            {order.status === 'shot' && (
-              <Button
-                disabled={busy}
-                onClick={() => void command('wardrobe', { status: 'returned' })}
-              >
-                Đã thu hồi đồ
-              </Button>
-            )}
-          </div>
-        </section>
+      {customer ? (
+        <>
+          {shootDetails}
+          {coordPanel}
+          {performPanel}
+          {reschedPanel}
+          {cancelPanel}
+          {refundPanel}
+          {albumPanel}
+          {reconcilePanel}
+          {exceptionPanel}
+          {historyPanel}
+        </>
+      ) : (
+        <AdminConceptOrder
+          order={order}
+          title={`${order.snapshot.conceptName} · ${order.snapshot.name}`}
+          statusLabel={
+            order.isOwner && order.orderStage
+              ? conceptOrderStageLabels[order.orderStage]
+              : conceptStatus[order.status]
+          }
+          tab={adminTab.orderId === order._id ? adminTab.value : 'overview'}
+          onTabChange={(value) => setAdminTab({ orderId: order._id, value })}
+          remainingBalance={remainingBalance}
+          panels={{
+            schedule: (
+              <>
+                {shootDetails}
+                {coordPanel}
+                {performPanel}
+                {reschedPanel}
+                {cancelPanel}
+              </>
+            ),
+            payments: (
+              <>
+                {profilePayments}
+                {refundPanel}
+                {reconcilePanel}
+                {exceptionPanel}
+              </>
+            ),
+            delivery: albumPanel || (
+              <p className="text-sm text-muted-foreground">Chưa có thông tin bàn giao.</p>
+            ),
+            history: historyPanel,
+          }}
+        />
       )}
-      {order.canEdit && order.status === 'confirmed' && (
-        <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <h2 className={customer ? 'customer-section-title' : undefined}>Thực hiện buổi chụp</h2>
-          <Button
-            disabled={busy || Date.parse(order.startAt) > now}
-            onClick={() => void command('shot')}
-          >
-            Đánh dấu đã chụp
-          </Button>
-        </section>
-      )}
-      {order.canReschedule && (
-        <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <h2 className={customer ? 'customer-section-title' : undefined}>Đổi lịch miễn phí</h2>
-          <p>
-            Một lần, trước ít nhất 48 giờ. Giữ nguyên gói và thợ; tồn trang phục kiểm tra lại khi
-            xác nhận.
-          </p>
-          <label>
-            Ngày mới
-            <Input
-              type="date"
-              required
-              min={studioDay()}
-              value={day}
-              onChange={(e) => {
-                setDay(e.target.value);
-                setNewTime('');
-              }}
-            />
-          </label>
-          <label>
-            Khung giờ mới
-            <Select value={newTime} onChange={(e) => setNewTime(e.target.value)}>
-              <option value="">Chọn khung giờ</option>
-              {slots.map((s) => (
-                <option key={s.startAt} value={s.startAt}>
-                  {vnTime(s.startAt)}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <Button disabled={busy} onClick={() => void command('reschedule', { startAt: newTime })}>
-            Xác nhận đổi lịch
-          </Button>
-        </section>
-      )}
-      {order.canCancel && (
-        <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <h2 className={customer ? 'customer-section-title' : undefined}>Hủy buổi chụp</h2>
-          {!cancel ? (
-            <Button onClick={() => setCancel(true)}>Xem khoản hoàn và hủy</Button>
-          ) : (
-            <>
-              <p>
-                Studio giữ {money(Math.min(retained, order.netReceived))}; khoản dự kiến hoàn{' '}
-                {money(Math.max(0, order.netReceived - retained))}. Số tiền được kiểm tra lại lúc
-                xác nhận.
-              </p>
-              <Button disabled={busy} onClick={() => void command('cancel')}>
-                Xác nhận hủy buổi chụp
-              </Button>
-              <Button onClick={() => setCancel(false)}>Giữ lịch hiện tại</Button>
-            </>
-          )}
-        </section>
-      )}
-      {order.canAccount && order.refundDue > 0 && (
-        <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <h2 className={customer ? 'customer-section-title' : undefined}>Ghi nhận hoàn tiền</h2>
-          <p>Thực hiện chuyển khoản trước, sau đó nhập chứng từ hoàn.</p>
-          <label>
-            Số tiền đã hoàn
-            <Input
-              type="number"
-              min="1"
-              max={order.refundDue}
-              value={refund}
-              onChange={(e) => setRefund(e.target.value)}
-            />
-          </label>
-          <label>
-            Mã chứng từ
-            <Input value={reference} onChange={(e) => setReference(e.target.value)} />
-          </label>
-          <Button
-            disabled={busy || !refund || !reference}
-            onClick={() => void command('refund', { amount: Number(refund), reference })}
-          >
-            Ghi nhận đã hoàn
-          </Button>
-        </section>
-      )}
-      {['shot', 'completed'].includes(order.status) &&
-        (order.isOwner ? (
-          <ConceptAlbumPanel
-            order={order}
-            showDeliveryLink={!customer}
-            onOrderChange={() => void load()}
-          />
-        ) : (
-          order.canEdit && (
-            <section className="concept-card space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2>Bàn giao ảnh</h2>
-                <Button asChild variant="outline">
-                  <Link to={`/concept-orders/${id}/delivery`} state={location.state}>
-                    Xem ảnh bàn giao
-                  </Link>
-                </Button>
-              </div>
-              <ConceptDeliveryWorkspace order={order} onOrderChange={() => void load()} />
-            </section>
-          )
-        ))}
-      {order.canAccount && (
-        <details className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <summary>Đối soát chứng từ SePay</summary>
-          <p>
-            Chứng từ phải đang cần đối soát, đúng tài khoản nhận và chưa ghi cho đơn khác. Với cọc
-            lỗi, hủy đơn trước để ghi nhận tiền cần hoàn.
-          </p>
-          <label>
-            Mã chứng từ SePay
-            <Input value={receiptId} onChange={(e) => setReceiptId(e.target.value)} />
-          </label>
-          <label>
-            Khoản thu
-            <Select value={paymentId} onChange={(e) => setPaymentId(e.target.value)}>
-              <option value="">Khoản cần hoàn của đơn đã hủy/hết hạn</option>
-              {order.paymentRequests
-                .filter((p) => p.status === 'pending' && p.kind !== 'deposit')
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.kind} · {money(p.amount)}
-                  </option>
-                ))}
-            </Select>
-          </label>
-          <label>
-            Căn cứ đối soát
-            <Textarea value={reconcileNote} onChange={(e) => setReconcileNote(e.target.value)} />
-          </label>
-          <Button
-            disabled={busy || !receiptId || !reconcileNote}
-            onClick={() => void command('reconcile', { receiptId, paymentId, note: reconcileNote })}
-          >
-            Ghi nhận vào đơn
-          </Button>
-        </details>
-      )}
-      {order.canAccount && !['cancelled', 'expired'].includes(order.status) && (
-        <details className={customer ? 'customer-order-surface' : 'concept-card'}>
-          <summary>Hủy ngoại lệ do Studio</summary>
-          <label>
-            Lý do
-            <Textarea value={exceptionNote} onChange={(e) => setExceptionNote(e.target.value)} />
-          </label>
-          <label>
-            Số tiền phải hoàn
-            <Input
-              type="number"
-              min="0"
-              max={order.netReceived}
-              value={exceptionRefund}
-              onChange={(e) => setExceptionRefund(e.target.value)}
-            />
-          </label>
-          <Button
-            disabled={busy || !exceptionNote || exceptionRefund === ''}
-            onClick={() =>
-              void command('exception-cancel', {
-                note: exceptionNote,
-                refundDue: Number(exceptionRefund),
-              })
-            }
-          >
-            Xác nhận hủy ngoại lệ và giải phóng tài nguyên
-          </Button>
-        </details>
-      )}
-      <section className={customer ? 'customer-order-surface' : undefined}>
-        <h2 className={customer ? 'customer-section-title' : undefined}>Lịch sử đơn</h2>
-        <ol className={customer ? 'space-y-3' : undefined}>
-          {[...order.events].reverse().map((e, i) => (
-            <li key={i} className={customer ? 'customer-order-history-item' : undefined}>
-              {vnTime(e.at)} · {e.message}
-            </li>
-          ))}
-        </ol>
-      </section>
     </CustomerOrderProfile>
   );
 }

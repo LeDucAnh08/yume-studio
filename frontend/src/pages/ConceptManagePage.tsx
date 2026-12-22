@@ -13,6 +13,7 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { usePortfolioUnsavedChanges } from '../hooks/usePortfolioUnsavedChanges';
+import { ImageCropDialog } from '../components/ImageCropDialog';
 import { DEFAULT_PRINT_GIFT, PrintGiftFields } from '../components/PrintGiftFields';
 import { Concept, conceptError, conceptService, money } from '../services/conceptService';
 import { MAX_UPLOAD_BYTES, shrinkImage } from '../utils/shrinkImage';
@@ -34,6 +35,8 @@ async function uploadConceptImage(file: File): Promise<string> {
     throw new Error(conceptError(error));
   }
 }
+/** Tỉ lệ khung ảnh bìa trên trang khách (gần khung ảnh ở trang chi tiết gói). */
+const COVER_ASPECT = 1.6;
 const serviceFields = [
   ['price', 'Giá concept (VND)', 1000, 100000000],
   ['durationMinutes', 'Thời lượng (phút)', 30, 600],
@@ -101,6 +104,7 @@ export default function ConceptManagePage() {
   const [coverError, setCoverError] = useState('');
   const [galleryError, setGalleryError] = useState('');
   const coverInput = useRef<HTMLInputElement>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -170,9 +174,22 @@ export default function ConceptManagePage() {
   const change = <K extends keyof ConceptForm>(key: K, value: ConceptForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
-  const pickCover = async (files: FileList | null) => {
+  const pickCover = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
+    setCoverError('');
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setCoverError('Chỉ nhận ảnh JPEG, PNG hoặc WebP.');
+      return;
+    }
+    if (file.size > MAX_SOURCE_BYTES) {
+      setCoverError('Mỗi ảnh tối đa 30 MB.');
+      return;
+    }
+    setCropFile(file);
+  };
+  const uploadCover = async (file: File) => {
+    setCropFile(null);
     setCoverError('');
     setUploading(true);
     try {
@@ -482,7 +499,7 @@ export default function ConceptManagePage() {
                       aria-label="Chọn ảnh bìa từ máy tính"
                       tabIndex={-1}
                       onChange={(event) => {
-                        void pickCover(event.target.files);
+                        pickCover(event.target.files);
                         event.target.value = '';
                       }}
                     />
@@ -496,7 +513,10 @@ export default function ConceptManagePage() {
                       <ImageIcon size={16} aria-hidden="true" />
                       {uploading ? 'Đang tải…' : form.coverUrl ? 'Thay ảnh' : 'Tải ảnh lên'}
                     </Button>
-                    <small>JPEG, PNG hoặc WebP. Ảnh nặng hơn 5 MB sẽ tự được thu nhỏ.</small>
+                    <small>
+                      JPEG, PNG hoặc WebP. Sau khi chọn, bạn có thể cắt ảnh cho vừa khung hiển thị
+                      trên web.
+                    </small>
                     {coverError && (
                       <p role="alert" className="concept-manage-image-error">
                         {coverError}
@@ -698,6 +718,12 @@ export default function ConceptManagePage() {
           </footer>
         </form>
       </Modal>
+      <ImageCropDialog
+        file={cropFile}
+        aspect={COVER_ASPECT}
+        onCancel={() => setCropFile(null)}
+        onConfirm={(cropped) => void uploadCover(cropped)}
+      />
 
       <ConfirmDialog
         open={confirmDiscard}

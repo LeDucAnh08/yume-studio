@@ -132,7 +132,7 @@ export default function ConceptBookingPage() {
     return fromSlot;
   }, [slot, draft.photographerId, draft.photographerName, fallbackPhotographerName]);
   const packageImage =
-    pkg?.imageUrl || catalog?.concepts.find((c) => c._id === pkg?.concept)?.coverUrl;
+    catalog?.concepts.find((c) => c._id === pkg?.concept)?.coverUrl || pkg?.imageUrl;
   const validContact =
     !validateText(draft.contactName, 'Họ tên liên hệ', 100) &&
     !validatePhone(draft.phone) &&
@@ -399,7 +399,7 @@ export default function ConceptBookingPage() {
         {step === 2 && pkg && (
           <ConceptTimePicker
             pkg={pkg}
-            image={pkg.imageUrl || catalog?.concepts.find((c) => c._id === pkg.concept)?.coverUrl}
+            image={catalog?.concepts.find((c) => c._id === pkg.concept)?.coverUrl || pkg.imageUrl}
             month={month}
             firstDay={today()}
             lastDay={addDay(today(), catalog?.settings.horizonDays || 90)}

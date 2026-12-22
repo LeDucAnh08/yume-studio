@@ -475,3 +475,228 @@
     font-size: 0.73rem;
   }
 }
+
+/* Staff concept order detail: theme-aware panels, matching the yearbook detail. */
+.admin-concept-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: hsl(var(--foreground));
+}
+
+.admin-concept-page .concept-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 20px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  background: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .admin-concept-page .concept-card {
+    padding: 24px;
+  }
+}
+
+.admin-concept-page .concept-card h2,
+.admin-concept-page .admin-order__panel > section > h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.admin-concept-page .admin-order__panel > section:not(.concept-card) {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  background: hsl(var(--card));
+}
+
+.admin-concept-page .admin-order__panel label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.admin-concept-page .concept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-concept-page .concept-card > button,
+.admin-concept-page .concept-card > a {
+  justify-self: start;
+}
+
+.admin-concept-page summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.admin-concept-page .admin-order__panel p,
+.admin-concept-page .admin-order__panel li {
+  font-size: 0.9rem;
+}
+
+.admin-concept-page .admin-order__panel ol,
+.admin-concept-page .admin-order__panel ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-concept-page .admin-order__panel a:not([class]) {
+  color: var(--order-accent);
+}
+
+.admin-concept-page .concept-payments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+/* Staff "Buổi chụp" card (admin, Sale and photographer views of a concept order). */
+.admin-concept-page .shoot-card {
+  gap: 20px;
+}
+
+.shoot-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.shoot-card__badge {
+  padding: 3px 10px;
+  border: 1px solid var(--staff-warning-border, #e8cd8f);
+  border-radius: 999px;
+  background: var(--staff-warning-bg, #fffbeb);
+  color: var(--staff-warning-ink, #92400e);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.shoot-card__badge[data-state='prepared'],
+.shoot-card__badge[data-state='returned'] {
+  border-color: var(--staff-success-border, #a7dfc3);
+  background: var(--staff-success-bg, #ecfdf5);
+  color: var(--staff-success-ink, #166534);
+}
+
+.shoot-card__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.shoot-card__facts dt {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8rem;
+}
+
+.shoot-card__facts dd {
+  margin: 3px 0 0;
+  font-weight: 600;
+}
+
+.shoot-card__block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shoot-card__block h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.admin-concept-page .shoot-card__brief {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: hsl(var(--muted));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-concept-page .shoot-card__links,
+.admin-concept-page .shoot-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shoot-card__links a,
+.shoot-card__chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.shoot-card__links a {
+  color: var(--order-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.shoot-card__links a:hover {
+  background: var(--order-tint);
+}
+
+.shoot-card__table {
+  overflow-x: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+}
+
+.shoot-card__table table {
+  width: 100%;
+  min-width: 340px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.shoot-card__table th,
+.shoot-card__table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.shoot-card__table thead th {
+  background: hsl(var(--muted) / 64%);
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.shoot-card__table tbody th {
+  font-weight: 600;
+}
+
+.shoot-card__table tbody tr:last-child > * {
+  border-bottom: 0;
+}
