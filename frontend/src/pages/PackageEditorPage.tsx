@@ -1,9 +1,25 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { Button, FormField, Input, PageHeader, Textarea } from '@/components/ui';
+import { PackageInfoFields } from '../components/PackageInfoFields';
+import {
+  emptyPackageValues,
+  packagePrintGift,
+  packageToValues,
+} from '../components/packageFormValues';
+import type { PackageFormValues } from '../components/packageFormValues';
+import { DEFAULT_PRINT_GIFT } from '../components/PrintGiftFields';
 import { packageService, packageImageUrl } from '../services/packageService';
-import type { Package, PackageDetails } from '../types';
+import { costumeTypeService } from '../services/costumeTypeService';
+import { MAX_UPLOAD_BYTES, shrinkImage } from '../utils/shrinkImage';
+import type { CostumeType, Package, PackageDetails, PrintGiftConfig } from '../types';
+
+const MAX_SOURCE_BYTES = 30 * 1024 * 1024;
+
+const apiErrorMessage = (error: unknown, fallback: string) =>
+  (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 
 // Register before BrowserRouter: its popstate listener can unmount the editor
 // before a listener registered by the editor's effect gets called.
@@ -65,7 +81,7 @@ function ContentRows<T extends Record<string, string>>({
   const groupId = useId();
   return (
     <fieldset className="rounded-xl border bg-card p-4 sm:p-6 space-y-4">
-      <legend className="px-2 font-semibold">{title}</legend>
+      <legend className="px-2 text-lg font-semibold">{title}</legend>
       {rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Chưa có nội dung. Mục này sẽ được ẩn trên trang khách hàng.
@@ -147,24 +163,55 @@ function ContentRows<T extends Record<string, string>>({
   );
 }
 
-export default function PackageContentPage() {
+/** Trang duy nhất để thêm/sửa gói kỷ yếu: thông tin gói và nội dung chi tiết lưu cùng một lần. */
+export default function PackageEditorPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [pkg, setPackage] = useState<Package | null>(null);
   const [details, setDetails] = useState<PackageDetails>(emptyDetails);
   const [images, setImages] = useState<EditorImage[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [contentDirty, setContentDirty] = useState(false);
+  const [extraDirty, setExtraDirty] = useState(false);
+  const [allCostumes, setAllCostumes] = useState<CostumeType[]>([]);
+  const [selectedCostumes, setSelectedCostumes] = useState<string[]>([]);
+  const [printGift, setPrintGift] = useState<PrintGiftConfig>(DEFAULT_PRINT_GIFT);
+  const [loading, setLoading] = useState(!!id);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [imageError, setImageError] = useState('');
+  const [success, setSuccess] = useState(
+    (location.state as { created?: boolean } | null)?.created
+      ? 'Đã thêm gói chụp. Bạn có thể bổ sung nội dung chi tiết bên dưới.'
+      : '',
+  );
   const [attempt, setAttempt] = useState(0);
   const previews = useRef(new Set<string>());
   const fileInput = useRef<HTMLInputElement>(null);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    control,
+    formState: { errors, isDirty: infoDirty },
+  } = useForm<PackageFormValues>({ defaultValues: emptyPackageValues() });
+  const dirty = contentDirty || extraDirty || infoDirty;
+
+  useEffect(() => {
+    costumeTypeService
+      .getAll()
+      .then(setAllCostumes)
+      .catch(() => setAllCostumes([]));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError('');
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     packageService
       .getOne(id)
       .then((item) => {
@@ -177,7 +224,11 @@ export default function PackageContentPage() {
             preview: packageImageUrl(image.id),
           })),
         );
-        setDirty(false);
+        reset(packageToValues(item));
+        setSelectedCostumes((item.costumes ?? []).map((c) => c._id));
+        setPrintGift(packagePrintGift(item));
+        setExtraDirty(false);
+        setContentDirty(false);
       })
       .catch(() => {
         if (!cancelled)
@@ -189,7 +240,7 @@ export default function PackageContentPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, attempt]);
+  }, [id, attempt, reset]);
 
   useEffect(() => {
     const urls = previews.current;
@@ -251,84 +302,145 @@ export default function PackageContentPage() {
 
   const change = <K extends keyof PackageDetails>(key: K, value: PackageDetails[K]) => {
     setDetails((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    setContentDirty(true);
     setSuccess('');
   };
   const changeImages = (next: EditorImage[]) => {
     setImages(next);
-    setDirty(true);
+    setContentDirty(true);
     setSuccess('');
   };
-  const addImages = (files: FileList | null) => {
+  const addImages = async (files: FileList | null) => {
     if (!files?.length) return;
     const selected = Array.from(files);
     if (images.length + selected.length > 10) {
-      setError('Mỗi gói có tối đa 10 ảnh.');
+      setImageError('Mỗi gói có tối đa 10 ảnh.');
       return;
     }
-    if (
-      selected.some(
-        (file) =>
-          !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-          file.size > 5 * 1024 * 1024,
-      )
-    ) {
-      setError('Chọn ảnh JPEG, PNG hoặc WebP, tối đa 5 MB/ảnh.');
+    if (!selected.every((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      setImageError('Chỉ nhận ảnh JPEG, PNG hoặc WebP.');
       return;
     }
-    setError('');
-    changeImages([
-      ...images,
-      ...selected.map((file) => {
+    if (selected.some((file) => file.size > MAX_SOURCE_BYTES)) {
+      setImageError('Mỗi ảnh tối đa 30 MB.');
+      return;
+    }
+    setImageError('');
+    let prepared: File[];
+    try {
+      prepared = await Promise.all(
+        selected.map((file) => (file.size > MAX_UPLOAD_BYTES ? shrinkImage(file) : file)),
+      );
+    } catch (failure) {
+      setImageError(failure instanceof Error ? failure.message : 'Không xử lý được ảnh.');
+      return;
+    }
+    setImages((current) => [
+      ...current,
+      ...prepared.map((file) => {
         const preview = URL.createObjectURL(file);
         previews.current.add(preview);
         return { file, preview, alt: file.name.replace(/\.[^.]+$/, ''), caption: '' };
       }),
     ]);
+    setContentDirty(true);
+    setSuccess('');
   };
-  const save = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!pkg || saving) return;
+  const applyContent = (saved: Package) => {
+    setPackage(saved);
+    setDetails({ ...emptyDetails(), ...saved.details });
+    setImages(
+      (saved.details?.gallery || []).map((image) => ({
+        ...image,
+        preview: packageImageUrl(image.id),
+      })),
+    );
+    previews.current.forEach((url) => URL.revokeObjectURL(url));
+    previews.current.clear();
+    setContentDirty(false);
+  };
+  const save = async (values: PackageFormValues) => {
+    if (saving) return;
     setSaving(true);
     setError('');
     setSuccess('');
-    const body = new FormData();
-    let uploadIndex = 0;
-    const gallery = images.map((image) => {
-      const reference = image.file ? { uploadIndex: uploadIndex++ } : { id: image.id };
-      if (image.file) body.append('images', image.file);
-      return { ...reference, alt: image.alt, caption: image.caption };
-    });
-    body.append(
-      'content',
-      JSON.stringify({
-        version: pkg.detailsVersion || 0,
-        details: {
-          ...details,
-          gallery,
-          benefits: details.benefits.map((line) => line.trim()).filter(Boolean),
-          exclusions: details.exclusions.map((line) => line.trim()).filter(Boolean),
-        },
-      }),
-    );
+    const creating = !pkg;
+    let current = pkg;
+    let infoSaved = false;
     try {
-      const saved = await packageService.saveContent(id, body);
-      setPackage(saved);
-      setDetails({ ...emptyDetails(), ...saved.details });
-      setImages(
-        (saved.details?.gallery || []).map((image) => ({
-          ...image,
-          preview: packageImageUrl(image.id),
-        })),
-      );
-      previews.current.forEach((url) => URL.revokeObjectURL(url));
-      previews.current.clear();
-      setDirty(false);
-      setSuccess('Đã lưu. Nội dung mới đã hiển thị trên trang khách hàng.');
+      if (creating || infoDirty || extraDirty) {
+        const editing = !creating;
+        const payload = {
+          ...values,
+          name: values.name.trim(),
+          description: values.description?.trim() ?? '',
+          costumes: selectedCostumes,
+          duration: editing ? (values.duration ?? null) : values.duration,
+          deliveryDays: editing ? (values.deliveryDays ?? null) : values.deliveryDays,
+          studentsPerCrew: editing ? (values.studentsPerCrew ?? null) : values.studentsPerCrew,
+          printGift,
+        };
+        const savedInfo = current
+          ? await packageService.update(current._id, payload)
+          : await packageService.create(payload);
+        current = {
+          ...savedInfo,
+          details: current?.details ?? savedInfo.details,
+          detailsVersion: current?.detailsVersion ?? savedInfo.detailsVersion,
+        };
+        infoSaved = true;
+        setPackage(current);
+        reset(values);
+        setExtraDirty(false);
+      }
     } catch (failure) {
       setError(
-        (failure as { response?: { data?: { message?: string } } }).response?.data?.message ||
+        apiErrorMessage(
+          failure,
+          'Không lưu được thông tin gói. Các thay đổi của bạn vẫn được giữ, hãy thử lại.',
+        ),
+      );
+      setSaving(false);
+      return;
+    }
+    try {
+      if (current && contentDirty) {
+        const body = new FormData();
+        let uploadIndex = 0;
+        const gallery = images.map((image) => {
+          const reference = image.file ? { uploadIndex: uploadIndex++ } : { id: image.id };
+          if (image.file) body.append('images', image.file);
+          return { ...reference, alt: image.alt, caption: image.caption };
+        });
+        body.append(
+          'content',
+          JSON.stringify({
+            version: current.detailsVersion || 0,
+            details: {
+              ...details,
+              gallery,
+              benefits: details.benefits.map((line) => line.trim()).filter(Boolean),
+              exclusions: details.exclusions.map((line) => line.trim()).filter(Boolean),
+            },
+          }),
+        );
+        applyContent(await packageService.saveContent(current._id, body));
+      }
+      if (creating && current) {
+        setSuccess('Đã thêm gói chụp. Bạn có thể bổ sung nội dung chi tiết bên dưới.');
+        navigate(`/settings/packages/${current._id}`, {
+          replace: true,
+          state: { created: true },
+        });
+        return;
+      }
+      setSuccess('Đã lưu. Thay đổi mới đã hiển thị trên trang khách hàng.');
+    } catch (failure) {
+      setError(
+        `${infoSaved ? 'Đã lưu thông tin gói nhưng chưa lưu được nội dung chi tiết. ' : ''}${apiErrorMessage(
+          failure,
           'Không lưu được nội dung. Các thay đổi của bạn vẫn được giữ, hãy thử lại.',
+        )}`,
       );
     } finally {
       setSaving(false);
@@ -343,8 +455,8 @@ export default function PackageContentPage() {
     <div className="max-w-5xl mx-auto space-y-6">
       <PageHeader
         as="h1"
-        title={pkg ? `Nội dung chi tiết · ${pkg.name}` : 'Nội dung chi tiết gói'}
-        description="Nội dung sẽ hiển thị công khai sau khi lưu thành công."
+        title={pkg ? `Chỉnh sửa gói · ${pkg.name}` : 'Thêm gói chụp'}
+        description="Thông tin gói và nội dung chi tiết được lưu cùng một lần; nội dung hiển thị công khai sau khi lưu thành công."
         action={
           <Button asChild variant="outline">
             <Link to="/settings/packages">Về danh sách gói</Link>
@@ -370,23 +482,52 @@ export default function PackageContentPage() {
       {loading ? (
         <p role="status">Đang tải nội dung gói…</p>
       ) : (
-        pkg && (
+        (pkg || !id) && (
           <>
-            <div className="rounded-xl border bg-card p-4 flex flex-wrap justify-between gap-3 items-center">
-              <p className="text-sm">
-                Giá gốc: <strong>{pkg.pricePerMember.toLocaleString('vi-VN')} đ/người</strong> · Giá
-                và thông tin gói được sửa tại danh sách gói.
-              </p>
-              <Button asChild variant="link">
-                <Link to={`/pricing/${pkg._id}`} target="_blank" rel="noreferrer">
-                  Xem trang khách hàng ↗
-                </Link>
-              </Button>
-            </div>
-            <form onSubmit={save} aria-busy={saving} className="space-y-6">
+            {pkg && (
+              <div className="flex justify-end">
+                <Button asChild variant="link">
+                  <Link to={`/pricing/${pkg._id}`} target="_blank" rel="noreferrer">
+                    Xem trang khách hàng ↗
+                  </Link>
+                </Button>
+              </div>
+            )}
+            <form
+              onSubmit={(event) => void handleSubmit(save)(event)}
+              aria-busy={saving}
+              className="space-y-6"
+            >
               <fieldset disabled={saving} className="space-y-6 min-w-0">
+                <section
+                  className="rounded-xl border bg-card p-4 sm:p-6 space-y-4"
+                  aria-labelledby="package-info-title"
+                >
+                  <h2 id="package-info-title" className="text-lg font-semibold">
+                    Thông tin gói
+                  </h2>
+                  <PackageInfoFields
+                    register={register}
+                    control={control}
+                    errors={errors}
+                    allCostumes={allCostumes}
+                    selectedCostumes={selectedCostumes}
+                    onCostumesChange={(value) => {
+                      setSelectedCostumes(value);
+                      setExtraDirty(true);
+                      setSuccess('');
+                    }}
+                    printGift={printGift}
+                    onPrintGiftChange={(value) => {
+                      setPrintGift(value);
+                      setExtraDirty(true);
+                      setSuccess('');
+                    }}
+                    disabled={saving}
+                  />
+                </section>
                 <section className="rounded-xl border bg-card p-4 sm:p-6 space-y-4">
-                  <h2 className="font-semibold">Giới thiệu và quyền lợi</h2>
+                  <h2 className="text-lg font-semibold">Giới thiệu và quyền lợi</h2>
                   <FormField label="Đối tượng phù hợp" htmlFor="package-audience">
                     <Textarea
                       id="package-audience"
@@ -431,7 +572,10 @@ export default function PackageContentPage() {
                     },
                   ] as const
                 ).map((field) => (
-                  <section key={field.key} className="rounded-xl border bg-card p-4 sm:p-6">
+                  <section
+                    key={field.key}
+                    className="rounded-xl border bg-card p-4 sm:p-6 [&_label]:text-lg [&_label]:font-semibold"
+                  >
                     <FormField
                       label={field.label}
                       htmlFor={`package-${field.key}`}
@@ -451,12 +595,12 @@ export default function PackageContentPage() {
                   className="rounded-xl border bg-card p-4 sm:p-6 space-y-4"
                   aria-labelledby="package-images-title"
                 >
-                  <h2 id="package-images-title" className="font-semibold">
+                  <h2 id="package-images-title" className="text-lg font-semibold">
                     Ảnh demo
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    Tối đa 10 ảnh, 5 MB/ảnh. Ảnh đầu tiên là ảnh bìa. Ảnh chỉ được công khai sau khi
-                    lưu.
+                    Tối đa 10 ảnh (JPEG, PNG, WebP). Ảnh nặng hơn 5 MB sẽ tự được thu nhỏ khi chọn.
+                    Ảnh đầu tiên là ảnh bìa. Ảnh chỉ được công khai sau khi lưu.
                   </p>
                   <label
                     htmlFor="package-images"
@@ -471,11 +615,18 @@ export default function PackageContentPage() {
                     accept="image/jpeg,image/png,image/webp"
                     multiple
                     className="block max-w-full text-sm"
+                    aria-invalid={imageError ? true : undefined}
+                    aria-describedby={imageError ? 'package-images-error' : undefined}
                     onChange={(event) => {
-                      addImages(event.target.files);
+                      void addImages(event.target.files);
                       event.target.value = '';
                     }}
                   />
+                  {imageError && (
+                    <p id="package-images-error" role="alert" className="text-sm text-destructive">
+                      {imageError}
+                    </p>
+                  )}
                   <div className="grid gap-4 sm:grid-cols-2">
                     {images.map((image, index) => (
                       <div key={image.preview} className="border rounded-lg p-3 space-y-3 min-w-0">
@@ -588,7 +739,7 @@ export default function PackageContentPage() {
                   onChange={(rows) => change('process', rows)}
                 />
                 <section className="rounded-xl border bg-card p-4 sm:p-6 space-y-4">
-                  <h2 className="font-semibold">Chi phí</h2>
+                  <h2 className="text-lg font-semibold">Chi phí</h2>
                   <FormField label="Ghi chú báo giá" htmlFor="package-price-notes">
                     <Textarea
                       id="package-price-notes"
@@ -621,7 +772,7 @@ export default function PackageContentPage() {
                   onChange={(rows) => change('extraCosts', rows)}
                 />
                 <section className="rounded-xl border bg-card p-4 sm:p-6 space-y-4">
-                  <h2 className="font-semibold">Điều kiện và lưu ý</h2>
+                  <h2 className="text-lg font-semibold">Điều kiện và lưu ý</h2>
                   {(
                     [
                       { key: 'preparationNotes', label: 'Lưu ý chuẩn bị' },
@@ -643,10 +794,10 @@ export default function PackageContentPage() {
               </fieldset>
               <div className="sticky bottom-0 z-10 border rounded-lg bg-card p-4 flex flex-wrap gap-3 items-center justify-between shadow-lg">
                 <span className="text-sm text-muted-foreground">
-                  {dirty ? 'Có thay đổi chưa lưu' : 'Nội dung đã đồng bộ'}
+                  {!pkg ? 'Gói mới chưa được lưu' : dirty ? 'Có thay đổi chưa lưu' : 'Đã đồng bộ'}
                 </span>
-                <Button type="submit" disabled={saving || !dirty}>
-                  {saving ? 'Đang lưu…' : 'Lưu nội dung'}
+                <Button type="submit" disabled={saving || (!!pkg && !dirty)}>
+                  {saving ? 'Đang lưu…' : 'Lưu gói chụp'}
                 </Button>
               </div>
             </form>

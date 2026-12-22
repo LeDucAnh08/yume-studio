@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatePicker } from '../components/ui/date-picker';
@@ -11,7 +11,7 @@ import packagesReducer from '../store/slices/packagesSlice';
 import categoriesReducer from '../store/slices/categoriesSlice';
 import usersReducer from '../store/slices/usersSlice';
 import SchedulesPage from './SchedulesPage';
-import PackagesPage from './PackagesPage';
+import PackageEditorPage from './PackageEditorPage';
 import CategoriesPage from './CategoriesPage';
 import CostumeTypesPage from './CostumeTypesPage';
 
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   categories: vi.fn(),
   types: vi.fn(),
   costumes: vi.fn(),
+  getPackage: vi.fn(),
   updatePackage: vi.fn(),
   createType: vi.fn(),
   createCategory: vi.fn(),
@@ -40,7 +41,11 @@ vi.mock('../services/scheduleService', () => ({
 }));
 vi.mock('../services/customerService', () => ({ customerService: { getAll: mocks.customers } }));
 vi.mock('../services/packageService', () => ({
-  packageService: { getAll: mocks.packages, update: mocks.updatePackage },
+  packageService: {
+    getAll: mocks.packages,
+    getOne: mocks.getPackage,
+    update: mocks.updatePackage,
+  },
 }));
 vi.mock('../services/categoryService', () => ({
   categoryService: { getAll: mocks.categories, create: mocks.createCategory },
@@ -215,18 +220,28 @@ describe('Schedule and inventory rollout', () => {
     expect(within(form).getByRole('combobox', { name: 'Lớp' })).toHaveFocus();
   });
   it('preserves package price, linked costume type IDs and form defaults in the update payload', async () => {
+    mocks.getPackage.mockResolvedValue(pkg);
     mocks.updatePackage.mockResolvedValue(pkg);
-    renderPage(<PackagesPage />);
-    const table = await screen.findByRole('table', { name: 'Gói chụp' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Sửa gói Gói mẫu' }));
-    const dialog = screen.getByRole('dialog', { name: 'Sửa gói chụp' });
-    expect(within(dialog).getByRole('combobox', { name: 'Trang phục' })).toHaveTextContent(
-      'Áo dài',
+    render(
+      <MemoryRouter initialEntries={['/settings/packages/pkg-1']}>
+        <Routes>
+          <Route path="/settings/packages/:id" element={<PackageEditorPage />} />
+        </Routes>
+      </MemoryRouter>,
     );
-    expect(within(dialog).getByRole('spinbutton', { name: 'Giá/thành viên (₫)' })).toHaveValue(
+    const form = await screen.findByRole('region', { name: 'Thông tin gói' });
+    await waitFor(() =>
+      expect(within(form).getByRole('combobox', { name: 'Trang phục' })).toHaveTextContent(
+        'Áo dài',
+      ),
+    );
+    expect(within(form).getByRole('spinbutton', { name: 'Giá/thành viên (₫)' })).toHaveValue(
       250000,
     );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Mô tả thêm' }), {
+      target: { value: 'Mô tả cập nhật' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu gói chụp' }));
     await waitFor(() =>
       expect(mocks.updatePackage).toHaveBeenCalledWith(
         'pkg-1',
@@ -237,6 +252,7 @@ describe('Schedule and inventory rollout', () => {
           editingScope: 'full',
           studentsPerCrew: 15,
           isPopular: true,
+          description: 'Mô tả cập nhật',
         }),
       ),
     );

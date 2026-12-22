@@ -27,7 +27,7 @@ import { NewBookingPage } from './pages/BookingsPage';
 import CustomerOrdersPage from './pages/CustomerOrdersPage';
 import PublicDiscoveryPage from './pages/PublicDiscoveryPage';
 import PublicPackageDetailPage from './pages/PublicPackageDetailPage';
-import PackageContentPage from './pages/PackageContentPage';
+import PackageEditorPage from './pages/PackageEditorPage';
 import BookingWorkflowDetailPage from './pages/BookingWorkflowDetailPage';
 import PhotographerManageDetailPage from './pages/PhotographerManageDetailPage';
 import { navItems, adminItems, type NavItem } from './config/navItems';
@@ -169,6 +169,12 @@ function BookingRequestsRedirect() {
       replace
     />
   );
+}
+
+/** Đường dẫn cũ của màn nội dung chi tiết gói, nay đã gộp vào màn chỉnh sửa gói. */
+function PackageContentRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/settings/packages/${id}`} replace />;
 }
 
 function SearchPreservingRedirect({ pathname }: { pathname: string }) {
@@ -421,12 +427,24 @@ function App() {
                       }
                     />
                     <Route
-                      path="settings/packages/:id/content"
+                      path="settings/packages/new"
                       element={
                         <ProtectedRoute allowedRoles={[0, 1]}>
-                          <PackageContentPage />
+                          <PackageEditorPage />
                         </ProtectedRoute>
                       }
+                    />
+                    <Route
+                      path="settings/packages/:id"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1]}>
+                          <PackageEditorPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="settings/packages/:id/content"
+                      element={<PackageContentRedirect />}
                     />
                     <Route
                       path="staff/photographers/:id"
