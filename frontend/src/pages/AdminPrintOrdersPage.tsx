@@ -16,7 +16,7 @@ import {
   Textarea,
 } from '@/components/ui';
 import { PrintProtectedImage } from '@/components/PrintProtectedImage';
-import { OrderDeadlineBanner } from '@/components/OrderDeadlineBanner';
+import { OrderDeadlineBadge, OrderDeadlineBanner } from '@/components/OrderDeadlineBanner';
 import { getPrintDeadline } from '@/utils/orderDeadline';
 import {
   PRINT_STATUS_LABELS,
@@ -504,7 +504,17 @@ export default function AdminPrintOrdersPage() {
                       </Badge>
                     </td>
                     <td className="px-3 py-3">
-                      <Badge>{order.statusLabel}</Badge>
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge>{order.statusLabel}</Badge>
+                        <OrderDeadlineBadge
+                          deadline={getPrintDeadline(
+                            order.status,
+                            order.shipping?.estimatedDeliveryAt,
+                            order.confirmedAt,
+                            order.createdAt,
+                          )}
+                        />
+                      </div>
                     </td>
                     <td className="px-3 py-3 text-muted-foreground">
                       {order.assignedTo?.name || order.assignedTo?.username || 'Chưa phân công'}

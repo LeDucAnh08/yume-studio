@@ -12,6 +12,8 @@ import {
   rentalError,
   type RentalOrder,
 } from '../services/rentalService';
+import { OrderDeadlineBadge } from '../components/OrderDeadlineBanner';
+import { getRentalDeadline } from '../utils/orderDeadline';
 
 export default function RentalListPage() {
   const [params, setParams] = useSearchParams();
@@ -89,19 +91,29 @@ export default function RentalListPage() {
       key: 'status',
       header: 'Trạng thái',
       className: 'min-w-[160px]',
-      render: (order) => (
-        <Badge
-          variant={
-            ['cancelled', 'rejected', 'expired'].includes(order.status)
-              ? 'destructive'
-              : order.status === 'completed'
-                ? 'success'
-                : 'secondary'
-          }
-        >
-          {rentalLabels[order.status] ?? order.status}
-        </Badge>
-      ),
+      render: (order) => {
+        const deadline = getRentalDeadline(
+          order.status,
+          order.quote?.receiveDate ?? order.requestedReceiveDate,
+          order.quote?.returnDate ?? order.requestedReturnDate,
+        );
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <Badge
+              variant={
+                ['cancelled', 'rejected', 'expired'].includes(order.status)
+                  ? 'destructive'
+                  : order.status === 'completed'
+                    ? 'success'
+                    : 'secondary'
+              }
+            >
+              {rentalLabels[order.status] ?? order.status}
+            </Badge>
+            <OrderDeadlineBadge deadline={deadline} />
+          </div>
+        );
+      },
     },
     {
       key: 'dates',

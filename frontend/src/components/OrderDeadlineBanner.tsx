@@ -38,3 +38,29 @@ export function OrderDeadlineBanner({ deadline }: { deadline: OrderDeadlineStatu
     </div>
   );
 }
+
+export function OrderDeadlineBadge({ deadline }: { deadline: OrderDeadlineStatus | null }) {
+  if (!deadline) return null;
+  const isOverdue = deadline.state === 'overdue';
+  return (
+    <span
+      title={deadline.detail}
+      className={
+        isOverdue
+          ? 'inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700'
+          : 'inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800'
+      }
+    >
+      {isOverdue ? (
+        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+      ) : (
+        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+      )}
+      {isOverdue
+        ? deadline.daysOverdue > 0
+          ? `Quá hạn ${deadline.daysOverdue} ngày`
+          : 'Quá hạn'
+        : 'Đã đến hạn'}
+    </span>
+  );
+}
