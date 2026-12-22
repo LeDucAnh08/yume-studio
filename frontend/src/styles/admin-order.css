@@ -475,3 +475,93 @@
     font-size: 0.73rem;
   }
 }
+
+/* Staff concept order detail: theme-aware panels, matching the yearbook detail. */
+.admin-concept-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: hsl(var(--foreground));
+}
+
+.admin-concept-page .concept-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 20px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  background: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .admin-concept-page .concept-card {
+    padding: 24px;
+  }
+}
+
+.admin-concept-page .concept-card h2,
+.admin-concept-page .admin-order__panel > section > h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.admin-concept-page .admin-order__panel > section:not(.concept-card) {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  background: hsl(var(--card));
+}
+
+.admin-concept-page .admin-order__panel label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.admin-concept-page .concept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-concept-page .concept-card > button,
+.admin-concept-page .concept-card > a {
+  justify-self: start;
+}
+
+.admin-concept-page summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.admin-concept-page .admin-order__panel p,
+.admin-concept-page .admin-order__panel li {
+  font-size: 0.9rem;
+}
+
+.admin-concept-page .admin-order__panel ol,
+.admin-concept-page .admin-order__panel ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-concept-page .admin-order__panel a:not([class]) {
+  color: var(--order-accent);
+}
+
+.admin-concept-page .concept-payments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
