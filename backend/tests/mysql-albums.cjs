@@ -195,3 +195,172 @@ jobTest('real BullMQ dispatch on isolated Redis 6386 completes the durable SQL o
     }finally{if(child.exitCode===null)child.kill();}
   }finally{await worker?.close();redis.disconnect();assert.equal(config.namespace,'studio:mysql:'+db.sqlIdentity().fingerprint);await queue.obliterate({force:true});await jobs.sqlQueue('maintenance').obliterate({force:true});await jobs.sqlQueue('email').obliterate({force:true});await jobs.closeSqlQueues();}
 });
+test('cover accepts only album photos and download-policy is an admin boolean switch, both version-checked',async()=>{
+  // The durable-operation test demotes the admin to a customer to prove revoked actors are rejected; restore it.
+  await db.transaction(u=>u.update('users','id',users.admin.sqlId,{role_id:1}));
+  // Versions are read live because earlier tests leave both albums in changed states.
+  const load=async(service)=>{const r=await call('/'+service+'/'+orders[service]+'/album',users.admin);assert.equal(r.status,200,JSON.stringify(r.body));return r.body.data;};
+
+  // cover (yearbook): only photos of this album, version-checked, crew only.
+  const [first,second]=[source.images[0].id,source.images[1].id];
+  let a=await load('yearbook');assert.ok(a.photos.some(p=>p.driveId===first)&&a.photos.some(p=>p.driveId===second));
+  const before=a.version;
+  a=await command('yearbook','cover',{expectedVersion:before,coverId:second});
+  assert.equal(a.coverId,second);assert.equal(a.version,before+1);
+  assert.equal((await load('yearbook')).coverId,second);
+  await assert.rejects(command('yearbook','cover',{expectedVersion:a.version,coverId:'photo_missing_0001'}),e=>e.status===400);
+  await assert.rejects(command('yearbook','cover',{expectedVersion:before,coverId:first}),e=>e.status===409);
+  await assert.rejects(command('yearbook','cover',{expectedVersion:a.version,coverId:first},undefined,users.owner),e=>e.status===403);
+  a=await load('yearbook');assert.equal(a.coverId,second);assert.equal(a.version,before+1);
+
+  // download-policy (concept: the flag drives guest/ZIP downloads; yearbook albums do not expose it).
+  a=await load('concept');const start=a.version;assert.equal(a.allowDownload,true);
+  a=await command('concept','download-policy',{expectedVersion:start,allowed:false});
+  assert.equal(a.allowDownload,false);assert.equal(a.version,start+1);
+  assert.equal((await load('concept')).allowDownload,false);
+  await assert.rejects(command('concept','download-policy',{expectedVersion:a.version,allowed:'yes'}),e=>e.status===403);
+  await assert.rejects(command('concept','download-policy',{expectedVersion:a.version}),e=>e.status===403);
+  await assert.rejects(command('concept','download-policy',{expectedVersion:a.version,allowed:true},undefined,users.owner),e=>e.status===403);
+  await assert.rejects(command('concept','download-policy',{expectedVersion:start,allowed:true}),e=>e.status===409);
+  assert.equal((await load('concept')).allowDownload,false);
+  a=await command('concept','download-policy',{expectedVersion:a.version,allowed:true});
+  assert.equal(a.allowDownload,true);assert.equal(a.version,start+2);
+});
+test('concept publish/reopen enforce order, album and role gates; reopen voids only pending extra payments',async()=>{
+  // Admin may have been demoted by an earlier test; this test uses its own concept orders so album state is isolated.
+  await db.transaction(u=>u.update('users','id',users.admin.sqlId,{role_id:1}));
+  const conceptId=(await db.readSql(u=>u.one('SELECT concept_id FROM concept_orders WHERE order_id=?',[orders.concept]))).concept_id;
+  const makeOrder=paid=>db.transaction(async u=>{
+    const now=new Date(),later=new Date(+now+3600000);
+    const id=await u.insert('orders',{service_type:'concept',client_id:users.owner.sqlId,created_at:now,updated_at:now});
+    await u.insert('concept_orders',{order_id:id,concept_id:conceptId,snapshot:JSON.stringify({name:'Test concept',retouchQuota:2,extraPhotoPrice:10}),people:1,start_at:now,end_at:later,original_start_at:now,status:'shot',reservation_expires_at:now,wardrobe_status:'pending'});
+    if(paid) await u.insert('payment_requests',{order_id:id,kind:'balance',reference:'balance-'+id,amount:1000,status:'paid',created_at:now});
+    await u.insert('order_crew',{order_id:id,user_id:users.photo.sqlId,role:'photographer',phase:'assigned'});
+    return id;
+  });
+  const run=(id,operation,body,user=users.admin,src)=>executeAlbumCommand('concept',id,user,operation,body,'concept-gate-'+crypto.randomBytes(8).toString('hex'),src);
+  const album=id=>db.readSql(u=>u.one('SELECT * FROM albums WHERE order_id=?',[id]));
+  const setAlbum=(id,values)=>db.transaction(u=>u.execute('UPDATE albums SET '+Object.keys(values).map(k=>k+'=?').join(',')+' WHERE order_id=?',[...Object.values(values),id]));
+  const extra=(id,reference)=>db.readSql(u=>u.one("SELECT status FROM payment_requests WHERE order_id=? AND reference=?",[id,reference]));
+
+  // Order whose balance is not paid: staff can build the album but cannot open selection.
+  const unpaid=await makeOrder(false);
+  let a=await run(unpaid,'sync',{expectedVersion:0},users.admin,source);assert.equal(a.status,'draft');
+  await assert.rejects(run(unpaid,'publish',{expectedVersion:a.version}),e=>e.status===409&&/điều kiện/.test(e.message));
+  assert.equal((await album(unpaid)).status,'draft');
+
+  // Paid order: publish opens selection once; close does not exist for concept albums.
+  const id=await makeOrder(true);
+  a=await run(id,'sync',{expectedVersion:0},users.admin,source);
+  a=await run(id,'publish',{expectedVersion:a.version});assert.equal(a.status,'selecting');
+  await assert.rejects(run(id,'publish',{expectedVersion:a.version}),e=>e.status===409&&/điều kiện/.test(e.message));
+  await assert.rejects(run(id,'close',{expectedVersion:a.version}),e=>e.status===404);
+
+  // reopen gates: status, role, existing delivery, photos.
+  await assert.rejects(run(id,'reopen',{expectedVersion:a.version}),e=>e.status===409&&/điều kiện/.test(e.message));
+  await setAlbum(id,{status:'queued'});
+  await assert.rejects(run(id,'reopen',{expectedVersion:a.version},users.photo),e=>e.status===409&&/điều kiện/.test(e.message));
+  await setAlbum(id,{delivery_version:1});
+  await assert.rejects(run(id,'reopen',{expectedVersion:a.version}),e=>e.status===409&&/điều kiện/.test(e.message));
+  await setAlbum(id,{delivery_version:0});
+  const albumId=(await album(id)).id;
+  await db.transaction(u=>u.execute('UPDATE album_photos SET available=0 WHERE album_id=?',[albumId]));
+  await assert.rejects(run(id,'reopen',{expectedVersion:a.version}),e=>e.status===400&&/ảnh/.test(e.message));
+  await db.transaction(u=>u.execute('UPDATE album_photos SET available=1 WHERE album_id=?',[albumId]));
+  assert.equal((await album(id)).status,'queued');
+
+  // Successful reopen from queued: back to selecting, finalization cleared, only pending extra requests voided.
+  const now=new Date();
+  await db.transaction(async u=>{
+    await u.insert('payment_requests',{order_id:id,kind:'extra',reference:'extra-pending-'+id,amount:50,status:'pending',created_at:now});
+    await u.insert('payment_requests',{order_id:id,kind:'extra',reference:'extra-paid-'+id,amount:60,status:'paid',created_at:now});
+    await u.insert('payment_requests',{order_id:id,kind:'revision',reference:'revision-pending-'+id,amount:70,status:'pending',created_at:now});
+  });
+  await setAlbum(id,{finalized_at:now});
+  const version=(await album(id)).version;
+  a=await run(id,'reopen',{expectedVersion:version});
+  assert.equal(a.status,'selecting');assert.equal(a.version,version+1);
+  assert.equal((await album(id)).finalized_at,null);
+  assert.equal((await extra(id,'extra-pending-'+id)).status,'void');
+  assert.equal((await extra(id,'extra-paid-'+id)).status,'paid');
+  assert.equal((await extra(id,'revision-pending-'+id)).status,'pending');
+
+  // awaiting_extra is also reopenable.
+  await setAlbum(id,{status:'awaiting_extra'});
+  a=await run(id,'reopen',{expectedVersion:a.version});assert.equal(a.status,'selecting');assert.equal(a.version,version+2);
+});
+test('photo operation enforces lock, limit, availability, input and ownership rules for yearbook and concept',async()=>{
+  // Fresh orders keep this test independent from album state left by earlier tests.
+  await db.transaction(u=>u.update('users','id',users.admin.sqlId,{role_id:1}));
+  const packageId=(await db.readSql(u=>u.one('SELECT package_id FROM yearbook_orders WHERE order_id=?',[orders.yearbook]))).package_id;
+  const conceptId=(await db.readSql(u=>u.one('SELECT concept_id FROM concept_orders WHERE order_id=?',[orders.concept]))).concept_id;
+  const makeOrder=service=>db.transaction(async u=>{
+    const now=new Date(),later=new Date(+now+3600000);
+    const id=await u.insert('orders',{service_type:service,client_id:users.owner.sqlId,created_at:now,updated_at:now});
+    if(service==='yearbook') await u.insert('yearbook_orders',{order_id:id,package_id:packageId,package_snapshot:'{}',intake_students_snapshot:'[]',members_count:2,requested_start_at:now,requested_end_at:later,location:'Test',intake_status:'approved',lifecycle:'editing',delivery_version:0});
+    else {
+      await u.insert('concept_orders',{order_id:id,concept_id:conceptId,snapshot:JSON.stringify({name:'Test concept',retouchQuota:2,extraPhotoPrice:10}),people:1,start_at:now,end_at:later,original_start_at:now,status:'shot',reservation_expires_at:now,wardrobe_status:'pending'});
+      await u.insert('payment_requests',{order_id:id,kind:'balance',reference:'balance-'+id,amount:1000,status:'paid',created_at:now});
+    }
+    await u.insert('order_crew',{order_id:id,user_id:users.photo.sqlId,role:'photographer',phase:'assigned'});
+    return id;
+  });
+  const run=(service,id,operation,body,user=users.admin,src)=>executeAlbumCommand(service,id,user,operation,body,'photo-gate-'+crypto.randomBytes(8).toString('hex'),src);
+  const album=id=>db.readSql(u=>u.one('SELECT * FROM albums WHERE order_id=?',[id]));
+  const photoRow=(albumId,driveId)=>db.readSql(u=>u.one('SELECT * FROM album_photos WHERE album_id=? AND drive_id=?',[albumId,driveId]));
+  const setPhoto=(photoId,values)=>db.transaction(u=>u.execute('UPDATE album_photos SET '+Object.keys(values).map(k=>k+'=?').join(',')+' WHERE id=?',[...Object.values(values),photoId]));
+  const locked=e=>e.status===409&&/khóa/.test(e.message);
+  const [driveA,driveB]=[source.images[0].id,source.images[1].id];
+
+  // ---- yearbook: limit 1 ----
+  const y=await makeOrder('yearbook');
+  let a=await run('yearbook',y,'configure',{title:'Photo gates',limit:1,folders:['test'],expectedVersion:0},users.admin,source);
+  const yAlbum=(await album(y)).id,yA=a.photos.find(p=>p.driveId===driveA).id,yB=a.photos.find(p=>p.driveId===driveB).id;
+  const yv=async()=>(await album(y)).version;
+  const ypick=async(photoId,body,user=users.owner)=>run('yearbook',y,'photo',{expectedVersion:await yv(),photoId,...body},user);
+  await assert.rejects(ypick(yA,{selected:true}),locked);                       // draft album: selection not open yet
+  await run('yearbook',y,'publish',{expectedVersion:await yv()});
+  await ypick(yA,{selected:true,note:'first'});
+  assert.equal((await photoRow(yAlbum,driveA)).selected,1);assert.equal((await photoRow(yAlbum,driveA)).note,'first');
+  await assert.rejects(ypick(yB,{selected:true}),e=>e.status===409&&/đủ số ảnh/.test(e.message)); // limit 1 reached
+  assert.equal((await photoRow(yAlbum,driveB)).selected,0);
+  await ypick(yB,{note:'note only'});                                           // note without selection change is allowed
+  assert.equal((await photoRow(yAlbum,driveB)).note,'note only');assert.equal((await photoRow(yAlbum,driveB)).selected,0);
+  await ypick(yA,{selected:false});await ypick(yB,{selected:true});               // freeing the slot allows another photo
+  assert.equal((await photoRow(yAlbum,driveB)).selected,1);
+  await assert.rejects(ypick(yA,{selected:'yes'}),e=>e.status===400);           // selected must be boolean
+  await assert.rejects(ypick('999999999',{selected:true}),e=>e.status===404);   // unknown photo
+  await assert.rejects(ypick(yA,{selected:true},users.other),e=>e.status===404); // not the order owner
+  await setPhoto((await photoRow(yAlbum,driveA)).id,{available:0});
+  await assert.rejects(ypick(yA,{selected:true}),e=>e.status===409&&/khả dụng/.test(e.message)); // source vanished
+  await ypick(yA,{selected:false});                                             // but it can still be unselected
+  await setPhoto((await photoRow(yAlbum,driveA)).id,{available:1});
+  await setPhoto((await photoRow(yAlbum,driveA)).id,{version:1});
+  await assert.rejects(ypick(yA,{note:'late'}),e=>e.status===409&&/toàn album/.test(e.message)); // delivery photos take album-wide feedback only
+  await setPhoto((await photoRow(yAlbum,driveA)).id,{version:-1});
+  await assert.rejects(ypick(yA,{selected:true}),e=>e.status===404);           // hidden retouch draft
+  await setPhoto((await photoRow(yAlbum,driveA)).id,{version:0});
+  await db.transaction(u=>u.update('yearbook_orders','order_id',y,{lifecycle:'delivered'}));
+  await assert.rejects(ypick(yA,{selected:true}),locked);                       // order no longer in editing
+  await db.transaction(u=>u.update('yearbook_orders','order_id',y,{lifecycle:'editing'}));
+  await assert.rejects(ypick(yA,{selected:true,note:'again'}),e=>e.status===409&&/đủ số ảnh/.test(e.message)); // yB still holds the only slot
+  assert.equal((await photoRow(yAlbum,driveB)).selected,1);
+
+  // ---- concept: no selection limit; only the selecting phase is writable ----
+  const c=await makeOrder('concept');
+  a=await run('concept',c,'sync',{expectedVersion:0},users.admin,source);
+  const cAlbum=(await album(c)).id,cA=a.photos.find(p=>p.driveId===driveA).id,cB=a.photos.find(p=>p.driveId===driveB).id;
+  const cv=async()=>(await album(c)).version;
+  const cpick=async(photoId,body,user=users.owner)=>run('concept',c,'photo',{expectedVersion:await cv(),photoId,...body},user);
+  await assert.rejects(cpick(cA,{selected:true}),locked); // draft album: selection not open yet
+  await run('concept',c,'publish',{expectedVersion:await cv()});
+  await cpick(cA,{selected:true});await cpick(cB,{selected:true,note:'both ok'});
+  assert.equal((await photoRow(cAlbum,driveA)).selected,1);assert.equal((await photoRow(cAlbum,driveB)).selected,1);
+  await assert.rejects(cpick(cA,{selected:null}),e=>e.status===400);
+  await setPhoto((await photoRow(cAlbum,driveB)).id,{version:2});
+  await assert.rejects(cpick(cB,{note:'x'}),e=>e.status===409&&/bản bàn giao mới nhất/.test(e.message));
+  await setPhoto((await photoRow(cAlbum,driveB)).id,{version:0});
+  await db.transaction(u=>u.execute("UPDATE albums SET status='queued' WHERE id=?",[cAlbum]));
+  await assert.rejects(cpick(cA,{selected:false}),locked);                      // selection already finalized
+  assert.equal((await photoRow(cAlbum,driveA)).selected,1);
+});
