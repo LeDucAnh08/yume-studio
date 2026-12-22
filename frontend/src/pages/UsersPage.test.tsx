@@ -76,3 +76,38 @@ describe('UsersPage deletion', () => {
     );
   });
 });
+
+describe('UsersPage filters', () => {
+  const people = [
+    { _id: 'a', username: 'admin.one', roles: [1], isActive: true },
+    { _id: 'b', username: 'sale.one', roles: [7], isActive: true },
+    { _id: 'c', username: 'photo.locked', roles: [3], isActive: false },
+    { _id: 'd', username: 'khach.one', roles: [6], isActive: true },
+  ];
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.getAll.mockResolvedValue(people);
+  });
+
+  it('filters by role and status and can clear the filters', async () => {
+    renderPage();
+    await screen.findByText('admin.one');
+    expect(screen.getByRole('status')).toHaveTextContent('4 / 4 tài khoản');
+
+    fireEvent.change(screen.getByLabelText('Lọc theo vai trò'), { target: { value: 'sale' } });
+    expect(screen.getByText('sale.one')).toBeInTheDocument();
+    expect(screen.queryByText('admin.one')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Lọc theo vai trò'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Lọc theo trạng thái'), { target: { value: 'locked' } });
+    expect(screen.getByText('photo.locked')).toBeInTheDocument();
+    expect(screen.queryByText('khach.one')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 / 4 tài khoản');
+
+    fireEvent.change(screen.getByLabelText('Lọc theo vai trò'), { target: { value: 'admin' } });
+    expect(screen.getByText('Không có tài khoản phù hợp bộ lọc')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }));
+    expect(screen.getAllByRole('row')).toHaveLength(5);
+  });
+});

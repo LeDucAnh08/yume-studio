@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Plus } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -21,6 +21,17 @@ import {
   PageHeader,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+const ROLE_FILTERS: Array<{ value: string; label: string; roles: UserRole[] }> = [
+  { value: 'admin', label: 'Admin', roles: [0, 1] },
+  { value: 'sale', label: 'Sale', roles: [7] },
+  { value: 'photographer', label: 'Thợ chụp ảnh', roles: [3] },
+  { value: 'customer', label: 'Khách hàng', roles: [6] },
+];
+const STATUS_FILTERS = [
+  { value: 'active', label: 'Hoạt động' },
+  { value: 'locked', label: 'Đã khoá' },
+];
+
 interface FormValues {
   username: string;
   name?: string;
@@ -32,6 +43,31 @@ const UsersPage = () => {
   const { user: me, updateUser } = useAuth();
   const dispatch = useAppDispatch();
   const { list: users } = useAppSelector((s) => s.users);
+  const [params, setParams] = useSearchParams();
+  const roleFilter = ROLE_FILTERS.some((o) => o.value === params.get('role'))
+    ? (params.get('role') as string)
+    : '';
+  const statusFilter = STATUS_FILTERS.some((o) => o.value === params.get('status'))
+    ? (params.get('status') as string)
+    : '';
+  const updateFilter = (key: 'role' | 'status', value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  const filteredUsers = useMemo(() => {
+    const roles = ROLE_FILTERS.find((o) => o.value === roleFilter)?.roles;
+    return users.filter(
+      (u) =>
+        (!roles || (u.roles ?? []).some((r) => roles.includes(r))) &&
+        (!statusFilter || u.isActive === (statusFilter === 'active')),
+    );
+  }, [users, roleFilter, statusFilter]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -208,8 +244,54 @@ const UsersPage = () => {
         }
       />
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Lọc theo vai trò"
+          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          value={roleFilter}
+          onChange={(e) => updateFilter('role', e.target.value)}
+        >
+          <option value="">Tất cả vai trò</option>
+          {ROLE_FILTERS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Lọc theo trạng thái"
+          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          value={statusFilter}
+          onChange={(e) => updateFilter('status', e.target.value)}
+        >
+          <option value="">Tất cả trạng thái</option>
+          {STATUS_FILTERS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {(roleFilter || statusFilter) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setParams(new URLSearchParams(), { replace: true })}
+          >
+            Xoá bộ lọc
+          </Button>
+        )}
+        <span className="text-sm text-muted-foreground" role="status">
+          {filteredUsers.length} / {users.length} tài khoản
+        </span>
+      </div>
+
       <div className="min-w-0">
-        <DataTable<User> data={users} keyExtractor={(u) => u._id} columns={columns} />
+        <DataTable<User>
+          data={filteredUsers}
+          keyExtractor={(u) => u._id}
+          columns={columns}
+          emptyTitle={users.length ? 'Không có tài khoản phù hợp bộ lọc' : undefined}
+        />
       </div>
 
       <Modal
