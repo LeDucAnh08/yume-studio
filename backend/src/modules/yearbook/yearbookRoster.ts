@@ -23,6 +23,7 @@ import {
   yearbookRoster,
   type YearbookRow,
 } from './yearbook.repository';
+import { autoAllocatePackageCostumes } from './yearbookCostumePlan';
 
 export { defaultSuperadminUser, updateYearbookClassCounts };
 
@@ -250,6 +251,9 @@ export async function replaceYearbookRoster(
       });
   }
   await updateYearbookClassCounts(unit, row);
+  if (row.lifecycle === 'confirmed') {
+    await autoAllocatePackageCostumes(unit, row);
+  }
 }
 
 /** Lưu thông tin học sinh tự nộp qua public link, kiểm tra idempotency theo requestId/fingerprint và giới hạn sĩ số. */
@@ -303,5 +307,8 @@ export async function submitYearbookMember(unit: SqlUnit, row: YearbookRow, inpu
     updated_at: new Date(),
   });
   await updateYearbookClassCounts(unit, row);
+  if (row.lifecycle === 'confirmed') {
+    await autoAllocatePackageCostumes(unit, row);
+  }
   return true;
 }

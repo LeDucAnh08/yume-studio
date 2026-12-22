@@ -1,4 +1,6 @@
 import { AdminRentalOrder } from '../components/AdminRentalOrder';
+import { OrderDeadlineBanner } from '../components/OrderDeadlineBanner';
+import { getRentalDeadline } from '../utils/orderDeadline';
 import { RentalOrderProgress } from '../components/customer/RentalOrderProgress';
 import { RentalDepositCheckout } from '../components/customer/RentalDepositCheckout';
 import { CustomerOrderProfile } from '../components/customer/CustomerOrderProfile';
@@ -1734,6 +1736,11 @@ export default function RentalDetailPage() {
                 : ['cancelled', 'rejected', 'expired'].includes(order.status)
                   ? 'Yêu cầu đã kết thúc. Xem thông tin và các khoản tiền liên quan bên dưới.'
                   : 'Theo dõi phản hồi và các bước tiếp theo của studio trong hồ sơ.';
+    const rentalDeadline = getRentalDeadline(
+      order.status,
+      quote?.receiveDate ?? order.requestedReceiveDate,
+      quote?.returnDate ?? order.requestedReturnDate,
+    );
     return (
       <CustomerOrderProfile
         title="Đơn thuê trang phục"
@@ -1742,7 +1749,12 @@ export default function RentalDetailPage() {
         backTo={customerBackPath}
         busy={busy}
         onReload={() => void load()}
-        progress={<RentalOrderProgress order={order} />}
+        progress={
+          <>
+            <OrderDeadlineBanner deadline={rentalDeadline} />
+            <RentalOrderProgress order={order} />
+          </>
+        }
         facts={[
           {
             label: quote ? 'Ngày nhận đồ' : 'Ngày nhận dự kiến',
@@ -1815,6 +1827,13 @@ export default function RentalDetailPage() {
       </div>
       {adminWorkspace ? (
         <>
+          <OrderDeadlineBanner
+            deadline={getRentalDeadline(
+              order.status,
+              quote?.receiveDate ?? order.requestedReceiveDate,
+              quote?.returnDate ?? order.requestedReturnDate,
+            )}
+          />
           {reservationNotice}
           {errorNotice}
           <AdminRentalOrder

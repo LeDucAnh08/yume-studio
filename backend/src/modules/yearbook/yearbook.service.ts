@@ -21,6 +21,7 @@ import {
   yearbookNotificationDto,
   yearbookStageSql,
 } from './yearbook.dto';
+import { listOrderDeadlineNotifications } from './orderDeadlineNotifications';
 import {
   allowedYearbookCostumes,
   externalOrderId,
@@ -420,7 +421,10 @@ export async function listYearbookNotifications(user: SqlActor) {
   const admin = isOperator(user);
   return readSql(async (unit) => {
     const { events, bookingIds } = await findYearbookNotifications(unit, admin, user.sqlId);
-    return yearbookNotificationDto(events, bookingIds, user);
+    const base = yearbookNotificationDto(events, bookingIds, user);
+    if (!admin) return base;
+    const deadlineAlerts = await listOrderDeadlineNotifications(unit, user);
+    return [...deadlineAlerts, ...base];
   });
 }
 

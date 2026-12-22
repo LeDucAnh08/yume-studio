@@ -12,6 +12,8 @@ import { useShootWindowRefresh } from '../components/customer/useShootWindowRefr
 import PhotographerOrdersPage from './PhotographerOrdersPage';
 import { isPersonalPhotographer } from '../utils/staffRole';
 import { shootOrdersService, type ShootOrderSummary } from '../services/shootOrdersService';
+import { OrderDeadlineBadge } from '../components/OrderDeadlineBanner';
+import { getConceptDeadline, getYearbookDeadline } from '../utils/orderDeadline';
 
 const money = (amount: number) => amount.toLocaleString('vi-VN') + ' đ';
 const progressLabels: Record<string, string> = {
@@ -131,25 +133,44 @@ function StaffBookingWorkflowListPage() {
       key: 'status',
       header: 'Trạng thái',
       className: 'min-w-[150px]',
-      render: (item) => (
-        <Badge
-          variant={
-            ['cancelled', 'rejected'].includes(item.bookingStatus)
-              ? 'destructive'
-              : item.bookingStatus === 'pending'
-                ? 'warning'
-                : 'secondary'
-          }
-        >
-          {bookingOrderStatusLabel(
-            item.bookingStatus,
-            item.lifecycle,
-            item.orderStage,
-            item.shootWindow,
-            now,
-          )}
-        </Badge>
-      ),
+      render: (item) => {
+        const deadline =
+          item.service === 'concept'
+            ? getConceptDeadline(
+                item.lifecycle,
+                item.shootWindow?.startAt ?? item.shootDate,
+                item.shootWindow?.endAt ?? item.shootDate,
+                now,
+              )
+            : getYearbookDeadline(
+                item.lifecycle,
+                item.shootWindow?.startAt ?? item.shootDate,
+                undefined,
+                now,
+              );
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <Badge
+              variant={
+                ['cancelled', 'rejected'].includes(item.bookingStatus)
+                  ? 'destructive'
+                  : item.bookingStatus === 'pending'
+                    ? 'warning'
+                    : 'secondary'
+              }
+            >
+              {bookingOrderStatusLabel(
+                item.bookingStatus,
+                item.lifecycle,
+                item.orderStage,
+                item.shootWindow,
+                now,
+              )}
+            </Badge>
+            <OrderDeadlineBadge deadline={deadline} />
+          </div>
+        );
+      },
     },
     {
       key: 'photographer',

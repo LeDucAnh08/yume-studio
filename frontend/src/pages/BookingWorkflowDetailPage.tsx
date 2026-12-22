@@ -10,7 +10,15 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  GraduationCap,
+  MessageSquareText,
+  Package,
+  Phone,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { bookingDraftFromOrder, writeBookingDraft } from '../services/bookingDraft';
 import { toast } from 'react-toastify';
 import {
@@ -47,6 +55,8 @@ import {
   createWorkflowRequestId,
 } from '../services/bookingWorkflowService';
 import { AdminYearbookOrder } from '../components/AdminYearbookOrder';
+import { OrderDeadlineBanner } from '../components/OrderDeadlineBanner';
+import { getYearbookDeadline } from '../utils/orderDeadline';
 import { PhotographerOrder } from '../components/PhotographerOrder';
 import { PhotographerDeliveryWorkspace } from '../components/PhotographerDeliveryWorkspace';
 import { isPersonalPhotographer } from '../utils/staffRole';
@@ -809,13 +819,6 @@ export default function BookingWorkflowDetailPage({
     setMemberDraft((current) =>
       current.map((member, row) => (row === index ? { ...member, ...patch } : member)),
     );
-  };
-  const setMemberCostumeSize = (index: number, costumeId: string, size: string) => {
-    const member = memberDraft[index];
-    if (!member) return;
-    const costumeSizes = member.costumeSizes.filter((item) => item.costumeId !== costumeId);
-    if (size) costumeSizes.push({ costumeId, size });
-    updateMember(index, { costumeSizes });
   };
   const updateAllocation = (index: number, patch: Partial<AllocationInput>) => {
     setAllocationRows((current) =>
@@ -2056,6 +2059,128 @@ export default function BookingWorkflowDetailPage({
                   : 'Chưa giữ lịch'}
             </span>
           </div>
+          {!customer && workflow.costumeAllocationPlan && (
+            <div className="space-y-3 rounded-xl border bg-background p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">Phân bổ trang phục tự động theo gói chụp</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Tổng cần: <strong>{workflow.costumeAllocationPlan.totalNeeded}</strong> bộ · Tự
+                    phân bổ từ kho:{' '}
+                    <strong>{workflow.costumeAllocationPlan.totalAllocated}</strong> bộ · Thiếu:{' '}
+                    <strong
+                      className={
+                        workflow.costumeAllocationPlan.totalShortage > 0 &&
+                        !workflow.costumeAllocationPlan.shortageResolved
+                          ? 'text-destructive'
+                          : 'text-emerald-700'
+                      }
+                    >
+                      {workflow.costumeAllocationPlan.totalShortage}
+                    </strong>{' '}
+                    bộ
+                  </p>
+                </div>
+                {workflow.costumeAllocationPlan.totalShortage === 0 && (
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
+                    Kho đủ trang phục
+                  </span>
+                )}
+              </div>
+
+              {workflow.costumeAllocationPlan.totalShortage > 0 &&
+                !workflow.costumeAllocationPlan.shortageResolved && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        Cảnh báo thiếu {workflow.costumeAllocationPlan.totalShortage} bộ trang phục
+                        trong kho
+                      </p>
+                      <p className="text-xs text-amber-900">
+                        Tồn kho hiện không đủ cho danh sách thành viên lớp. Admin vui lòng thuê
+                        ngoài các mẫu/size thiếu bên dưới, sau đó bấm xác nhận khi đã chuẩn bị xong.
+                      </p>
+                    </div>
+                    {isAdmin &&
+                      ['confirmed', 'shooting'].includes(workflow.lifecycle) && (
+                        <Button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void runAction('costumes.shortage.resolve', {})}
+                        >
+                          Đã chuẩn bị đồ thiếu
+                        </Button>
+                      )}
+                  </div>
+                )}
+
+              {workflow.costumeAllocationPlan.totalShortage > 0 &&
+                workflow.costumeAllocationPlan.shortageResolved && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
+                  >
+                    <strong>✓ Đã chuẩn bị đồ thiếu</strong> — Admin đã xác nhận chuẩn bị đủ{' '}
+                    {workflow.costumeAllocationPlan.totalShortage} bộ trang phục thuê ngoài
+                    {workflow.costumeAllocationPlan.shortageResolvedAt
+                      ? ` lúc ${formatDateTime(workflow.costumeAllocationPlan.shortageResolvedAt)}`
+                      : ''}
+                    .
+                  </div>
+                )}
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Trang phục</th>
+                      <th className="py-2 pr-3 font-medium">Loại</th>
+                      <th className="py-2 pr-3 font-medium">Size</th>
+                      <th className="py-2 pr-3 text-right font-medium">Cần</th>
+                      <th className="py-2 pr-3 text-right font-medium">Kho khả dụng</th>
+                      <th className="py-2 pr-3 text-right font-medium">Tự phân bổ</th>
+                      <th className="py-2 text-right font-medium">Thiếu (thuê ngoài)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workflow.costumeAllocationPlan.items.map((item) => (
+                      <tr
+                        key={`${item.costumeId}-${item.size}`}
+                        className="border-b last:border-b-0"
+                      >
+                        <td className="py-2 pr-3 font-medium">{item.costumeName}</td>
+                        <td className="py-2 pr-3 text-muted-foreground">{item.typeName || '—'}</td>
+                        <td className="py-2 pr-3">{item.size}</td>
+                        <td className="py-2 pr-3 text-right">{item.needed}</td>
+                        <td className="py-2 pr-3 text-right">{item.available}</td>
+                        <td className="py-2 pr-3 text-right">{item.allocated}</td>
+                        <td className="py-2 text-right font-semibold">
+                          {item.shortage > 0 ? (
+                            <span
+                              className={
+                                workflow.costumeAllocationPlan?.shortageResolved
+                                  ? 'text-emerald-700'
+                                  : 'text-destructive'
+                              }
+                            >
+                              {workflow.costumeAllocationPlan?.shortageResolved
+                                ? `${item.shortage} (đã chuẩn bị)`
+                                : `Thiếu ${item.shortage}`}
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700">Đủ</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {canEditMembers && (
             <div
               className={
@@ -2116,11 +2241,6 @@ export default function BookingWorkflowDetailPage({
                         <th scope="col">Cân nặng (kg)</th>
                         <th scope="col">Size quần</th>
                         <th scope="col">Size áo</th>
-                        {workflow.allowedCostumes.map((costume) => (
-                          <th scope="col" key={costume.costumeId}>
-                            Size · {costume.name}
-                          </th>
-                        ))}
                         <th scope="col">Thao tác</th>
                       </tr>
                     </thead>
@@ -2207,30 +2327,6 @@ export default function BookingWorkflowDetailPage({
                               }
                             />
                           </td>
-                          {workflow.allowedCostumes.map((costume) => (
-                            <td key={costume.costumeId}>
-                              <OrderSelect
-                                aria-label={`Size · ${costume.name} học sinh ${index + 1}`}
-                                className="min-h-11 w-full rounded-lg border bg-background px-3"
-                                value={
-                                  member.costumeSizes.find(
-                                    (item) => item.costumeId === costume.costumeId,
-                                  )?.size ?? ''
-                                }
-                                onChange={(event) =>
-                                  setMemberCostumeSize(index, costume.costumeId, event.target.value)
-                                }
-                              >
-                                <option value="">Chưa chọn</option>
-                                {costume.sizes.map((size) => (
-                                  <option key={size} value={size}>
-                                    {size}
-                                  </option>
-                                ))}
-                              </OrderSelect>
-                            </td>
-                          ))}
-
                           <td>
                             <Button
                               type="button"
@@ -2288,11 +2384,6 @@ export default function BookingWorkflowDetailPage({
                     <th scope="col">Size quần</th>
                     <th scope="col">Size áo</th>
                     {adminWorkspace && <th scope="col">Ghi chú</th>}
-                    {workflow.allowedCostumes.map((costume) => (
-                      <th scope="col" key={costume.costumeId}>
-                        Size · {costume.name}
-                      </th>
-                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -2315,12 +2406,6 @@ export default function BookingWorkflowDetailPage({
                       <td>{member.pantsSize || '—'}</td>
                       <td>{member.shirtSize || '—'}</td>
                       {adminWorkspace && <td>{member.notes || '—'}</td>}
-                      {workflow.allowedCostumes.map((costume) => (
-                        <td key={costume.costumeId}>
-                          {member.costumeSizes.find((size) => size.costumeId === costume.costumeId)
-                            ?.size || '—'}
-                        </td>
-                      ))}
                     </tr>
                   ))}
                 </tbody>
@@ -2976,24 +3061,53 @@ export default function BookingWorkflowDetailPage({
           events={timeline.filter((event) => !event.action.startsWith('payment'))}
           scheduleDetails={
             <>
-              <section className="admin-order__card space-y-3">
-                <h2>Thông tin lớp</h2>
-                <p>
-                  {booking.packageName} · {booking.members} thành viên
-                </p>
-                {booking.contactName && <p>Người liên hệ · {booking.contactName}</p>}
-                {booking.phone && (
-                  <p>
-                    Điện thoại · <a href={`tel:${booking.phone}`}>{booking.phone}</a>
-                  </p>
-                )}
+              <section className="admin-order__card admin-order__class-info">
+                <h2>
+                  <GraduationCap size={21} aria-hidden="true" /> Thông tin lớp
+                </h2>
+                <dl className="admin-order__facts">
+                  <div>
+                    <dt>
+                      <Package size={17} aria-hidden="true" /> Gói dịch vụ
+                    </dt>
+                    <dd>{booking.packageName}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <Users size={17} aria-hidden="true" /> Quy mô
+                    </dt>
+                    <dd>{booking.members} thành viên</dd>
+                  </div>
+                  {booking.contactName && (
+                    <div>
+                      <dt>
+                        <UserRound size={17} aria-hidden="true" /> Người liên hệ
+                      </dt>
+                      <dd>{booking.contactName}</dd>
+                    </div>
+                  )}
+                  {booking.phone && (
+                    <div>
+                      <dt>
+                        <Phone size={17} aria-hidden="true" /> Điện thoại
+                      </dt>
+                      <dd>
+                        <a href={`tel:${booking.phone}`}>{booking.phone}</a>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
                 {(booking.note || legacyBooking?.note) && (
-                  <div className="border-t pt-3">
-                    <h3 className="font-semibold">Yêu cầu của lớp</h3>
-                    <p className="whitespace-pre-wrap">{booking.note || legacyBooking?.note}</p>
+                  <div className="admin-order__request">
+                    <h3>
+                      <MessageSquareText size={17} aria-hidden="true" /> Yêu cầu của lớp
+                    </h3>
+                    <p>{booking.note || legacyBooking?.note}</p>
                   </div>
                 )}
-                {terminal && booking.cancellationReason && <p>{booking.cancellationReason}</p>}
+                {terminal && booking.cancellationReason && (
+                  <p className="admin-order__note">{booking.cancellationReason}</p>
+                )}
               </section>
               {photographerSchedule}
               {!!workflow.resources?.costumes.length && crewPanel}
@@ -3037,6 +3151,16 @@ export default function BookingWorkflowDetailPage({
     );
   }
 
+  const yearbookDeadline = getYearbookDeadline(
+    workflow.lifecycle,
+    workflow.resources?.scheduleDetails?.shootDate ??
+      workflow.shootWindow?.startAt ??
+      workflow.quote?.proposedSchedule?.shootDate ??
+      booking.startAt,
+    workflow.quote?.delivery?.targetDate,
+    now,
+  );
+
   if (customer && isClient) {
     const schedule = workflow.resources?.scheduleDetails;
     return (
@@ -3054,7 +3178,12 @@ export default function BookingWorkflowDetailPage({
         backState={backState}
         busy={busy !== ''}
         onReload={() => void load()}
-        progress={<BookingOrderProgress record={record!} />}
+        progress={
+          <>
+            <OrderDeadlineBanner deadline={yearbookDeadline} />
+            <BookingOrderProgress record={record!} />
+          </>
+        }
         facts={[
           {
             label: schedule
@@ -3198,7 +3327,9 @@ export default function BookingWorkflowDetailPage({
       )}
 
       {adminWorkspace ? (
-        <AdminYearbookOrder
+        <>
+          <OrderDeadlineBanner deadline={yearbookDeadline} />
+          <AdminYearbookOrder
           record={record}
           tab={adminTab.orderId === booking._id ? adminTab.value : 'overview'}
           onTabChange={(value) => setAdminTab({ orderId: booking._id, value })}
@@ -3236,6 +3367,7 @@ export default function BookingWorkflowDetailPage({
             history: historyPanel,
           }}
         />
+        </>
       ) : (
         <>
           <header

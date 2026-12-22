@@ -114,8 +114,12 @@
   border-radius: 6px;
   min-height: 44px;
   width: 100%;
-  background: white;
+  /* background-color only: the shorthand would drop or tile the global select arrow. */
+  background-color: white;
   color: #222;
+}
+.concept-workspace select:not([multiple]) {
+  padding-right: 2.5rem;
 }
 .concept-workspace textarea {
   min-height: 100px;

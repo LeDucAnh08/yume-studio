@@ -664,6 +664,22 @@ export async function runYearbookAction(
         );
         break;
       }
+      case 'costumes.shortage.resolve': {
+        admin();
+        requireState(
+          ['confirmed', 'shooting'].includes(String(row.lifecycle || '')),
+          'Chỉ xác nhận chuẩn bị đồ thiếu khi đơn đã chốt lịch trước khi hoàn tất chụp.',
+        );
+        await yearbookEvent(
+          unit,
+          row,
+          'costumes.shortage.resolved',
+          'Admin đã xác nhận chuẩn bị đủ trang phục thiếu (thuê ngoài).',
+          'admin',
+          user,
+        );
+        break;
+      }
       case 'progress.update': {
         const allowed: Record<string, string[]> = {
           confirmed: ['shooting'],

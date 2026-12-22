@@ -102,7 +102,11 @@
   padding: 10px;
   font: inherit;
   color: var(--album-ink);
-  background: white;
+  /* background-color only: the shorthand would drop or tile the global select arrow. */
+  background-color: white;
+}
+.album-page select:not([multiple]) {
+  padding-right: 2.5rem;
 }
 .album-page input[type='checkbox'] {
   width: 16px;

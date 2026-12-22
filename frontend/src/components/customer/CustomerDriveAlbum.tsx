@@ -562,51 +562,44 @@ function CustomerDriveAlbumPanel({
         </div>
         {navigation}
         {!viewing && !confirm && messages}
-        <div className="customer-drive-album__toolbar">
-          <div className="customer-drive-album__filters" role="group" aria-label="Lọc ảnh">
-            <button type="button" aria-pressed={!annotatedOnly} onClick={() => filterPhotos(false)}>
-              Tất cả ({photos.length})
-            </button>
+        {(original || (!original && !embedded && versions.length > 1)) && (
+          <div className="customer-drive-album__toolbar">
             {original && (
-              <button type="button" aria-pressed={annotatedOnly} onClick={() => filterPhotos(true)}>
-                Có yêu cầu ({matchingCount})
-              </button>
-            )}
-          </div>
-          <div className="customer-drive-album__tools">
-            {!!panelFolders.length && (
-              <CustomerSelect
-                aria-label="Thư mục"
-                value={folder}
-                onChange={(event) => {
-                  setFolder(event.target.value);
-                  setShown(pageSize);
-                }}
-              >
-                <option value="">Tất cả thư mục</option>
-                {panelFolders.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </CustomerSelect>
+              <div className="customer-drive-album__filters" role="group" aria-label="Lọc ảnh">
+                <button
+                  type="button"
+                  aria-pressed={!annotatedOnly}
+                  onClick={() => filterPhotos(false)}
+                >
+                  Tất cả ({photos.length})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={annotatedOnly}
+                  onClick={() => filterPhotos(true)}
+                >
+                  Có yêu cầu ({matchingCount})
+                </button>
+              </div>
             )}
             {!original && !embedded && versions.length > 1 && (
-              <CustomerSelect
-                aria-label="Phiên bản ảnh đã chỉnh"
-                value={version}
-                onChange={(event) => onVersionChange(Number(event.target.value))}
-              >
-                {versions.map((item) => (
-                  <option key={item} value={item}>
-                    Bản {item}
-                    {item === latest ? ' · Mới nhất' : ''}
-                  </option>
-                ))}
-              </CustomerSelect>
+              <div className="customer-drive-album__tools">
+                <CustomerSelect
+                  aria-label="Phiên bản ảnh đã chỉnh"
+                  value={version}
+                  onChange={(event) => onVersionChange(Number(event.target.value))}
+                >
+                  {versions.map((item) => (
+                    <option key={item} value={item}>
+                      Bản {item}
+                      {item === latest ? ' · Mới nhất' : ''}
+                    </option>
+                  ))}
+                </CustomerSelect>
+              </div>
             )}
           </div>
-        </div>
+        )}
         {!!panelFolders.length && (
           <div className="customer-drive-album__folder-pills" role="group" aria-label="Chọn thư mục ảnh">
             <button

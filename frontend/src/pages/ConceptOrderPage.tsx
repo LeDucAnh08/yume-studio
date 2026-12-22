@@ -44,6 +44,8 @@ import {
 import '../styles/customer-orders.css';
 import '../styles/concept-order-detail.css';
 import { AdminConceptOrder } from '../components/AdminConceptOrder';
+import { OrderDeadlineBanner } from '../components/OrderDeadlineBanner';
+import { getConceptDeadline } from '../utils/orderDeadline';
 
 export default function ConceptOrderPage() {
   const customer = useCustomerAppearance();
@@ -1006,6 +1008,8 @@ export default function ConceptOrderPage() {
     </section>
   );
 
+  const conceptDeadline = getConceptDeadline(order.status, order.startAt, order.endAt, now);
+
   return (
     <CustomerOrderProfile
       active={customer}
@@ -1020,7 +1024,12 @@ export default function ConceptOrderPage() {
       backTo={order.isOwner ? ordersPath : staffOrdersPath}
       busy={busy}
       onReload={() => load().catch((e) => setError(conceptError(e)))}
-      progress={<ConceptOrderProgress order={order} />}
+      progress={
+        <>
+          <OrderDeadlineBanner deadline={conceptDeadline} />
+          <ConceptOrderProgress order={order} />
+        </>
+      }
       facts={[
         { label: 'Thời gian chụp', value: vnTime(order.startAt) },
         { label: 'Kết thúc', value: vnTime(order.endAt) },
@@ -1096,6 +1105,7 @@ export default function ConceptOrderPage() {
           {error}
         </p>
       )}
+      {!customer && <OrderDeadlineBanner deadline={conceptDeadline} />}
       {customer && (
         <section className="customer-order-surface">
           <h2>Chi tiết gói chụp</h2>

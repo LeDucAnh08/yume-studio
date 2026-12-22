@@ -388,10 +388,11 @@
 
 .photographer-delivery__version select {
   max-width: 100%;
-  padding: 6px 8px;
+  padding: 6px 2.5rem 6px 8px;
   border: 1px solid hsl(var(--border));
   border-radius: 6px;
-  background: hsl(var(--background));
+  /* background-color only: the shorthand would reset the global select arrow's repeat/size/position and tile it. */
+  background-color: hsl(var(--background));
 }
 
 .photographer-delivery__version-row .delivery-thumbnail {
