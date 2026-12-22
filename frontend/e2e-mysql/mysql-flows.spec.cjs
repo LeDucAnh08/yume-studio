@@ -36,6 +36,7 @@ test.describe('MySQL full-stack E2E flows', () => {
     await page.goto('/register');
     await page.getByLabel('Họ tên').fill('Khách E2E MySQL');
     await page.getByLabel('Tên đăng nhập').fill(username);
+    await page.getByLabel('Email nhận thông báo', { exact: true }).fill(`${username}@example.test`);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
     await page.getByLabel('Nhập lại mật khẩu').fill(password);
     await page.getByRole('button', { name: 'Đăng ký' }).click();
