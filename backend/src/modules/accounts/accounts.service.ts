@@ -108,7 +108,7 @@ export async function saveManagedUser(
   });
 }
 
-/** Xóa tài khoản trong bảng users (chỉ admin role 1, chạy trong transaction và chặn tự xóa tài khoản đang đăng nhập). */
+/** Xóa tài khoản trong bảng users (chỉ admin role 1, chạy trong transaction, chặn tự xóa tài khoản đang đăng nhập; tài khoản đã có dữ liệu liên quan trả 409 kèm lý do). */
 export async function deleteManagedUser(currentActor: SqlActor, targetParamId: string) {
   await transaction(async (unit) => {
     const target = await resolveUserId(unit, targetParamId);
@@ -117,7 +117,16 @@ export async function deleteManagedUser(currentActor: SqlActor, targetParamId: s
     if (!row) throw new SqlProblem(404, 'Not found');
     if (row.id === currentActor.sqlId)
       throw new SqlProblem(409, 'Không thể xoá tài khoản đang đăng nhập');
-    await deleteUserById(unit, row.id);
+    try {
+      await deleteUserById(unit, row.id);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ER_ROW_IS_REFERENCED_2')
+        throw new SqlProblem(
+          409,
+          'Tài khoản đã có đơn, lịch chụp hoặc dữ liệu liên quan nên không xóa được. Hãy vô hiệu hóa tài khoản (bỏ chọn “Đang hoạt động” khi sửa) thay vì xóa.',
+        );
+      throw error;
+    }
   });
 }
 

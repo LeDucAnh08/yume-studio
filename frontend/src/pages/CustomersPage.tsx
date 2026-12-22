@@ -51,6 +51,7 @@ const CustomersPage = () => {
   const { user } = useAuth();
   const canCreateEdit = !!user?.roles.some((role) => [0, 1, 7].includes(role));
   const canDelete = !!user?.roles.some((role) => [0, 1].includes(role));
+  const isSale = !!user?.roles.includes(7);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const {
@@ -67,7 +68,8 @@ const CustomersPage = () => {
   const stageFilter = (params.get('stage') || '') as ClassPipelineStage | '';
   const schoolFilter = params.get('school') || '';
   const saleFilter = params.get('assignedSale') || '';
-  const mineFilter = params.get('mine') === 'true';
+  // Bộ lọc “Lớp của tôi” chỉ dành cho Sale; bỏ qua tham số mine trên URL với vai trò khác.
+  const mineFilter = isSale && params.get('mine') === 'true';
   const viewMode = params.get('view') === 'board' ? 'board' : 'list';
 
   const [search, setSearch] = useState(appliedSearch);
@@ -354,14 +356,16 @@ const CustomersPage = () => {
           ))}
         </select>
 
-        <Button
-          type="button"
-          size="sm"
-          variant={mineFilter ? 'default' : 'outline'}
-          onClick={() => updateParam('mine', mineFilter ? '' : 'true', true)}
-        >
-          <UserCheck size={14} /> Lớp của tôi
-        </Button>
+        {isSale && (
+          <Button
+            type="button"
+            size="sm"
+            variant={mineFilter ? 'default' : 'outline'}
+            onClick={() => updateParam('mine', mineFilter ? '' : 'true', true)}
+          >
+            <UserCheck size={14} /> Lớp của tôi
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Bộ lọc quy trình chăm sóc">
@@ -555,13 +559,6 @@ const CustomersPage = () => {
                   <span>
                     {c.totalMale ?? 0} / {c.totalFemale ?? 0}
                   </span>
-                ),
-              },
-              {
-                key: 'notes',
-                header: 'Ghi chú',
-                render: (c) => (
-                  <span className="block text-muted-foreground">{c.notes || '-'}</span>
                 ),
               },
               {

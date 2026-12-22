@@ -180,6 +180,11 @@ html:root[data-app-surface='staff'] {
   outline-offset: 2px;
 }
 
+/* Ô tìm kiếm trong danh sách chọn (cmdk) nằm sẵn trong khung có đường kẻ; không vẽ thêm viền focus dày. */
+:root[data-app-surface='staff'] input[cmdk-input]:focus-visible {
+  outline: none;
+}
+
 :root[data-app-surface='staff'] [data-ui='button'] {
   box-shadow: none;
 }
@@ -416,36 +421,48 @@ html:root[data-app-surface='staff'] {
 }
 
 .staff-customers-table table {
-  min-width: 1120px;
+  min-width: 920px;
   table-layout: fixed;
 }
 
+.staff-customers-table td {
+  overflow-wrap: anywhere;
+}
+
 .staff-customers-table :is(th, td):nth-child(1) {
-  width: 9%;
+  width: 8%;
 }
+
 .staff-customers-table :is(th, td):nth-child(2) {
-  width: 13%;
+  width: 12%;
 }
+
 .staff-customers-table :is(th, td):nth-child(3) {
   width: 11%;
 }
+
 .staff-customers-table :is(th, td):nth-child(4) {
   width: 11%;
 }
+
 .staff-customers-table :is(th, td):nth-child(5) {
-  width: 15%;
+  width: 13%;
 }
+
 .staff-customers-table :is(th, td):nth-child(6) {
+  width: 11%;
+}
+
+.staff-customers-table :is(th, td):nth-child(7) {
   width: 6%;
 }
-.staff-customers-table :is(th, td):nth-child(7) {
+
+.staff-customers-table :is(th, td):nth-child(8) {
   width: 8%;
 }
-.staff-customers-table :is(th, td):nth-child(8) {
-  width: 16%;
-}
+
 .staff-customers-table :is(th, td):nth-child(9) {
-  width: 11%;
+  width: 20%;
 }
 
 .staff-row-actions {
