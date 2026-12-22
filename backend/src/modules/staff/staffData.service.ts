@@ -10,8 +10,8 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
-import { text } from '../catalog/catalog';
+import { lockActor } from '../auth/auth.service';
+import { text } from '../catalog/catalog.dto';
 import {
   buildClassContractData,
   CLASS_AFTER_SHOOT_STAGES,
@@ -23,129 +23,53 @@ import {
   type ClassPipelineStage,
 } from './classCrm';
 import { createFolderAndLog } from './googleSheet.service';
+import { classDto, staffPerson, studentDto } from './staffData.dto';
+import {
+  classRow,
+  deleteClassYearbook,
+  deleteLegacyClassStudents,
+  deleteStudent,
+  externalClassId,
+  findClassById,
+  findClassLatestSchedule,
+  findClassYearbookOrderExists,
+  findStudentByIdWithClass,
+  findYearbookPackageById,
+  findYearbookPackageExists,
+  getNextStudentPosition,
+  hasClassLinkedRecords,
+  insertClassYearbook,
+  insertStudent,
+  listClassStudentRows,
+  listClassYearbookOrders,
+  listYearbookPackageCostumeNames,
+  queryClasses,
+  queryStudents,
+  resolveOrderId,
+  resolveStudentId,
+  resolveUserId,
+  resolveYearbookPackageId,
+  updateClassYearbook,
+  updateStudent,
+} from './staffData.repository';
 
+export { classDto, classRow, staffPerson, studentDto };
+
+/** Đọc và chuẩn hóa tham số phân trang từ query của request. */
 export function staffPage(req: Request, defaultLimit = 20) {
   const page = integer(req.query.page || 1, 'Trang', 1, 100000),
     limit = integer(req.query.limit || defaultLimit, 'Số dòng', 1, 5000);
   return { page, limit, offset: (page - 1) * limit };
 }
 
+/** Chuyển đổi giá trị đầu vào thành đối tượng Date hợp lệ hoặc báo lỗi 400. */
 export function staffDate(value: unknown, label = 'Ngày') {
   const date = new Date(String(value));
   if (!Number.isFinite(+date)) throw new SqlProblem(400, `${label} không hợp lệ.`);
   return date;
 }
 
-export async function staffPerson(unit: SqlUnit, id: any) {
-  if (!id) return null;
-  const row = await unit.one(
-    'SELECT id,username,name,role_id,is_active,created_at FROM users WHERE id=?',
-    [id],
-  );
-  return row
-    ? {
-        _id: await unit.external('users', row.id, 'users'),
-        username: row.username,
-        name: row.name,
-        roles: [row.role_id],
-        isActive: !!row.is_active,
-        createdAt: row.created_at,
-      }
-    : null;
-}
-
-async function selectedPackageSummary(unit: SqlUnit, packageId: any) {
-  if (!packageId) return null;
-  const row = await unit.one('SELECT id,name,price_per_member FROM yearbook_packages WHERE id=?', [
-    packageId,
-  ]);
-  if (!row) return null;
-  return {
-    _id: await unit.external('yearbook_packages', row.id, 'packages'),
-    name: row.name,
-    pricePerMember: Number(row.price_per_member || 0),
-  };
-}
-
-export async function classDto(unit: SqlUnit, row: Record<string, any>) {
-  const [extId, createdByUser, assignedSale, selectedPackage] = await Promise.all([
-    unit.external('classYearbook', row.id, 'classes'),
-    row.created_by ? staffPerson(unit, row.created_by) : Promise.resolve(null),
-    row.assigned_sale_id ? staffPerson(unit, row.assigned_sale_id) : Promise.resolve(null),
-    row.selected_package_id
-      ? selectedPackageSummary(unit, row.selected_package_id)
-      : Promise.resolve(null),
-  ]);
-  const logs = readJson<ClassActivityEntry[]>(row.activity_logs, []);
-  const contractData = readJson<any>(row.contract_data, null);
-  const stage = (row.pipeline_stage || 'not_started') as ClassPipelineStage;
-  const feedbackToken = row.feedback_token ? String(row.feedback_token) : '';
-  return {
-    _id: extId,
-    className: row.class_name,
-    school: row.school,
-    contactName: row.contact_name,
-    contactPhone: row.contact_phone,
-    contactAddress: row.contact_address,
-    total: row.total,
-    totalMale: row.total_male,
-    totalFemale: row.total_female,
-    notes: row.notes,
-    pipelineStage: stage,
-    customerSource: row.customer_source || '',
-    assignedSale,
-    expectedShootDate: row.expected_shoot_date || null,
-    depositAmount: Number(row.deposit_amount || 0),
-    depositDate: row.deposit_date || null,
-    selectedPackage,
-    driveFolderId: row.drive_folder_id || '',
-    driveFolderUrl: row.drive_folder_url || '',
-    contractUrl: row.contract_url || '',
-    contractData,
-    feedbackUrl:
-      feedbackToken && CLASS_AFTER_SHOOT_STAGES.has(stage)
-        ? `/feedback/${extId}?access=${feedbackToken}`
-        : '',
-    activityLogs: Array.isArray(logs) ? logs : [],
-    createdBy: row.created_by ? await unit.external('users', row.created_by, 'users') : undefined,
-    createdByUser,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-export async function classRow(unit: SqlUnit, value: unknown, lock = false) {
-  const id = await unit.resolve('classYearbook', value, ['classes', 'customers']),
-    row = await unit.one(`SELECT * FROM classYearbook WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [
-      id,
-    ]);
-  if (!row) throw new SqlProblem(404, 'Không tìm thấy lớp học.');
-  return row;
-}
-
-export async function studentDto(unit: SqlUnit, row: Record<string, any>) {
-  return {
-    _id: await unit.external(
-      'studentYearbook',
-      row.id,
-      row.order_id ? 'bookingworkflows' : 'students',
-    ),
-    customer: row.class_id ? await unit.external('classYearbook', row.class_id, 'classes') : null,
-    name: row.name,
-    gender: row.gender,
-    contact: row.contact,
-    height: row.height_cm === null ? undefined : Number(row.height_cm),
-    weight: row.weight_kg === null ? undefined : Number(row.weight_kg),
-    pantsSize: row.pants_size,
-    shirtSize: row.shirt_size,
-    notes: row.notes,
-    costumes: [],
-    costumeSizes: [],
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
+/** Trích xuất và kiểm tra dữ liệu đầu vào cho hồ sơ lớp học. */
 function classInput(body: any) {
   const row: Record<string, any> = {};
   for (const [input, column, max, required] of [
@@ -183,6 +107,7 @@ function classInput(body: any) {
   return row;
 }
 
+/** Thêm một mục nhật ký hoạt động mới vào chuỗi JSON lịch sử của lớp. */
 function appendActivity(existing: any, entry: Omit<ClassActivityEntry, '_id'>): string {
   const parsed = readJson<ClassActivityEntry[]>(existing, []);
   const list = Array.isArray(parsed) ? parsed : [];
@@ -190,6 +115,7 @@ function appendActivity(existing: any, entry: Omit<ClassActivityEntry, '_id'>): 
   return json([next, ...list].slice(0, 200)) || '[]';
 }
 
+/** Trích xuất và kiểm tra dữ liệu đầu vào cho bản ghi học sinh. */
 function studentInput(body: any) {
   const row: Record<string, any> = {};
   for (const [input, column, max, required] of [
@@ -218,6 +144,7 @@ function studentInput(body: any) {
   return row;
 }
 
+/** Lấy danh sách lớp học có lọc, tìm kiếm, phân trang và thống kê trạng thái. */
 export async function listClasses(
   currentActor: SqlActor,
   paging: { page: number; limit: number; offset: number },
@@ -246,7 +173,7 @@ export async function listClasses(
       args.push(query.school.trim());
     }
     if (query.assignedSale && typeof query.assignedSale === 'string') {
-      const saleId = await unit.resolve('users', query.assignedSale, ['users']);
+      const saleId = await resolveUserId(unit, query.assignedSale);
       parts.push('assigned_sale_id=?');
       args.push(saleId);
     }
@@ -255,17 +182,13 @@ export async function listClasses(
       args.push(currentActor.sqlId, currentActor.sqlId);
     }
     const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
-    const [total, rows, countRows, schoolRows] = await Promise.all([
-      unit.one(`SELECT COUNT(*) AS total FROM classYearbook ${where}`, args),
-      unit.rows(
-        `SELECT * FROM classYearbook ${where} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`,
-        [...args, paging.limit, paging.offset],
-      ),
-      unit.rows('SELECT pipeline_stage,COUNT(*) AS cnt FROM classYearbook GROUP BY pipeline_stage'),
-      unit.rows(
-        "SELECT DISTINCT TRIM(school) AS school FROM classYearbook WHERE school IS NOT NULL AND TRIM(school)<>'' ORDER BY school",
-      ),
-    ]);
+    const { total, rows, countRows, schoolRows } = await queryClasses(
+      unit,
+      where,
+      args,
+      paging.limit,
+      paging.offset,
+    );
     const stageCounts: Record<string, number> = {};
     for (const st of CLASS_PIPELINE_STAGES) stageCounts[st] = 0;
     for (const r of countRows) {
@@ -280,23 +203,18 @@ export async function listClasses(
   });
 }
 
+/** Lấy danh sách học sinh của lớp theo đơn kỷ yếu hoặc dữ liệu lớp cũ. */
 export async function listClassStudents(classId: string, selectedOrder: unknown) {
   return readSql(async (unit) => {
     const row = await classRow(unit, classId);
-    const orders = await unit.rows(
-      'SELECT order_id FROM yearbook_orders WHERE class_id=? AND workflow_created_at IS NOT NULL ORDER BY workflow_created_at DESC,order_id DESC',
-      [row.id],
-    );
+    const orders = await listClassYearbookOrders(unit, row.id);
     let order: Record<string, any> | undefined = orders[0];
     if (selectedOrder) {
-      const id = await unit.resolve('orders', selectedOrder, ['bookings', 'bookingworkflows']);
+      const id = await resolveOrderId(unit, selectedOrder);
       order = orders.find((item) => String(item.order_id) === id);
       if (!order) throw new SqlProblem(404, 'Không tìm thấy đơn của lớp.');
     }
-    const rows = await unit.rows(
-      `SELECT * FROM studentYearbook WHERE ${order ? 'order_id=?' : 'class_id=? AND order_id IS NULL'} ORDER BY position,id`,
-      [order ? order.order_id : row.id],
-    );
+    const rows = await listClassStudentRows(unit, order ? order.order_id : row.id, !!order);
     return {
       source: order ? 'booking' : 'legacy',
       students: await Promise.all(rows.map((item) => studentDto(unit, item))),
@@ -304,14 +222,15 @@ export async function listClassStudents(classId: string, selectedOrder: unknown)
   });
 }
 
+/** Tạo token công khai (lưu SHA-256 hash) để nhập học sinh cho lớp chưa có đơn; ném lỗi 409 nếu đã có đơn. */
 export async function createClassPublicLink(currentActor: SqlActor, classId: string) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const row = await classRow(unit, classId, true);
-    if (await unit.one('SELECT order_id FROM yearbook_orders WHERE class_id=? LIMIT 1', [row.id]))
+    if (await findClassYearbookOrderExists(unit, row.id))
       throw new SqlProblem(409, 'Sử dụng liên kết nhập học sinh của đơn kỉ yếu.');
     const token = randomBytes(24).toString('hex');
-    await unit.update('classYearbook', 'id', row.id, {
+    await updateClassYearbook(unit, row.id, {
       access_token_hash: createHash('sha256').update(token).digest('hex'),
       updated_at: new Date(),
     });
@@ -319,6 +238,7 @@ export async function createClassPublicLink(currentActor: SqlActor, classId: str
   });
 }
 
+/** Tạo hoặc lấy feedback_token và URL đánh giá cho lớp đã ở stage sau chụp; ném lỗi 400 nếu chưa chụp. */
 export async function createClassFeedbackLink(currentActor: SqlActor, classId: string) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1, 7]);
@@ -330,21 +250,23 @@ export async function createClassFeedbackLink(currentActor: SqlActor, classId: s
     let token = row.feedback_token ? String(row.feedback_token) : '';
     if (!token) {
       token = randomBytes(24).toString('hex');
-      await unit.update('classYearbook', 'id', row.id, {
+      await updateClassYearbook(unit, row.id, {
         feedback_token: token,
         access_token_hash: createHash('sha256').update(token).digest('hex'),
         updated_at: new Date(),
       });
     }
-    const extId = await unit.external('classYearbook', row.id, 'classes');
+    const extId = await externalClassId(unit, row.id);
     return { token, url: `/feedback/${extId}?access=${token}` };
   });
 }
 
+/** Lấy thông tin chi tiết lớp học theo ID dưới dạng DTO. */
 export async function getClassById(classId: string) {
   return readSql(async (unit) => classDto(unit, await classRow(unit, classId)));
 }
 
+/** Tạo mới hồ sơ lớp học kèm nhật ký khởi tạo ban đầu. */
 export async function createClass(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]),
@@ -353,12 +275,12 @@ export async function createClass(currentActor: SqlActor, body: Record<string, a
       if (!row[key]) throw new SqlProblem(400, 'Vui lòng nhập đầy đủ thông tin lớp.');
     if ('assignedSale' in body) {
       row.assigned_sale_id = body.assignedSale
-        ? await unit.resolve('users', body.assignedSale, ['users'])
+        ? await resolveUserId(unit, body.assignedSale)
         : null;
     }
     const now = new Date();
     const actorName = user.name || user.username;
-    const id = await unit.insert('classYearbook', {
+    const id = await insertClassYearbook(unit, {
       ...row,
       total: row.total || 0,
       total_male: row.total_male || 0,
@@ -376,10 +298,11 @@ export async function createClass(currentActor: SqlActor, body: Record<string, a
       created_at: now,
       updated_at: now,
     });
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [id]))!);
+    return classDto(unit, (await findClassById(unit, id))!);
   });
 }
 
+/** Cập nhật thông tin lớp học và ghi nhận nhật ký chỉnh sửa. */
 export async function updateClass(
   currentActor: SqlActor,
   classId: string,
@@ -391,10 +314,10 @@ export async function updateClass(
     const updates = classInput(body);
     if ('assignedSale' in body) {
       updates.assigned_sale_id = body.assignedSale
-        ? await unit.resolve('users', body.assignedSale, ['users'])
+        ? await resolveUserId(unit, body.assignedSale)
         : null;
     }
-    await unit.update('classYearbook', 'id', row.id, {
+    await updateClassYearbook(unit, row.id, {
       ...updates,
       activity_logs: appendActivity(row.activity_logs, {
         type: 'updated',
@@ -405,10 +328,11 @@ export async function updateClass(
       }),
       updated_at: new Date(),
     });
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id]))!);
+    return classDto(unit, (await findClassById(unit, row.id))!);
   });
 }
 
+/** Chuyển trạng thái quy trình chăm sóc lớp và tự động tạo lịch chụp nếu cần. */
 export async function updateClassStage(
   currentActor: SqlActor,
   classId: string,
@@ -435,7 +359,7 @@ export async function updateClassStage(
     };
     if ('assignedSale' in body) {
       updates.assigned_sale_id = body.assignedSale
-        ? await unit.resolve('users', body.assignedSale, ['users'])
+        ? await resolveUserId(unit, body.assignedSale)
         : null;
     }
     const requestedPackageExternal =
@@ -443,8 +367,8 @@ export async function updateClassStage(
       (typeof body.schedule?.packageId === 'string' && body.schedule.packageId.trim()) ||
       '';
     if (requestedPackageExternal) {
-      const pkgId = await unit.resolve('yearbook_packages', requestedPackageExternal, ['packages']);
-      if (!(await unit.one('SELECT id FROM yearbook_packages WHERE id=?', [pkgId]))) {
+      const pkgId = await resolveYearbookPackageId(unit, requestedPackageExternal);
+      if (!(await findYearbookPackageExists(unit, pkgId))) {
         throw new SqlProblem(400, 'Gói kỷ yếu không tồn tại.');
       }
       updates.selected_package_id = pkgId;
@@ -489,13 +413,13 @@ export async function updateClassStage(
     }
     updates.activity_logs = nextLogs;
 
-    await unit.update('classYearbook', 'id', row.id, updates);
+    await updateClassYearbook(unit, row.id, updates);
 
     if (requestedStage === 'deposited' && body.createSchedule && body.schedule?.shootDate) {
       // Lazy require avoids circular top-level module dependency with staffSchedulesService
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { parseSchedule, saveSchedule } = require('./staffSchedules.service');
-      const extClassId = await unit.external('classYearbook', row.id, 'classes');
+      const extClassId = await externalClassId(unit, row.id);
       const schedInput = {
         customer: extClassId,
         package: body.schedule.packageId || body.packageId || undefined,
@@ -511,16 +435,17 @@ export async function updateClassStage(
       await saveSchedule(unit, await parseSchedule(unit, schedInput));
     }
 
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id]))!);
+    return classDto(unit, (await findClassById(unit, row.id))!);
   }, true);
 }
 
+/** Thêm ghi chú mới vào nhật ký hoạt động của lớp học. */
 export async function addClassNote(currentActor: SqlActor, classId: string, rawNote: unknown) {
   const noteText = text(rawNote || '', 2000, true);
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]);
     const row = await classRow(unit, classId, true);
-    await unit.update('classYearbook', 'id', row.id, {
+    await updateClassYearbook(unit, row.id, {
       activity_logs: appendActivity(row.activity_logs, {
         type: 'note',
         note: noteText,
@@ -530,10 +455,11 @@ export async function addClassNote(currentActor: SqlActor, classId: string, rawN
       }),
       updated_at: new Date(),
     });
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id]))!);
+    return classDto(unit, (await findClassById(unit, row.id))!);
   });
 }
 
+/** Tạo tự động hoặc lưu liên kết thư mục Google Drive cho lớp học. */
 export async function linkClassFolder(
   currentActor: SqlActor,
   classId: string,
@@ -545,12 +471,7 @@ export async function linkClassFolder(
   let folderUrl = manualUrl;
 
   if (!folderUrl) {
-    const latestSched = await readSql((unit) =>
-      unit.one(
-        'SELECT * FROM schedules WHERE class_id=? ORDER BY shoot_date DESC,id DESC LIMIT 1',
-        [cls.id],
-      ),
-    );
+    const latestSched = await readSql((unit) => findClassLatestSchedule(unit, cls.id));
     const drive = await createFolderAndLog({
       scheduleId: String(latestSched?.id || cls.id),
       school: cls.school || '',
@@ -579,7 +500,7 @@ export async function linkClassFolder(
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]);
     const row = await classRow(unit, classId, true);
-    await unit.update('classYearbook', 'id', row.id, {
+    await updateClassYearbook(unit, row.id, {
       drive_folder_id: folderId || row.drive_folder_id || '',
       drive_folder_url: folderUrl,
       activity_logs: appendActivity(row.activity_logs, {
@@ -591,10 +512,11 @@ export async function linkClassFolder(
       }),
       updated_at: new Date(),
     });
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id]))!);
+    return classDto(unit, (await findClassById(unit, row.id))!);
   });
 }
 
+/** Tạo và lưu dữ liệu hợp đồng chụp kỷ yếu cho lớp đã đủ điều kiện. */
 export async function createClassContract(
   currentActor: SqlActor,
   classId: string,
@@ -613,13 +535,10 @@ export async function createClassContract(
 
     let pkg: any = null;
     if (body.packageId) {
-      const pkgId = await unit.resolve('yearbook_packages', body.packageId, ['packages']);
-      const pkgRow = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [pkgId]);
+      const pkgId = await resolveYearbookPackageId(unit, body.packageId);
+      const pkgRow = await findYearbookPackageById(unit, pkgId);
       if (!pkgRow) throw new SqlProblem(404, 'Không tìm thấy gói chụp đã chọn.');
-      const costumeRows = await unit.rows(
-        'SELECT ct.name FROM yearbook_package_costume_types yp JOIN costume_types ct ON ct.id=yp.costume_type_id WHERE yp.package_id=?',
-        [pkgId],
-      );
+      const costumeRows = await listYearbookPackageCostumeNames(unit, pkgId);
       pkg = {
         _id: body.packageId,
         name: pkgRow.name,
@@ -650,7 +569,7 @@ export async function createClassContract(
       actorName,
     });
 
-    await unit.update('classYearbook', 'id', row.id, {
+    await updateClassYearbook(unit, row.id, {
       total: contract.total,
       total_male: contract.totalMale,
       total_female: contract.totalFemale,
@@ -667,38 +586,31 @@ export async function createClassContract(
       }),
       updated_at: new Date(),
     });
-    return classDto(unit, (await unit.one('SELECT * FROM classYearbook WHERE id=?', [row.id]))!);
+    return classDto(unit, (await findClassById(unit, row.id))!);
   }, true);
 }
 
+/** Xóa lớp học và học sinh cũ nếu lớp chưa liên kết đơn, lịch hoặc giao dịch. */
 export async function deleteClass(currentActor: SqlActor, classId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const row = await classRow(unit, classId, true);
-    if (
-      await unit.one(
-        'SELECT order_id FROM yearbook_orders WHERE class_id=? UNION ALL SELECT id FROM schedules WHERE class_id=? UNION ALL SELECT id FROM finance_transactions WHERE class_id=? LIMIT 1',
-        [row.id, row.id, row.id],
-      )
-    )
+    if (await hasClassLinkedRecords(unit, row.id))
       throw new SqlProblem(409, 'Lớp liên kết với đơn, lịch hoặc giao dịch nên không thể xóa.');
-    await unit.execute('DELETE FROM studentYearbook WHERE class_id=? AND order_id IS NULL', [
-      row.id,
-    ]);
-    await unit.execute('DELETE FROM classYearbook WHERE id=?', [row.id]);
+    await deleteLegacyClassStudents(unit, row.id);
+    await deleteClassYearbook(unit, row.id);
   }, true);
 }
 
+/** Tìm bản ghi học sinh đã gắn lớp theo ID hoặc báo lỗi 404 nếu không có. */
 async function loadStudent(unit: SqlUnit, id: unknown, lock = false) {
-  const resolved = await unit.resolve('studentYearbook', id, ['students', 'bookingworkflows']),
-    row = await unit.one(
-      `SELECT * FROM studentYearbook WHERE id=? AND class_id IS NOT NULL${lock ? ' FOR UPDATE' : ''}`,
-      [resolved],
-    );
+  const resolved = await resolveStudentId(unit, id),
+    row = await findStudentByIdWithClass(unit, resolved, lock);
   if (!row) throw new SqlProblem(404, 'Không tìm thấy học sinh.');
   return row;
 }
 
+/** Lấy danh sách học sinh có lọc theo lớp, tìm kiếm tên và thống kê giới tính. */
 export async function listStudents(
   paging: { page: number; limit: number; offset: number },
   query: Record<string, any>,
@@ -715,14 +627,7 @@ export async function listStudents(
       args.push(text(query.search, 100));
     }
     const where = parts.join(' AND '),
-      total = await unit.one(
-        `SELECT COUNT(*) AS total,SUM(gender='male') AS totalMale,SUM(gender='female') AS totalFemale FROM studentYearbook WHERE ${where}`,
-        args,
-      ),
-      rows = await unit.rows(
-        `SELECT * FROM studentYearbook WHERE ${where} ORDER BY name,id LIMIT ? OFFSET ?`,
-        [...args, paging.limit, paging.offset],
-      );
+      { total, rows } = await queryStudents(unit, where, args, paging.limit, paging.offset);
     return {
       data: await Promise.all(rows.map((row) => studentDto(unit, row))),
       pagination: {
@@ -736,21 +641,20 @@ export async function listStudents(
   });
 }
 
+/** Lấy thông tin chi tiết một học sinh theo ID dưới dạng DTO. */
 export async function getStudentById(studentId: string) {
   return readSql(async (unit) => studentDto(unit, await loadStudent(unit, studentId)));
 }
 
+/** Tạo mới một học sinh thuộc lớp học xác định. */
 export async function createStudent(currentActor: SqlActor, body: Record<string, any>) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const cls = await classRow(unit, body.customer, true),
       row = studentInput(body);
     if (!row.name) throw new SqlProblem(400, 'Vui lòng nhập họ tên học sinh.');
-    const pos = await unit.one(
-        'SELECT COALESCE(MAX(position),-1)+1 AS next FROM studentYearbook WHERE class_id=?',
-        [cls.id],
-      ),
-      id = await unit.insert('studentYearbook', {
+    const pos = await getNextStudentPosition(unit, cls.id),
+      id = await insertStudent(unit, {
         ...row,
         class_id: cls.id,
         position: pos!.next,
@@ -761,6 +665,7 @@ export async function createStudent(currentActor: SqlActor, body: Record<string,
   });
 }
 
+/** Cập nhật hoặc xóa bản ghi học sinh không gắn với đơn kỷ yếu. */
 export async function mutateStudent(
   currentActor: SqlActor,
   method: 'put' | 'delete',
@@ -773,12 +678,12 @@ export async function mutateStudent(
     if (row.order_id)
       throw new SqlProblem(409, 'Học sinh liên kết với đơn phải sửa qua luồng kỉ yếu.');
     if (method === 'delete') {
-      await unit.execute('DELETE FROM studentYearbook WHERE id=?', [row.id]);
+      await deleteStudent(unit, row.id);
       return null;
     }
     const input = studentInput(body);
     if (body.customer) input.class_id = (await classRow(unit, body.customer)).id;
-    await unit.update('studentYearbook', 'id', row.id, { ...input, updated_at: new Date() });
+    await updateStudent(unit, row.id, { ...input, updated_at: new Date() });
     return studentDto(unit, await loadStudent(unit, row.id));
   });
 }

@@ -9,8 +9,17 @@ const env = r('dotenv').parse(fs.readFileSync(path.join(root, 'backend/.env'), '
 Object.assign(process.env, env);
 process.env.TS_NODE_PROJECT = path.join(root, 'backend/tsconfig.json');
 r('ts-node/register/transpile-only');
-const db = require('../backend/src/mysql/database'),
-  { privateDirectory } = require('../backend/src/mysql/sourceSnapshot');
+const db = require('../backend/src/mysql/database');
+const { spawnSync } = require('node:child_process');
+function privateDirectory(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') {
+    const id = spawnSync('whoami.exe', [], { encoding: 'utf8', windowsHide: true });
+    if (id.status !== 0) throw new Error('Cannot identify directory owner');
+    const acl = spawnSync('icacls.exe', [dir, '/inheritance:r', '/grant:r', `${id.stdout.trim()}:(OI)(CI)F`], { encoding: 'utf8', windowsHide: true });
+    if (acl.status !== 0) throw new Error('Cannot restrict directory ACL');
+  }
+}
 const folder = path.join(root, '.workflow-tools/mysql-api-verification'),
   base = 'http://127.0.0.1:' + (env.PORT || '5002'),
   tokens = {},

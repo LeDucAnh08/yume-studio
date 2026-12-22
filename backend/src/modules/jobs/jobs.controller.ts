@@ -1,6 +1,6 @@
 import type { NextFunction, Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
-import type { AlbumService } from '../albums/albumStore';
+import type { AlbumService } from '../albums/albums.dto';
 import { sendResponse } from '../../utils/response';
 import {
   getBackgroundJobsHealth,
@@ -10,6 +10,7 @@ import {
   submitSqlAlbumOperation,
 } from './jobs.service';
 
+/** Tạo middleware đẩy thao tác album (configure, sync, delivery-sync) vào BullMQ khi bật mode bullmq. */
 export const queueAlbumOperation =
   (service: AlbumService) => (req: SqlRequest, res: Response, next: NextFunction) => {
     if (
@@ -31,6 +32,7 @@ export const queueAlbumOperation =
     })(req, res, next);
   };
 
+/** Lấy background operation đồng bộ album gần nhất của một đơn hàng theo service và orderId. */
 export const getLatestOperation = handle(async (req: SqlRequest, res: Response) => {
   const result = await getLatestBackgroundOperation(
     actor(req),
@@ -40,11 +42,13 @@ export const getLatestOperation = handle(async (req: SqlRequest, res: Response) 
   sendResponse(res, 200, true, 'OK', result);
 });
 
+/** Lấy chi tiết một background operation theo ID từ route param. */
 export const getOperation = handle(async (req: SqlRequest, res: Response) => {
   const result = await getBackgroundOperationById(actor(req), req.params.id);
   sendResponse(res, 200, true, 'OK', result);
 });
 
+/** Trả về trạng thái mode job, worker heartbeat và số lượng job trong các queue BullMQ. */
 export const getJobsHealth = handle(async (_req: SqlRequest, res: Response) => {
   sendResponse(res, 200, true, 'OK', await getBackgroundJobsHealth());
 });

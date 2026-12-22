@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import customersReducer from '../store/slices/customersSlice';
 import CustomersPage from './CustomersPage';
 import type { Customer } from '../types';
+const auth = vi.hoisted(() => ({ roles: [1] as number[] }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { _id: 'admin', roles: [1] } }),
+  useAuth: () => ({ user: { _id: 'staff', roles: auth.roles } }),
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -51,12 +52,29 @@ function renderPage(path = '/customers') {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  auth.roles = [1];
   mocks.getAll.mockResolvedValue({ data: [customer], total: 25 });
   mocks.create.mockResolvedValue(customer);
   mocks.update.mockResolvedValue(customer);
 });
 
 describe('Class list pilot', () => {
+  it('offers the "Lớp của tôi" filter only to Sale and ignores a stale mine parameter for others', async () => {
+    renderPage('/customers?mine=true');
+    await screen.findByRole('link', { name: /Chi tiết lớp 12A1/ });
+    expect(screen.queryByRole('button', { name: 'Lớp của tôi' })).not.toBeInTheDocument();
+    expect(mocks.getAll).toHaveBeenLastCalledWith(expect.not.objectContaining({ mine: 'true' }));
+  });
+
+  it('lets Sale toggle "Lớp của tôi" and sends the mine filter', async () => {
+    auth.roles = [7];
+    renderPage('/customers');
+    fireEvent.click(await screen.findByRole('button', { name: 'Lớp của tôi' }));
+    await waitFor(() =>
+      expect(mocks.getAll).toHaveBeenLastCalledWith(expect.objectContaining({ mine: 'true' })),
+    );
+  });
+
   it('restores list filters and passes them to the class detail Back link', async () => {
     renderPage('/customers?search=12A&page=2&limit=20');
     const detail = await screen.findByRole('link', {

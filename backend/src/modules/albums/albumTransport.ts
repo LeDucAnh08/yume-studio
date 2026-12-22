@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mkdir, realpath, stat, unlink } from 'node:fs/promises';
 import type { Response } from 'express';
 
+/** Xác định và kiểm tra an toàn đường dẫn thư mục lưu trữ ảnh bàn giao riêng tư. */
 export function deliveryDirectory() {
   const directory = process.env.PRIVATE_DELIVERY_DIR
     ? path.resolve(__dirname, '../../..', process.env.PRIVATE_DELIVERY_DIR)
@@ -29,6 +30,7 @@ export function deliveryDirectory() {
       throw new Error('Private delivery storage cannot be public');
   return directory;
 }
+/** Đảm bảo thư mục lưu trữ ảnh bàn giao tồn tại và không nằm trong vùng công khai. */
 export async function ensureDeliveryStorage() {
   const directory = deliveryDirectory();
   await mkdir(directory, { recursive: true });
@@ -45,11 +47,13 @@ export async function ensureDeliveryStorage() {
   }
   return directory;
 }
+/** Trả về đường dẫn tệp ảnh gốc hoặc ảnh thu nhỏ trong kho bàn giao. */
 export function deliveryFile(id: string, thumbnail = false) {
   if (!/^(?:[a-f0-9]{24}|[1-9]\d{0,19})$/.test(id))
     throw new WorkflowProblem(400, 'Mã ảnh không hợp lệ.');
   return path.join(deliveryDirectory(), thumbnail ? `${id}-thumb.webp` : `${id}.jpg`);
 }
+/** Xóa cả tệp ảnh gốc và ảnh thu nhỏ khỏi kho lưu trữ bàn giao. */
 export async function removeDeliveryFiles(id: string) {
   await Promise.all(
     [false, true].map((thumb) =>
@@ -59,6 +63,7 @@ export async function removeDeliveryFiles(id: string) {
     ),
   );
 }
+/** Kiểm tra tồn tại và gửi tệp ảnh bàn giao riêng tư về HTTP response. */
 export async function sendDeliveryPhoto(res: Response, id: string, thumbnail: boolean) {
   const file = deliveryFile(id, thumbnail);
   await stat(file).catch(() => {
@@ -88,7 +93,9 @@ export interface DriveImage {
   folderId: string;
 }
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+/** Kiểm tra chuỗi có đúng định dạng ID Google Drive (10–200 ký tự chữ, số, _, -). */
 const validId = (value: string) => /^[\w-]{10,200}$/.test(value);
+/** Phân tích và kiểm tra tính hợp lệ của đường dẫn thư mục Google Drive. */
 export function parseDriveFolder(input: unknown): DriveFolder {
   if (typeof input !== 'string') throw new WorkflowProblem(400, 'Nhập link thư mục Google Drive.');
   try {
@@ -108,6 +115,7 @@ export function parseDriveFolder(input: unknown): DriveFolder {
     throw new WorkflowProblem(400, 'Dùng link https://drive.google.com/drive/folders/... hợp lệ.');
   }
 }
+/** Tạo URL gọi Google Drive API v3 kèm khóa API của studio. */
 function apiUrl(file?: string) {
   const key = process.env.GOOGLE_DRIVE_API_KEY;
   if (!key) throw new WorkflowProblem(503, 'Studio chưa cấu hình GOOGLE_DRIVE_API_KEY.');
@@ -117,9 +125,11 @@ function apiUrl(file?: string) {
   url.searchParams.set('key', key);
   return url;
 }
+/** Tạo header resource key khi truy cập tệp hoặc thư mục Google Drive được chia sẻ. */
 function driveHeaders(id: string, key?: string): Record<string, string> {
   return key ? { 'X-Goog-Drive-Resource-Keys': `${id}/${key}` } : {};
 }
+/** Gửi yêu cầu HTTP tới Google Drive API với xử lý giới hạn thời gian và lỗi. */
 async function fetchDrive(url: URL, headers: Record<string, string> = {}) {
   try {
     const response = await fetch(url, {
@@ -152,6 +162,7 @@ async function fetchDrive(url: URL, headers: Record<string, string> = {}) {
     throw new WorkflowProblem(503, 'Kết nối Google Drive bị gián đoạn. Thử lại sau.');
   }
 }
+/** Lấy metadata của file hoặc thư mục từ Google Drive API. */
 export async function driveMetadata(id: string, resourceKey?: string) {
   const url = apiUrl(id);
   url.searchParams.set(
@@ -172,6 +183,7 @@ export async function driveMetadata(id: string, resourceKey?: string) {
     capabilities?: { canDownload?: boolean };
   }>;
 }
+/** Duyệt danh sách thư mục Google Drive để thu thập danh sách ảnh và tệp bỏ qua. */
 export async function listDriveFolders(input: unknown) {
   if (!Array.isArray(input) || !input.length || input.length > 10)
     throw new WorkflowProblem(400, 'Thêm từ 1 đến 10 thư mục.');
@@ -243,6 +255,7 @@ export async function listDriveFolders(input: unknown) {
   }
   return { folders, images, skipped };
 }
+/** Kiểm tra và chuẩn hóa đường dẫn ảnh thu nhỏ từ Google Drive. */
 function driveThumbnailUrl(raw: string) {
   const url = new URL(raw);
   if (
@@ -256,6 +269,7 @@ function driveThumbnailUrl(raw: string) {
   }
   return url;
 }
+/** Đọc luồng byte từ HTTP response với giới hạn dung lượng tối đa. */
 async function readResponseBytes(response: globalThis.Response, maximum: number) {
   const reader = response.body?.getReader();
   if (!reader) throw new WorkflowProblem(503, 'Không đọc được nội dung ảnh.');
@@ -278,6 +292,7 @@ async function readResponseBytes(response: globalThis.Response, maximum: number)
   return Buffer.concat(chunks);
 }
 // No remote URL is accepted here: only an ID captured by the server's folder sync.
+/** Tải và xác thực dữ liệu ảnh gốc hoặc ảnh thu nhỏ từ Google Drive. */
 export async function readDriveImage(image: DriveImage, thumbnail: boolean) {
   const meta = await driveMetadata(image.id, image.resourceKey);
   if (

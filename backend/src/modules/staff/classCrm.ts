@@ -138,6 +138,7 @@ export interface ClassContractData {
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 const SCALES = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
 
+/** Đọc một nhóm ba chữ số thành chữ tiếng Việt. */
 function readThreeDigits(num: number, full: boolean): string {
   const hundred = Math.floor(num / 100);
   const ten = Math.floor((num % 100) / 10);
@@ -164,6 +165,7 @@ function readThreeDigits(num: number, full: boolean): string {
   return parts.join(' ').trim();
 }
 
+/** Chuyển đổi số tiền sang chuỗi chữ tiếng Việt. */
 export function numberToVietnameseWords(amount: number): string {
   const n = Math.round(Number(amount) || 0);
   if (n <= 0) return 'Không đồng';
@@ -186,6 +188,7 @@ export function numberToVietnameseWords(amount: number): string {
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)} đồng`;
 }
 
+/** Kiểm tra stage hợp lệ trong CLASS_PIPELINE_STAGES, ném lỗi 400 nếu sai. */
 export function normalizePipelineStage(value: unknown): ClassPipelineStage {
   if (typeof value === 'string' && (CLASS_PIPELINE_STAGES as readonly string[]).includes(value)) {
     return value as ClassPipelineStage;
@@ -193,6 +196,7 @@ export function normalizePipelineStage(value: unknown): ClassPipelineStage {
   throw new WorkflowProblem(400, 'Trạng thái quy trình chăm sóc lớp không hợp lệ.');
 }
 
+/** Kiểm tra điều kiện chuyển stage (ghi chú, thứ tự bước) và tự động chuyển tiếp cho deposited/shot khi không override. */
 export function resolveStageTransition(params: {
   fromStage: ClassPipelineStage;
   requestedStage: ClassPipelineStage;
@@ -253,6 +257,7 @@ const DURATION_LABELS: Record<string, string> = {
   two_thirds_day: '2/3 ngày',
 };
 
+/** Tổng hợp dữ liệu chi tiết để tạo hợp đồng chụp kỷ yếu cho lớp. */
 export function buildClassContractData(params: {
   classRecord: {
     className: string;
@@ -418,6 +423,7 @@ export function buildClassContractData(params: {
   };
 }
 
+/** Thêm một mục nhật ký hoạt động mới vào danh sách và giới hạn 100 mục. */
 export function appendActivity(
   logs: ClassActivityEntry[] | undefined,
   entry: Omit<ClassActivityEntry, '_id'>,

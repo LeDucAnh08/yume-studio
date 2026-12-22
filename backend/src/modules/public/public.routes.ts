@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   getAvailability,
@@ -17,6 +17,7 @@ import {
   postPublicStudent,
 } from './public.controller';
 
+/** Khai báo các route public API và cổng tra cứu lớp học (các route sau /portfolio-stats dùng middleware sqlProtect). */
 export function publicRoutes() {
   const router = Router();
   router.get('/portfolio-stats', portfolioStats);
@@ -35,6 +36,7 @@ export function publicRoutes() {
   return router;
 }
 
+/** Khai báo route kiểm tra lịch rảnh thợ chụp dành cho Admin và Sale (role 1, 7). */
 export function availabilityRoutes() {
   const router = Router();
   router.use(sqlProtect, roles(1, 7));

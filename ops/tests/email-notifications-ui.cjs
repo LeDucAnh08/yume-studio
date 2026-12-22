@@ -31,7 +31,7 @@ async function main() {
     await page.goto(base + '/register');
     await page.getByLabel('Họ tên', { exact: true }).fill('Khách mango thử email');
     await page.getByLabel('Tên đăng nhập', { exact: true }).fill(username);
-    await page.getByLabel('Email nhận thông báo (không bắt buộc)', { exact: true }).fill(email);
+    await page.getByLabel('Email nhận thông báo', { exact: true }).fill(email);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
     await page.getByLabel('Nhập lại mật khẩu', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Đăng ký', exact: true }).click();
@@ -44,7 +44,7 @@ async function main() {
     await login(page);
     await page.getByRole('link', { name: 'Cập nhật email' }).click();
     await expect(page.getByLabel('Email', { exact: true })).toHaveValue(email);
-    await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await page.getByRole('button', { name: 'Xác minh email', exact: true }).click();
     await expect(
       page.getByRole('status').filter({ hasText: 'Đã ghi nhận yêu cầu xác minh email.' }),
     ).toBeVisible();

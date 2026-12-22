@@ -1,9 +1,6 @@
 import {
   entityId,
-  externalAliases,
   integer,
-  json,
-  readJson,
   readSql,
   runThrottledExpiry,
   SqlProblem,
@@ -12,11 +9,39 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
-import { lockActor } from '../accounts/accounts.service';
-import { packageDto, text, vietnamDate } from '../catalog/catalog';
-import { enqueueServiceEmail } from '../notifications/email';
+import { lockActor } from '../auth/auth.service';
+import { packageDto, text, vietnamDate } from '../catalog/catalog.dto';
+import { enqueueServiceEmail } from '../notifications/email.service';
 import { isOperator } from '../sale/salePolicy';
 import { expireYearbookBookings, runYearbookAction } from './yearbookActions';
+import {
+  bookingRecordDto,
+  yearbookDto,
+  yearbookFeedDto,
+  yearbookNotificationDto,
+  yearbookStageSql,
+} from './yearbook.dto';
+import {
+  allowedYearbookCostumes,
+  externalOrderId,
+  findCostumeWithType,
+  findMemberIntakeOrderId,
+  findPriorYearbookOrder,
+  findYearbookPackageByExternalId,
+  findYearbookNotifications,
+  findYearbookSchedule,
+  insertIntakeCostumeReservation,
+  insertYearbookOrder,
+  loadYearbook,
+  markYearbookNotificationsReadAt,
+  queryYearbookFeed,
+  releaseIntakeCostumeHold,
+  updateIntakeCostumeReservationsOnReview,
+  updateYearbookOrder,
+  yearbookAccess,
+  yearbookEvent,
+  yearbookQuote,
+} from './yearbook.repository';
 import {
   confirmYearbookOrder,
   parseYearbookCostumes,
@@ -28,23 +53,15 @@ import {
   replaceYearbookRoster,
   submitYearbookMember,
 } from './yearbookRoster';
-import {
-  allowedYearbookCostumes,
-  loadYearbook,
-  yearbookAccess,
-  yearbookDto,
-  yearbookEvent,
-  yearbookQuote,
-  type YearbookRow,
-  yearbookStageSql,
-} from './yearbookStore';
 
 export { confirmYearbookOrder, expireYearbookBookings };
 
+/** Kiểm tra điều kiện nghiệp vụ (assert) và ném SqlProblem với HTTP status nếu không đạt. */
 function requireState(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
 
+/** Validate và tạo agreement snapshot cho đơn theo gói (kiểm tra khớp giá, detailsVersion và cùng ngày chụp). */
 export function readAgreement(
   input: any,
   pkg: Record<string, any>,
@@ -108,59 +125,7 @@ export function readAgreement(
   };
 }
 
-async function bookingRecordDto(unit: SqlUnit, row: YearbookRow, user: SqlActor) {
-  const dto = await yearbookDto(unit, row, user),
-    access = await yearbookAccess(unit, row, user),
-    holds = await unit.rows(
-      "SELECT * FROM costume_reservations WHERE order_id=? AND phase='intake' ORDER BY id",
-      [row.id],
-    );
-  return {
-    ...dto.booking,
-    client: await unit.external('users', row.client_id, 'users'),
-    package: await unit.external('yearbook_packages', row.package_id, 'packages'),
-    packageSnapshot: row.packageSnapshot,
-    students: row.intakeStudents,
-    reviewNote: row.review_note || '',
-    assignedPhotographer: dto.workflow.assignedPhotographer,
-    assignedSupportPhotographers: dto.workflow.assignedSupportPhotographers,
-    events: (
-      await unit.rows(
-        "SELECT * FROM order_events WHERE order_id=? AND source='booking' AND audience=? ORDER BY occurred_at,id",
-        [row.id, access.admin ? 'admin' : 'client'],
-      )
-    ).map((event) => ({
-      _id: String(event.id),
-      audience: event.audience,
-      message: event.message,
-      at: event.occurred_at,
-    })),
-    costumeSelections: await Promise.all(
-      holds.map(async (hold) => ({
-        costumeId: await unit.external('costumes', hold.costume_id, 'costumes'),
-        name: hold.name_snapshot || '',
-        typeId: hold.type_id_snapshot || undefined,
-        typeName: hold.type_name_snapshot || '',
-        size: hold.size,
-        quantity: hold.quantity,
-      })),
-    ),
-    costumeHold: holds[0]
-      ? {
-          status:
-            holds[0].status === 'temporary' && +new Date(holds[0].expires_at) <= Date.now()
-              ? 'expired'
-              : holds[0].status,
-          receiveDate: holds[0].receive_date,
-          returnDate: holds[0].return_date,
-          expiresAt: holds[0].expires_at,
-          releasedAt: holds[0].released_at,
-          releaseReason: holds[0].release_reason,
-        }
-      : null,
-  };
-}
-
+/** Truy vấn danh sách đơn kỷ yếu có phân trang và bộ lọc theo quyền người dùng. */
 export async function yearbookFeed(
   unit: SqlUnit,
   user: SqlActor,
@@ -175,6 +140,7 @@ export async function yearbookFeed(
 ) {
   const page = integer(options.page ?? 1, 'Trang', 1, 100000),
     limit = integer(options.limit ?? 20, 'Số bản ghi', 1, 100),
+    stageSql = yearbookStageSql(),
     where = ["o.service_type='yearbook'"],
     values: unknown[] = [];
   if (user.roles.includes(6)) {
@@ -211,7 +177,7 @@ export async function yearbookFeed(
       'Giai đoạn đơn không hợp lệ.',
       400,
     );
-    where.push(yearbookStageSql() + '=?');
+    where.push(stageSql + '=?');
     values.push(options.stage);
   }
   const view = options.view ?? '';
@@ -227,104 +193,20 @@ export async function yearbookFeed(
     where.push(
       "y.intake_status NOT IN ('cancelled','rejected') AND COALESCE(y.lifecycle,'intake') NOT IN ('cancelled','completed')",
     );
-  const from =
-    'FROM orders o JOIN yearbook_orders y ON y.order_id=o.id LEFT JOIN schedules s ON s.order_id=o.id LEFT JOIN quotes q ON q.order_id=o.id AND q.is_current=1 JOIN yearbook_packages pkg ON pkg.id=y.package_id LEFT JOIN order_changes change_row ON change_row.order_id=o.id AND change_row.is_current=1 WHERE ' +
-    where.join(' AND ');
-  const total = Number((await unit.one('SELECT COUNT(*) AS total ' + from, values))!.total);
-  const rows = await unit.rows(
-    `SELECT o.*,y.*,s.shoot_date,s.start_at AS confirmed_start,s.end_at AS confirmed_end,s.legacy_start_time,s.legacy_end_time,q.proposed_schedule,pkg.details,${yearbookStageSql()} AS stage,
-    COALESCE((SELECT SUM(CASE WHEN p.kind='refund' THEN -p.amount ELSE p.amount END) FROM payments p WHERE p.order_id=o.id),0) AS net_received,
-    CASE WHEN y.package_reservation_status='expired' THEN 0 WHEN change_row.status='applied' AND change_row.final_payable IS NOT NULL THEN change_row.final_payable ELSE COALESCE((SELECT SUM(l.quantity*l.unit_price) FROM quote_lines l WHERE l.quote_id=q.id),0) END AS payable
-    ${from} ORDER BY o.updated_at DESC,o.id DESC LIMIT ? OFFSET ?`,
-    [...values, limit, (page - 1) * limit],
-  );
-  const crew = rows.length
-    ? await unit.rows(
-        `SELECT c.order_id,c.role,u.id,u.name,u.username FROM order_crew c JOIN users u ON u.id=c.user_id WHERE c.order_id IN (${rows.map(() => '?').join(',')}) AND c.phase='assigned' ORDER BY c.id`,
-        rows.map((row) => row.id),
-      )
-    : [];
-  const orderIds = await externalAliases(
-    unit,
-    'orders',
-    rows.map((row) => String(row.id)),
-    'bookings',
-  );
-  const userIds = await externalAliases(
-    unit,
-    'users',
-    [...rows.map((row) => String(row.client_id)), ...crew.map((person) => String(person.id))],
-    'users',
-  );
-  const data = rows.map((row) => {
-    const snapshot = readJson<Record<string, any>>(row.package_snapshot, {}),
-      details = readJson<Record<string, any>>(row.details, {}),
-      proposed = readJson<Record<string, any>>(row.proposed_schedule, {}),
-      team = crew.filter((person) => String(person.order_id) === String(row.id));
-    const person = (value: any) =>
-      value
-        ? {
-            _id: userIds.get(String(value.id))!,
-            name: value.name || value.username,
-            username: value.username,
-          }
-        : null;
-    const lead = team.find((value) => value.role === 'lead'),
-      image = details.gallery?.[0]?.id,
-      net = integer(row.net_received),
-      payable = integer(row.payable);
-    return {
-      _id: orderIds.get(String(row.id))!,
-      bookingId: orderIds.get(String(row.id))!,
-      service: 'yearbook',
-      type: 'yearbook',
-      clientId: userIds.get(String(row.client_id))!,
-      contactName: row.contact_name,
-      phone: row.phone,
-      packageName: snapshot.name || '',
-      className: row.class_name,
-      school: row.school,
-      startAt: row.requested_start_at,
-      endAt: row.requested_end_at,
-      shootDate: row.shoot_date || proposed.shootDate || row.requested_start_at,
-      startTime: row.confirmed_start
-        ? new Date(+new Date(row.confirmed_start) + 25200000).toISOString().slice(11, 16)
-        : row.legacy_start_time || proposed.startTime,
-      updatedAt: row.workflow_updated_at || row.updated_at,
-      createdAt: row.created_at,
-      bookingStatus: row.intake_status,
-      status: row.intake_status,
-      lifecycle: row.lifecycle || 'intake',
-      orderStage: row.stage,
-      shootWindow:
-        row.confirmed_start && row.confirmed_end
-          ? {
-              startAt: new Date(row.confirmed_start).toISOString(),
-              endAt: new Date(row.confirmed_end).toISOString(),
-            }
-          : null,
-      progressStatus: row.progress_status,
-      version: row.version,
-      assignedPhotographer: person(lead),
-      assignedSupportPhotographers: team.filter((value) => value.role === 'support').map(person),
-      packageReservation: row.package_reservation_status
-        ? { status: row.package_reservation_status, expiresAt: row.package_reservation_expires_at }
-        : null,
-      thumbnailUrl: image ? '/api/media/packages/' + encodeURIComponent(image) : undefined,
-      ...(isOperator(user) || String(row.client_id) === user.sqlId
-        ? {
-            payment: {
-              netReceived: net,
-              totalDue: Math.max(0, payable - net),
-              refundDue: Math.max(0, net - payable),
-            },
-          }
-        : {}),
-    };
+  const { total, rows, crew, orderIds, userIds } = await queryYearbookFeed(unit, {
+    whereSql: where.join(' AND '),
+    values,
+    stageSql,
+    page,
+    limit,
   });
-  return { data, pagination: { total, page, limit } };
+  return {
+    data: yearbookFeedDto(rows, crew, orderIds, userIds, user),
+    pagination: { total, page, limit },
+  };
 }
 
+/** Validate payload, kiểm tra idempotency theo creation_key và tạo đơn kỷ yếu kèm costume hold tạm thời 15 phút. */
 export async function createYearbook(
   unit: SqlUnit,
   user: SqlActor,
@@ -420,20 +302,16 @@ export async function createYearbook(
     ...(students.length ? [students] : []),
   ]);
   if (key) {
-    const prior = await unit.one(
-      "SELECT id,creation_fingerprint FROM orders WHERE service_type='yearbook' AND client_id=? AND creation_key=?",
-      [user.sqlId, key],
-    );
+    const prior = await findPriorYearbookOrder(unit, user.sqlId, key);
     if (prior) {
       requireState(
         prior.creation_fingerprint === fingerprint,
         'Mã gửi yêu cầu đã được dùng cho nội dung khác.',
       );
-      return { id: await unit.external('orders', prior.id, 'bookings'), created: false };
+      return { id: await externalOrderId(unit, prior.id), created: false };
     }
   }
-  const packageId = await unit.resolve('yearbook_packages', packageValue, ['packages']),
-    pkg = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [packageId]);
+  const { packageId, pkg } = await findYearbookPackageByExternalId(unit, packageValue);
   requireState(pkg, 'Gói dịch vụ không còn tồn tại.', 404);
   const packageView = await packageDto(unit, pkg!),
     agreement = readAgreement(input.packageAgreement, packageView, members, start, end),
@@ -449,34 +327,28 @@ export async function createYearbook(
       description: pkg!.description || '',
       printGift: packageView.printGift ?? { enabled: false },
     };
-  const id = await unit.insert('orders', {
-    service_type: 'yearbook',
-    client_id: user.sqlId,
-    creation_key: key || null,
-    creation_fingerprint: fingerprint,
-    contact_name: contactName,
-    phone,
-    note,
-    version: 0,
-    created_at: new Date(),
-    updated_at: new Date(),
-  });
-  await unit.execute(
-    'INSERT INTO yearbook_orders(order_id,package_id,package_snapshot,agreement_snapshot,intake_students_snapshot,members_count,class_name,school,requested_start_at,requested_end_at,location,intake_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    [
-      id,
+  const id = await insertYearbookOrder(
+    unit,
+    {
+      client_id: user.sqlId,
+      creation_key: key || null,
+      creation_fingerprint: fingerprint,
+      contact_name: contactName,
+      phone,
+      note,
+    },
+    {
       packageId,
-      json(snapshot),
-      json(agreement),
-      json(students),
+      snapshot,
+      agreement,
+      students,
       members,
       className,
       school,
       start,
       end,
       location,
-      'pending',
-    ],
+    },
   );
   const row = await loadYearbook(unit, id);
   if (selections.length) {
@@ -489,10 +361,7 @@ export async function createYearbook(
       );
     await yearbookCostumesAvailable(unit, row, items);
     for (const item of items) {
-      const costume = await unit.one(
-        'SELECT c.name,c.costume_type_id,t.name AS type_name,c.item_kind FROM costumes c JOIN costume_types t ON t.id=c.costume_type_id WHERE c.id=?',
-        [item.costumeId],
-      );
+      const costume = await findCostumeWithType(unit, item.costumeId);
       requireState(costume?.item_kind === 'clothing', 'Trang phục gói phải là quần áo.', 400);
       counts.set(
         costume!.costume_type_id,
@@ -503,22 +372,16 @@ export async function createYearbook(
         'Số lượng mỗi loại trang phục không được vượt quá sĩ số.',
         400,
       );
-      await unit.insert('costume_reservations', {
+      await insertIntakeCostumeReservation(unit, {
         order_id: id,
         costume_id: item.costumeId,
         size: item.size,
         quantity: item.quantity,
         receive_date: item.receiveDate,
         return_date: item.returnDate,
-        phase: 'intake',
-        status: 'temporary',
         expires_at: new Date(Date.now() + 15 * 60000),
         name_snapshot: costume!.name,
-        type_id_snapshot: await unit.external(
-          'costume_types',
-          costume!.costume_type_id,
-          'costumetypes',
-        ),
+        costume_type_id: costume!.costume_type_id,
         type_name_snapshot: costume!.type_name,
       });
     }
@@ -546,30 +409,22 @@ export async function createYearbook(
   return { id, created: true };
 }
 
+/** Chạy expireYearbookBookings (throttled) rồi truy vấn danh sách workflow kỷ yếu theo query. */
 export async function listYearbookWorkflows(user: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql((unit) => yearbookFeed(unit, user, query));
 }
 
+/** Lấy danh sách thông báo của các đơn kỷ yếu phù hợp với quyền người dùng. */
 export async function listYearbookNotifications(user: SqlActor) {
   const admin = isOperator(user);
   return readSql(async (unit) => {
-    const events = await unit.rows(
-      `SELECT e.*,o.client_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.service_type='yearbook' AND e.audience=?${admin ? '' : ' AND o.client_id=?'} ORDER BY e.occurred_at DESC,e.id DESC LIMIT 100`,
-      [admin ? 'admin' : 'client', ...(admin ? [] : [user.sqlId])],
-    );
-    return Promise.all(
-      events.map(async (event) => ({
-        _id: String(event.id),
-        bookingId: await unit.external('orders', event.order_id, 'bookings'),
-        message: event.message,
-        at: event.occurred_at,
-        unread: +new Date(event.occurred_at) > +(user.notificationReadAt || 0),
-      })),
-    );
+    const { events, bookingIds } = await findYearbookNotifications(unit, admin, user.sqlId);
+    return yearbookNotificationDto(events, bookingIds, user);
   });
 }
 
+/** Cập nhật mốc thời gian đã đọc thông báo cho người dùng hiện tại. */
 export async function markYearbookNotificationsRead(currentActor: SqlActor, rawAt: unknown) {
   const at = new Date(String(rawAt));
   requireState(
@@ -579,13 +434,11 @@ export async function markYearbookNotificationsRead(currentActor: SqlActor, rawA
   );
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1, 6]);
-    await unit.execute(
-      'UPDATE users SET notification_read_at=GREATEST(COALESCE(notification_read_at,?),?) WHERE id=?',
-      [at, at, currentActor.sqlId],
-    );
+    await markYearbookNotificationsReadAt(unit, currentActor.sqlId, at);
   });
 }
 
+/** Chạy expireYearbookBookings (throttled) và lấy danh sách booking kỷ yếu dạng bookingRecordDto. */
 export async function listYearbookBookings(user: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql(async (unit) => {
@@ -603,6 +456,7 @@ export async function listYearbookBookings(user: SqlActor, query: Record<string,
   });
 }
 
+/** Tạo booking kỷ yếu cho khách (role 6) trong transaction có kiểm tra Idempotency-Key. */
 export async function createYearbookBooking(
   currentActor: SqlActor,
   body: any,
@@ -615,11 +469,13 @@ export async function createYearbookBooking(
   );
 }
 
+/** Chạy expireYearbookBookings (throttled) và trả về chi tiết workflow dạng yearbookDto. */
 export async function getYearbookWorkflowById(user: SqlActor, id: string) {
   await runThrottledExpiry('yearbook-bookings', () => expireYearbookBookings());
   return readSql(async (unit) => yearbookDto(unit, await loadYearbook(unit, id), user));
 }
 
+/** Thay thế toàn bộ roster học sinh trong transaction với Idempotency-Key và optimistic locking (expectedVersion). */
 export async function replaceYearbookMembers(
   currentActor: SqlActor,
   bookingId: string,
@@ -640,7 +496,7 @@ export async function replaceYearbookMembers(
       key &&
       !(await claimCommand(unit, {
         scope: 'workflow',
-        dedupeKey: `${await unit.external('orders', row.id, 'bookings')}:${user._id}:${key}`,
+        dedupeKey: `${await externalOrderId(unit, row.id)}:${user._id}:${key}`,
         fingerprint: digest(body.members),
         orderId: row.id,
         actorId: user.sqlId,
@@ -653,7 +509,7 @@ export async function replaceYearbookMembers(
       'Dữ liệu đã thay đổi. Tải lại trước khi sửa.',
     );
     const quote = await yearbookQuote(unit, row.id),
-      schedule = await unit.one('SELECT id FROM schedules WHERE order_id=?', [row.id]);
+      schedule = await findYearbookSchedule(unit, row.id);
     requireState(
       row.intake_status === 'approved' &&
         !row.member_entry_opened &&
@@ -675,6 +531,7 @@ export async function replaceYearbookMembers(
   return readSql(async (unit) => yearbookDto(unit, await loadYearbook(unit, id), currentActor));
 }
 
+/** Duyệt hoặc từ chối booking kỷ yếu (ủy quyền qua package.approve nếu có agreement hoặc cập nhật intake_status và gửi email). */
 export async function reviewYearbookBooking(
   currentActor: SqlActor,
   bookingId: string,
@@ -700,20 +557,13 @@ export async function reviewYearbookBooking(
       row.intake_status === 'pending' && +new Date(row.requested_start_at) > Date.now(),
       'Yêu cầu đã xử lý hoặc thời gian mong muốn đã qua.',
     );
-    await unit.update('yearbook_orders', 'order_id', row.id, {
+    await updateYearbookOrder(unit, row.id, {
       intake_status: status,
       review_note: note,
       reviewed_by: user.sqlId,
       reviewed_at: new Date(),
     });
-    await unit.execute(
-      "UPDATE costume_reservations SET status=?,expires_at=NULL,released_at=? WHERE order_id=? AND phase='intake' AND status IN ('temporary','approved')",
-      [
-        status === 'approved' ? 'approved' : 'released',
-        status === 'approved' ? null : new Date(),
-        row.id,
-      ],
-    );
+    await updateIntakeCostumeReservationsOnReview(unit, row.id, status);
     await yearbookEvent(
       unit,
       row,
@@ -729,6 +579,7 @@ export async function reviewYearbookBooking(
   return { message: 'Đã phản hồi yêu cầu', data: { _id: bookingId } };
 }
 
+/** Giải phóng costume hold giai đoạn intake của đơn (chỉ admin role 1) và ghi order_events. */
 export async function releaseYearbookCostumeHold(
   currentActor: SqlActor,
   bookingId: string,
@@ -738,10 +589,7 @@ export async function releaseYearbookCostumeHold(
   const row = await transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1]),
       row = await loadYearbook(unit, bookingId, true);
-    const affected = await unit.execute(
-      "UPDATE costume_reservations SET status='released',released_at=UTC_TIMESTAMP(3),release_reason=? WHERE order_id=? AND phase='intake' AND status IN ('temporary','approved')",
-      [note, row.id],
-    );
+    const affected = await releaseIntakeCostumeHold(unit, row.id, note);
     requireState(affected, 'Không có giữ trang phục hiện hành để bỏ giữ.');
     await yearbookEvent(unit, row, 'costume.release', note, 'client', user, 'booking');
     return row;
@@ -750,6 +598,7 @@ export async function releaseYearbookCostumeHold(
   return { costumeSelections: dto.costumeSelections, costumeHold: dto.costumeHold };
 }
 
+/** Lấy thông tin chi tiết booking kỷ yếu theo mã đơn sau khi kiểm tra quyền truy cập. */
 export async function getYearbookBookingById(user: SqlActor, bookingId: string) {
   return readSql(async (unit) => {
     const row = await loadYearbook(unit, bookingId);
@@ -758,20 +607,18 @@ export async function getYearbookBookingById(user: SqlActor, bookingId: string) 
   });
 }
 
+/** Tìm và xác thực đơn kỷ yếu đang mở link tự nhập học sinh theo hash của token (hoặc ném 404). */
 async function findMemberIntake(unit: SqlUnit, token: string, lock = false) {
   requireState(
     token.length >= 32 && token.length <= 128,
     'Liên kết nhập học sinh không khả dụng.',
     404,
   );
-  const found = await unit.one(
-    'SELECT order_id FROM yearbook_orders WHERE member_entry_token_hash=? AND member_entry_opened=1',
-    [digest(token)],
-  );
+  const found = await findMemberIntakeOrderId(unit, digest(token));
   requireState(found, 'Liên kết nhập học sinh không khả dụng.', 404);
   const row = await loadYearbook(unit, String(found!.order_id), lock),
     quote = await yearbookQuote(unit, row.id),
-    schedule = await unit.one('SELECT id FROM schedules WHERE order_id=?', [row.id]);
+    schedule = await findYearbookSchedule(unit, row.id);
   requireState(
     row.member_entry_opened &&
       row.intake_status === 'approved' &&
@@ -782,6 +629,7 @@ async function findMemberIntake(unit: SqlUnit, token: string, lock = false) {
   return row;
 }
 
+/** Lấy thông tin gói, lớp và trang phục cho trang tự nhập danh sách học sinh qua token. */
 export async function getMemberIntakeContext(token: string) {
   return readSql(async (unit) => {
     const row = await findMemberIntake(unit, token);
@@ -794,6 +642,7 @@ export async function getMemberIntakeContext(token: string) {
   });
 }
 
+/** Lưu thông tin học sinh tự nộp qua token và tăng version workflow nếu roster có thay đổi. */
 export async function submitMemberIntake(
   currentActor: SqlActor,
   token: string,
@@ -804,7 +653,7 @@ export async function submitMemberIntake(
       row = await findMemberIntake(unit, token, true);
     if (await submitYearbookMember(unit, row, body)) {
       await advanceVersion(unit, row.id, row.version);
-      await unit.update('yearbook_orders', 'order_id', row.id, {
+      await updateYearbookOrder(unit, row.id, {
         workflow_updated_at: new Date(),
       });
       await yearbookEvent(

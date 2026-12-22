@@ -1,21 +1,32 @@
 import { integer, json, readJson, SqlProblem, type SqlUnit } from '../../mysql/database';
 import { digest } from '../../mysql/commands';
-import { text } from '../catalog/catalog';
+import { text } from '../catalog/catalog.dto';
 import { appendActivity } from '../staff/classCrm';
-import { yearbookRoster, type YearbookRow } from './yearbookStore';
+import {
+  countStudentYearbookMembers,
+  defaultSuperadminUser,
+  deleteStudentYearbookMember,
+  externalUserId,
+  findClassYearbookForUpdate,
+  findStudentRequestFingerprint,
+  getYearbookDepositStats,
+  insertClassYearbook,
+  insertStudentYearbook,
+  linkClassToYearbookOrder,
+  rememberWorkflowStudentAlias,
+  resolveStudentYearbookId,
+  shiftStudentYearbookPositions,
+  updateClassYearbook,
+  updateStudentYearbookMember,
+  updateYearbookClassCounts,
+  updateYearbookOrder,
+  yearbookRoster,
+  type YearbookRow,
+} from './yearbook.repository';
 
-export async function defaultSuperadminUser(unit: SqlUnit) {
-  const username = (process.env.SEED_ADMIN_USERNAME || 'superadmin').trim();
-  const byUsername = await unit.one<{ id: string; name: string; username: string }>(
-    'SELECT CAST(id AS CHAR) AS id, name, username FROM users WHERE username=? AND is_active=1 LIMIT 1',
-    [username],
-  );
-  if (byUsername) return byUsername;
-  return unit.one<{ id: string; name: string; username: string }>(
-    'SELECT CAST(id AS CHAR) AS id, name, username FROM users WHERE role_id=1 AND is_active=1 ORDER BY id LIMIT 1',
-  );
-}
+export { defaultSuperadminUser, updateYearbookClassCounts };
 
+/** Kiểm tra và chuẩn hóa dữ liệu thông tin một học sinh kỷ yếu. */
 export function normalizeYearbookMember(input: any) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new SqlProblem(400, 'Thông tin học sinh không hợp lệ.');
@@ -58,10 +69,12 @@ export function normalizeYearbookMember(input: any) {
     notes: text(input.notes || '', 500, false),
   };
 }
+
+/** Khởi tạo trạng thái workflow ban đầu và sao chép danh sách học sinh từ intake vào roster. */
 export async function initializeYearbookWorkflow(unit: SqlUnit, row: YearbookRow) {
   if (row.workflow_created_at) return;
   const now = new Date();
-  await unit.update('yearbook_orders', 'order_id', row.id, {
+  await updateYearbookOrder(unit, row.id, {
     lifecycle: 'intake',
     workflow_created_at: now,
     workflow_updated_at: now,
@@ -76,7 +89,7 @@ export async function initializeYearbookWorkflow(unit: SqlUnit, row: YearbookRow
   row.progress_status = 'not_started';
   // Intake is an immutable snapshot. Only this first transition copies it into the live roster.
   for (const [position, member] of row.intakeStudents.entries()) {
-    const id = await unit.insert('studentYearbook', {
+    const id = await insertStudentYearbook(unit, {
       order_id: row.id,
       class_id: row.class_id || null,
       position,
@@ -84,15 +97,13 @@ export async function initializeYearbookWorkflow(unit: SqlUnit, row: YearbookRow
       created_at: now,
       updated_at: now,
     });
-    if (member._id)
-      await unit.remember('bookingworkflows', String(member._id), 'studentYearbook', id);
+    if (member._id) await rememberWorkflowStudentAlias(unit, String(member._id), id);
   }
 }
+
+/** Tạo hoặc đồng bộ bản ghi lớp học CRM tương ứng với đơn chụp kỷ yếu. */
 export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
-  const dep = await unit.one<{ net: number; last_at: Date | null }>(
-    "SELECT COALESCE(SUM(CASE WHEN kind='refund' THEN -amount ELSE amount END),0) AS net, MAX(CASE WHEN kind='deposit' THEN received_at ELSE NULL END) AS last_at FROM payments WHERE order_id=?",
-    [row.id],
-  );
+  const dep = await getYearbookDepositStats(unit, row.id);
   const depositNet = Math.max(0, Number(dep?.net || 0));
   const isWebPackageOrder = Boolean(row.agreement_snapshot || row.agreement);
   const shouldJumpToNotShot = depositNet > 0 || isWebPackageOrder;
@@ -110,12 +121,12 @@ export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
           note: isWebPackageOrder
             ? 'Lớp tự chọn gói và đặt cọc trên trang web'
             : 'Lớp đã đặt cọc và chốt lịch chụp',
-          actorId: superadmin ? await unit.external('users', superadmin.id, 'users') : undefined,
+          actorId: superadmin ? await externalUserId(unit, superadmin.id) : undefined,
           actorName: 'Hệ thống',
           at: nowIso,
         })
       : [];
-    id = await unit.insert('classYearbook', {
+    id = await insertClassYearbook(unit, {
       class_name: row.class_name || `${row.contact_name}${pkgName ? ` - ${pkgName}` : ''}`,
       school: row.school || '',
       contact_name: row.contact_name,
@@ -136,18 +147,10 @@ export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
       created_at: new Date(),
       updated_at: new Date(),
     });
-    await unit.update('yearbook_orders', 'order_id', row.id, { class_id: id });
+    await linkClassToYearbookOrder(unit, row.id, id);
     row.class_id = id;
-    await unit.execute('UPDATE studentYearbook SET class_id=? WHERE order_id=?', [id, row.id]);
-    await unit.execute(
-      'UPDATE finance_transactions SET class_id=? WHERE order_id=? AND class_id IS NULL',
-      [id, row.id],
-    );
   } else if (shouldJumpToNotShot) {
-    const existing = await unit.one(
-      'SELECT id,pipeline_stage,assigned_sale_id,selected_package_id,deposit_amount,deposit_date,activity_logs FROM classYearbook WHERE id=? FOR UPDATE',
-      [id],
-    );
+    const existing = await findClassYearbookForUpdate(unit, id);
     if (existing) {
       const updates: Record<string, any> = { updated_at: new Date() };
       const currentStage = existing.pipeline_stage || 'not_started';
@@ -161,7 +164,7 @@ export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
             note: isWebPackageOrder
               ? 'Lớp tự chọn gói và đặt cọc trên trang web'
               : 'Lớp đã đặt cọc và chốt lịch chụp',
-            actorId: superadmin ? await unit.external('users', superadmin.id, 'users') : undefined,
+            actorId: superadmin ? await externalUserId(unit, superadmin.id) : undefined,
             actorName: 'Hệ thống',
             at: nowIso,
           }),
@@ -177,25 +180,14 @@ export async function yearbookClass(unit: SqlUnit, row: YearbookRow) {
         updates.deposit_amount = depositNet;
         updates.deposit_date = dep?.last_at || new Date();
       }
-      await unit.update('classYearbook', 'id', id, updates);
+      await updateClassYearbook(unit, id, updates);
     }
   }
   await updateYearbookClassCounts(unit, row);
   return String(id);
 }
-export async function updateYearbookClassCounts(unit: SqlUnit, row: YearbookRow) {
-  if (!row.class_id) return;
-  const counts = await unit.one(
-    "SELECT COUNT(*) AS total,COALESCE(SUM(gender='male'),0) AS total_male,COALESCE(SUM(gender='female'),0) AS total_female FROM studentYearbook WHERE order_id=?",
-    [row.id],
-  );
-  await unit.update('classYearbook', 'id', row.class_id, {
-    total: counts!.total,
-    total_male: counts!.total_male,
-    total_female: counts!.total_female,
-    updated_at: new Date(),
-  });
-}
+
+/** Kiểm tra đơn kỷ yếu có đang ở giai đoạn cho phép thu thập danh sách học sinh hay không. */
 export function canCollectYearbookMembers(
   row: YearbookRow,
   quote: Record<string, any> | null,
@@ -208,6 +200,8 @@ export function canCollectYearbookMembers(
       : !schedule && ['awaiting_deposit', 'ready_to_confirm'].includes(row.lifecycle))
   );
 }
+
+/** Thay thế toàn bộ danh sách học sinh của đơn kỷ yếu và lưu lịch sử chỉnh sửa. */
 export async function replaceYearbookRoster(
   unit: SqlUnit,
   row: YearbookRow,
@@ -223,7 +217,7 @@ export async function replaceYearbookRoster(
   for (const item of input) {
     let id: string | undefined;
     if (item?._id) {
-      id = await unit.resolve('studentYearbook', item._id, ['bookingworkflows', 'students']);
+      id = await resolveStudentYearbookId(unit, item._id);
       if (!byId.has(id) || seen.has(id))
         throw new SqlProblem(400, 'Mã học sinh bị trùng hoặc không thuộc đơn này.');
       seen.add(id);
@@ -233,28 +227,22 @@ export async function replaceYearbookRoster(
   const history = readJson<any[]>(row.member_roster_history, []);
   history.push({
     version: row.version,
-    changedBy: await unit.external('users', userId, 'users'),
+    changedBy: await externalUserId(unit, userId),
     at: new Date(),
     members: existing.map(({ sqlId: _id, ...member }: any) => member),
   });
-  await unit.update('yearbook_orders', 'order_id', row.id, {
+  await updateYearbookOrder(unit, row.id, {
     member_roster_history: json(history),
   });
   // Move positions outside the input range before assigning the unique order/position keys.
-  await unit.execute('UPDATE studentYearbook SET position=position+1000000 WHERE order_id=?', [
-    row.id,
-  ]);
+  await shiftStudentYearbookPositions(unit, row.id);
   for (const member of existing as any[])
-    if (!seen.has(member.sqlId))
-      await unit.execute('DELETE FROM studentYearbook WHERE id=? AND order_id=?', [
-        member.sqlId,
-        row.id,
-      ]);
+    if (!seen.has(member.sqlId)) await deleteStudentYearbookMember(unit, member.sqlId, row.id);
   for (const [position, entry] of normalized.entries()) {
     const data = { ...entry.data, position, updated_at: new Date() };
-    if (entry.id) await unit.update('studentYearbook', 'id', entry.id, data);
+    if (entry.id) await updateStudentYearbookMember(unit, entry.id, data);
     else
-      await unit.insert('studentYearbook', {
+      await insertStudentYearbook(unit, {
         ...data,
         order_id: row.id,
         class_id: row.class_id || null,
@@ -263,6 +251,8 @@ export async function replaceYearbookRoster(
   }
   await updateYearbookClassCounts(unit, row);
 }
+
+/** Lưu thông tin học sinh tự nộp qua public link, kiểm tra idempotency theo requestId/fingerprint và giới hạn sĩ số. */
 export async function submitYearbookMember(unit: SqlUnit, row: YearbookRow, input: any) {
   const requestId = text(input?.requestId, 128);
   if (!/^[\w.:-]{8,128}$/.test(requestId))
@@ -279,10 +269,7 @@ export async function submitYearbookMember(unit: SqlUnit, row: YearbookRow, inpu
       shirtSize: data.shirt_size,
       notes: data.notes,
     });
-  const prior = await unit.one(
-    'SELECT request_fingerprint FROM studentYearbook WHERE order_id=? AND request_id=?',
-    [row.id, requestId],
-  );
+  const prior = await findStudentRequestFingerprint(unit, row.id, requestId);
   if (prior) {
     const legacyFingerprint = digest({
       name: data.name,
@@ -302,12 +289,10 @@ export async function submitYearbookMember(unit: SqlUnit, row: YearbookRow, inpu
       throw new SqlProblem(409, 'Mã gửi đã được dùng cho thông tin học sinh khác.');
     return false;
   }
-  const count = Number(
-    (await unit.one('SELECT COUNT(*) AS n FROM studentYearbook WHERE order_id=?', [row.id]))!.n,
-  );
+  const count = await countStudentYearbookMembers(unit, row.id);
   if (count >= row.members_count)
     throw new SqlProblem(409, 'Đã nhận đủ thông tin học sinh của lớp.');
-  await unit.insert('studentYearbook', {
+  await insertStudentYearbook(unit, {
     order_id: row.id,
     class_id: row.class_id || null,
     position: count,

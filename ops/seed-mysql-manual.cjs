@@ -10,8 +10,17 @@ const env = r('dotenv').parse(fs.readFileSync(path.join(root, 'backend/.env'), '
 Object.assign(process.env, env);
 process.env.TS_NODE_PROJECT = path.join(root, 'backend/tsconfig.json');
 r('ts-node/register/transpile-only');
-const db = require('../backend/src/mysql/database'),
-  { privateDirectory } = require('../backend/src/mysql/sourceSnapshot');
+const db = require('../backend/src/mysql/database');
+const { spawnSync } = require('node:child_process');
+function privateDirectory(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') {
+    const id = spawnSync('whoami.exe', [], { encoding: 'utf8', windowsHide: true });
+    if (id.status !== 0) throw new Error('Cannot identify directory owner');
+    const acl = spawnSync('icacls.exe', [dir, '/inheritance:r', '/grant:r', `${id.stdout.trim()}:(OI)(CI)F`], { encoding: 'utf8', windowsHide: true });
+    if (acl.status !== 0) throw new Error('Cannot restrict directory ACL');
+  }
+}
 const directory = path.join(root, '.workflow-tools/mysql-manual-test');
 const readJson = (value, fallback) => db.readJson(value, fallback);
 async function audit(name = 'audit-before.json') {
@@ -114,10 +123,10 @@ async function audit(name = 'audit-before.json') {
 const SEED = 'manual-test:mysql:v1',
   DAY = 86400000,
   HOUR = 3600000;
-const { postPayment, createPaymentRequest } = require('../backend/src/modules/payments/payments');
-const { conceptPackageDto, packageDto } = require('../backend/src/modules/catalog/catalog');
-const { rentalPolicy, dayString } = require('../backend/src/modules/rentals/rentalStore');
-const { loadYearbook } = require('../backend/src/modules/yearbook/yearbookStore');
+const { postPayment, createPaymentRequest } = require('../backend/src/modules/payments/payments.service');
+const { conceptPackageDto, packageDto } = require('../backend/src/modules/catalog/catalog.dto');
+const { rentalPolicy, dayString } = require('../backend/src/modules/rentals/rentals.dto');
+const { loadYearbook } = require('../backend/src/modules/yearbook/yearbook.repository');
 const { replaceYearbookRoster, yearbookClass } = require('../backend/src/modules/yearbook/yearbookRoster');
 const { deliveryFile, deliveryDirectory } = require('../backend/src/modules/albums/albumTransport');
 const J = JSON.stringify,
@@ -1252,7 +1261,7 @@ async function seedConcept(spec, code = spec[0]) {
         acceptedAt: created,
       };
     if (awaiting) {
-      const resources = require('../backend/src/modules/conceptOrders/conceptOrderStore');
+      const resources = require('../backend/src/modules/conceptOrders/conceptOrders.service');
       if (
         !(await resources.studioAvailable(u, start, end, id)) ||
         !(await resources.photographerFree(u, accounts.an.id, start, end, id))
@@ -1423,7 +1432,7 @@ async function seedRental(spec, code = spec[0]) {
               ? 'returned'
               : state;
     if (awaiting)
-      await require('../backend/src/modules/rentals/rentalStore').ensureRentalStock(
+      await require('../backend/src/modules/rentals/rentals.service').ensureRentalStock(
         u,
         {
           pricingMode: 'daily',

@@ -80,7 +80,6 @@ async function main() {
       GAS_WEBHOOK_URL: '',
       GAS_WEBHOOK_SECRET: '',
     });
-    delete process.env.MYSQL_MAINTENANCE_MODE;
     await db.initializeSql();
     const picture = await r('sharp')({
       create: { width: 8, height: 8, channels: 3, background: { r: 120, g: 160, b: 180 } },

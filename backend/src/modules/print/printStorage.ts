@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import sharp from 'sharp';
 import { SqlProblem as WorkflowProblem } from '../../mysql/database';
 
+/** Xác định thư mục lưu trữ tệp ảnh in riêng tư và đảm bảo tách biệt với media công khai. */
 export const printMediaDirectory = () => {
   const directory = process.env.PRINT_MEDIA_DIR
     ? path.resolve(__dirname, '../../..', process.env.PRINT_MEDIA_DIR)
@@ -22,12 +23,14 @@ export const printMediaDirectory = () => {
   return directory;
 };
 
+/** Xác định thư mục lưu trữ ảnh minh họa danh mục sản phẩm in. */
 export const printCatalogMediaDirectory = () =>
   path.resolve(
     process.env.PRINT_CATALOG_MEDIA_DIR ||
       path.join(__dirname, '../../../../.data/print-catalog-media'),
   );
 
+/** Validate định dạng storageId và trả về đường dẫn file ảnh in trên đĩa; ném lỗi 400 nếu sai mẫu. */
 export function printStoragePath(storageId: string) {
   if (!/^[a-f0-9-]{36}(?:-thumb)?\.(?:jpg|png|webp)$/.test(storageId)) {
     throw new WorkflowProblem(400, 'Mã tệp ảnh in không hợp lệ.');
@@ -35,6 +38,7 @@ export function printStoragePath(storageId: string) {
   return path.join(printMediaDirectory(), storageId);
 }
 
+/** Xóa các tệp ảnh in và ảnh thu nhỏ tương ứng trên ổ đĩa. */
 export async function removePrintFiles(storageIds: string[]) {
   await Promise.all(
     storageIds
@@ -51,6 +55,7 @@ export async function removePrintFiles(storageIds: string[]) {
   );
 }
 
+/** Validate ảnh (JPEG/PNG/WebP, tối đa 60MP), auto-rotate EXIF, tạo thumbnail WebP và lưu buffer lên đĩa. */
 export async function storePrintImageBuffer(buffer: Buffer) {
   let metadata: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
   try {
@@ -97,6 +102,7 @@ export async function storePrintImageBuffer(buffer: Buffer) {
   }
 }
 
+/** Stream file ảnh in từ đĩa về HTTP response kèm header Cache-Control và X-Content-Type-Options. */
 export async function sendPrintStoredFile(res: Response, storageId: string, downloadName?: string) {
   const file = printStoragePath(storageId);
   try {
@@ -114,6 +120,7 @@ export async function sendPrintStoredFile(res: Response, storageId: string, down
   );
 }
 
+/** Chuẩn hóa kích thước sang WebP và lưu ảnh minh họa danh mục in. */
 export async function storePrintCatalogImage(file: Express.Multer.File): Promise<string> {
   let output: Buffer;
   try {

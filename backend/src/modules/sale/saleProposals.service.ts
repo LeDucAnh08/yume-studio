@@ -1,5 +1,4 @@
 import {
-  entityId,
   externalAliases,
   json,
   readJson,
@@ -9,16 +8,36 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
-import { text } from '../catalog/catalog';
-import { isOperator } from './salePolicy';
-import { saleSummary, saleSummaryFingerprint } from './saleSummary';
-import { createYearbook } from '../yearbook/yearbook.service';
+import { lockActor } from '../auth/auth.service';
+import { text } from '../catalog/catalog.dto';
 import { checkoutConceptSql } from '../conceptOrders/conceptOrders.service';
 import { createRentalSql } from '../rentals/rentals.service';
+import { createYearbook } from '../yearbook/yearbook.service';
+import { isOperator } from './salePolicy';
+import { proposalDto, saleSummary, saleSummaryFingerprint } from './saleProposals.dto';
+import {
+  countSaleProposals,
+  deleteProposalRevisionsByProposalId,
+  deleteSaleProposalById,
+  findActiveCustomersBySearch,
+  findLinkedProposalRevision,
+  findSaleDashboardCounts,
+  findSaleProposalById,
+  findSaleProposalListRows,
+  insertOrderEvent,
+  insertProposalRevision,
+  insertSaleProposal,
+  lockActiveCustomerUser,
+  lockCostumesByIds,
+  lockCustomerForCreate,
+  lockProposalRevisionByVersion,
+  updateProposalRevision,
+  updateSaleProposal,
+} from './saleProposals.repository';
 
 const services = ['yearbook', 'concept', 'rental'];
 
+/** Kiểm tra dữ liệu JSON đầu vào của yêu cầu đặt hộ có hợp lệ và dưới 1 MB. */
 function payloadInput(value: any) {
   if (
     !value ||
@@ -30,11 +49,9 @@ function payloadInput(value: any) {
   return value;
 }
 
+/** Tải proposal theo ID (hỗ trợ lock FOR UPDATE), kiểm tra quyền xem và ẩn bản draft với khách hàng. */
 async function loadProposal(unit: SqlUnit, id: string, user: SqlActor, lock = false) {
-  const row = await unit.one(
-    'SELECT * FROM sales_order_proposals WHERE id=?' + (lock ? ' FOR UPDATE' : ''),
-    [entityId(id)],
-  );
+  const row = await findSaleProposalById(unit, id, lock);
   if (
     !row ||
     (!isOperator(user) &&
@@ -44,84 +61,14 @@ async function loadProposal(unit: SqlUnit, id: string, user: SqlActor, lock = fa
   return row;
 }
 
-async function proposalDto(unit: SqlUnit, row: any, user: SqlActor) {
-  const client = await unit.one('SELECT name,username FROM users WHERE id=?', [row.client_id]);
-  const revisions = await unit.rows(
-    'SELECT r.*,u.name AS sender_name,u.username AS sender_username FROM sales_proposal_revisions r JOIN users u ON u.id=r.sent_by WHERE r.proposal_id=? ORDER BY r.version DESC',
-    [row.id],
-  );
-  const current = revisions.find((r) => r.version === row.version);
-  let previewSummary = current ? readJson<Record<string, any>>(current.summary, {}) : undefined;
-  let previewError: string | undefined;
-  if (isOperator(user) && !current && row.status !== 'confirmed') {
-    try {
-      previewSummary = await saleSummary(unit, row.service_type, readJson(row.payload, {}));
-    } catch (error) {
-      if (!(error instanceof SqlProblem)) throw error;
-      previewError = error.message;
-    }
-  }
-  const order = current?.order_id
-    ? await unit.one('SELECT id,service_type FROM orders WHERE id=?', [current.order_id])
-    : null;
-  const orderId = order
-    ? await unit.external(
-        'orders',
-        order.id,
-        row.service_type === 'yearbook'
-          ? 'bookings'
-          : row.service_type === 'concept'
-            ? 'conceptorders'
-            : 'rentalorders',
-      )
-    : null;
-  return {
-    _id: String(row.id),
-    serviceType: row.service_type,
-    clientId: await unit.external('users', row.client_id, 'users'),
-    clientName: client?.name || client?.username || '',
-    version: row.version,
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    ...(isOperator(user)
-      ? {
-          payload: readJson(row.payload, {}),
-          editorState: readJson(row.editor_state, null),
-          previewSummary,
-          previewError,
-          previewFingerprint: previewSummary ? saleSummaryFingerprint(previewSummary) : null,
-        }
-      : {}),
-    revisions: revisions.map((r) => ({
-      version: r.version,
-      payload: readJson(r.payload, {}),
-      summary: readJson(r.summary, {}),
-      sentBy: r.sender_name || r.sender_username,
-      sentAt: r.sent_at,
-      respondedAt: r.responded_at,
-      responseNote: r.response_note,
-    })),
-    orderPath: orderId
-      ? row.service_type === 'yearbook'
-        ? `/account/bookings/${orderId}`
-        : row.service_type === 'concept'
-          ? `/account/concept-orders/${orderId}?payment=deposit`
-          : `/account/rentals/${orderId}?payment=deposit`
-      : null,
-  };
-}
-
+/** Đối chiếu summary fingerprint, tạo đơn chính thức (yearbook/concept/rental) cho khách và cập nhật trạng thái confirmed. */
 async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: SqlActor) {
   const payload = readJson<any>(revision.payload, {});
   if (row.service_type === 'rental') {
     const costumeIds: string[] = [];
     for (const line of payload.lines)
       costumeIds.push(await unit.resolve('costumes', line.costumeId, ['costumes']));
-    await unit.rows(
-      `SELECT id FROM costumes WHERE id IN (${costumeIds.map(() => '?').join(',')}) ORDER BY id FOR UPDATE`,
-      costumeIds,
-    );
+    await lockCostumesByIds(unit, costumeIds);
   }
   if (
     saleSummaryFingerprint(await saleSummary(unit, row.service_type, payload)) !==
@@ -133,10 +80,7 @@ async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: 
     );
   let owner = user;
   if (isOperator(user)) {
-    const client = await unit.one(
-      'SELECT id,role_id,is_active,username,name FROM users WHERE id=? FOR UPDATE',
-      [row.client_id],
-    );
+    const client = await lockActiveCustomerUser(unit, row.client_id);
     if (!client || client.role_id !== 6 || !client.is_active)
       throw new SqlProblem(409, 'Tài khoản khách hàng không còn hoạt động.');
     owner = {
@@ -168,16 +112,16 @@ async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: 
     );
   }
   const now = new Date();
-  await unit.update('sales_proposal_revisions', 'id', revision.id, {
+  await updateProposalRevision(unit, revision.id, {
     order_id: orderId,
     responded_at: now,
   });
-  await unit.update('sales_order_proposals', 'id', row.id, {
+  await updateSaleProposal(unit, row.id, {
     status: 'confirmed',
     updated_at: now,
     updated_by: user.sqlId,
   });
-  await unit.insert('order_events', {
+  await insertOrderEvent(unit, {
     order_id: orderId,
     source: row.service_type === 'yearbook' ? 'workflow' : row.service_type,
     action: isOperator(user) ? 'sale-proposal.complete' : 'sale-proposal.confirm',
@@ -190,26 +134,19 @@ async function placeProposalOrder(unit: SqlUnit, row: any, revision: any, user: 
   });
 }
 
+/** Lấy các chỉ số thống kê tổng hợp cho dashboard Sale. */
 export async function getSaleDashboard() {
   return readSql(async (unit) => {
-    const row = await unit.one(`SELECT
-      (SELECT COUNT(*) FROM yearbook_orders WHERE intake_status='pending') AS pending,
-      ((SELECT COUNT(*) FROM yearbook_orders WHERE lifecycle='awaiting_deposit')+(SELECT COUNT(*) FROM concept_orders WHERE status='awaiting_deposit')+(SELECT COUNT(*) FROM rental_orders WHERE status='awaiting_deposit')) AS awaitingDeposit,
-      ((SELECT COUNT(*) FROM schedules WHERE status='confirmed' AND start_at>=UTC_TIMESTAMP(3) AND start_at<DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 7 DAY))+(SELECT COUNT(*) FROM concept_orders WHERE status='confirmed' AND start_at>=UTC_TIMESTAMP(3) AND start_at<DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 7 DAY))) AS upcoming,
-      (SELECT COUNT(*) FROM yearbook_orders y WHERE y.lifecycle='confirmed' AND (SELECT COUNT(*) FROM studentYearbook m WHERE m.order_id=y.order_id)<y.members_count) AS missingStudents,
-      (SELECT COUNT(*) FROM rental_orders WHERE (status='confirmed' AND requested_receive_date BETWEEN DATE(UTC_TIMESTAMP()+INTERVAL 7 HOUR) AND DATE(UTC_TIMESTAMP()+INTERVAL 7 HOUR)+INTERVAL 7 DAY) OR (status='checked_out' AND requested_return_date<=DATE(UTC_TIMESTAMP()+INTERVAL 7 HOUR)+INTERVAL 7 DAY)) AS rentalsDue,
-      (SELECT COUNT(*) FROM sales_order_proposals WHERE status IN ('draft','sent','declined')) AS proposals`);
+    const row = await findSaleDashboardCounts(unit);
     return Object.fromEntries(Object.entries(row!).map(([key, value]) => [key, Number(value)]));
   });
 }
 
+/** Tìm kiếm khách hàng đang hoạt động phục vụ chọn khách khi tạo yêu cầu đặt hộ. */
 export async function searchSaleCustomers(rawSearch: unknown) {
   const search = text(rawSearch || '', 100, false);
   return readSql(async (unit) => {
-    const rows = await unit.rows(
-      "SELECT id,username,name,email FROM users WHERE role_id=6 AND is_active=1 AND (?='' OR LOCATE(?,CONCAT(username,' ',COALESCE(name,''),' ',COALESCE(email,'')))>0) ORDER BY name,username LIMIT 30",
-      [search, search],
-    );
+    const rows = await findActiveCustomersBySearch(unit, search);
     return Promise.all(
       rows.map(async (row) => ({
         _id: await unit.external('users', row.id, 'users'),
@@ -220,18 +157,13 @@ export async function searchSaleCustomers(rawSearch: unknown) {
   });
 }
 
+/** Liệt kê yêu cầu đặt hộ theo trang và phạm vi quyền của người dùng. */
 export async function listSaleProposals(user: SqlActor, page: number) {
   return readSql(async (unit) => {
     const where = isOperator(user) ? '' : "WHERE client_id=? AND status<>'draft'";
     const params = isOperator(user) ? [] : [user.sqlId];
-    const count = await unit.one(
-      'SELECT COUNT(*) AS n FROM sales_order_proposals ' + where,
-      params,
-    );
-    const rows = await unit.rows(
-      `SELECT p.id,p.client_id,p.service_type,p.version,p.status,p.updated_at,u.name AS client_name,u.username AS client_username FROM sales_order_proposals p JOIN users u ON u.id=p.client_id ${where} ORDER BY p.updated_at DESC,p.id DESC LIMIT 20 OFFSET ${(page - 1) * 20}`,
-      params,
-    );
+    const count = await countSaleProposals(unit, where, params);
+    const rows = await findSaleProposalListRows(unit, where, params, 20, (page - 1) * 20);
     const clients = await externalAliases(
       unit,
       'users',
@@ -255,6 +187,7 @@ export async function listSaleProposals(user: SqlActor, page: number) {
   });
 }
 
+/** Tạo bản nháp yêu cầu đặt hộ mới cho khách hàng đang hoạt động. */
 export async function createSaleProposal(currentActor: SqlActor, body: Record<string, any>) {
   if (!services.includes(body.serviceType)) throw new SqlProblem(400, 'Chọn dịch vụ hợp lệ.');
   const payload = payloadInput(body.payload),
@@ -262,12 +195,10 @@ export async function createSaleProposal(currentActor: SqlActor, body: Record<st
   return transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]);
     const clientId = await unit.resolve('users', body.clientId, ['users']);
-    const client = await unit.one('SELECT role_id,is_active FROM users WHERE id=? FOR UPDATE', [
-      clientId,
-    ]);
+    const client = await lockCustomerForCreate(unit, clientId);
     if (!client || client.role_id !== 6 || !client.is_active)
       throw new SqlProblem(400, 'Chọn tài khoản khách hàng đang hoạt động.');
-    const id = await unit.insert('sales_order_proposals', {
+    const id = await insertSaleProposal(unit, {
       client_id: clientId,
       service_type: body.serviceType,
       payload: json(payload),
@@ -281,10 +212,12 @@ export async function createSaleProposal(currentActor: SqlActor, body: Record<st
   });
 }
 
+/** Lấy chi tiết một yêu cầu đặt hộ kèm tóm tắt xem trước và các phiên bản. */
 export async function getSaleProposal(user: SqlActor, id: string) {
   return readSql(async (unit) => proposalDto(unit, await loadProposal(unit, id, user), user));
 }
 
+/** Xóa vĩnh viễn proposal chưa phát sinh đơn chính thức sau khi kiểm tra expectedVersion. */
 export async function deleteSaleProposal(
   currentActor: SqlActor,
   id: string,
@@ -295,17 +228,15 @@ export async function deleteSaleProposal(
     const row = await loadProposal(unit, id, user, true);
     if (row.version !== expectedVersion)
       throw new SqlProblem(409, 'Yêu cầu đã thay đổi. Vui lòng tải lại phiên bản mới.');
-    const linked = await unit.one(
-      'SELECT id FROM sales_proposal_revisions WHERE proposal_id=? AND order_id IS NOT NULL LIMIT 1 FOR UPDATE',
-      [row.id],
-    );
+    const linked = await findLinkedProposalRevision(unit, row.id);
     if (row.status === 'confirmed' || linked)
       throw new SqlProblem(409, 'Yêu cầu đã tạo đơn chính thức, không thể xóa lịch sử đặt hộ.');
-    await unit.execute('DELETE FROM sales_proposal_revisions WHERE proposal_id=?', [row.id]);
-    await unit.execute('DELETE FROM sales_order_proposals WHERE id=?', [row.id]);
+    await deleteProposalRevisionsByProposalId(unit, row.id);
+    await deleteSaleProposalById(unit, row.id);
   });
 }
 
+/** Thực thi action trên proposal (save, send, withdraw, decline, confirm, complete) với kiểm tra version và summaryFingerprint. */
 export async function executeSaleProposalAction(
   currentActor: SqlActor,
   id: string,
@@ -328,10 +259,7 @@ export async function executeSaleProposalAction(
       throw new SqlProblem(409, 'Khách hàng của yêu cầu đã thay đổi. Vui lòng tải lại.');
     if (row.version !== body.expectedVersion)
       throw new SqlProblem(409, 'Yêu cầu đã thay đổi. Vui lòng tải lại phiên bản mới.');
-    const revision = await unit.one(
-      'SELECT * FROM sales_proposal_revisions WHERE proposal_id=? AND version=? FOR UPDATE',
-      [row.id, row.version],
-    );
+    const revision = await lockProposalRevisionByVersion(unit, row.id, row.version);
     if (['confirm', 'complete'].includes(action) && row.status === 'confirmed')
       return proposalDto(unit, row, user);
     if (row.status === 'confirmed') throw new SqlProblem(409, 'Yêu cầu đã tạo đơn chính thức.');
@@ -339,7 +267,7 @@ export async function executeSaleProposalAction(
     if (action === 'save') {
       const payload = payloadInput(body.payload),
         editorState = body.editorState == null ? null : payloadInput(body.editorState);
-      await unit.update('sales_order_proposals', 'id', row.id, {
+      await updateSaleProposal(unit, row.id, {
         payload: json(payload),
         editor_state: json(editorState),
         version: row.version + 1,
@@ -352,7 +280,7 @@ export async function executeSaleProposalAction(
         throw new SqlProblem(409, 'Chỉ gửi bản nháp; muốn gửi lại hãy lưu phiên bản mới.');
       const payload = readJson<any>(row.payload, {}),
         summary = await saleSummary(unit, row.service_type, payload);
-      await unit.insert('sales_proposal_revisions', {
+      await insertProposalRevision(unit, {
         proposal_id: row.id,
         version: row.version,
         payload: json(payload),
@@ -360,7 +288,7 @@ export async function executeSaleProposalAction(
         sent_by: user.sqlId,
         sent_at: now,
       });
-      await unit.update('sales_order_proposals', 'id', row.id, {
+      await updateSaleProposal(unit, row.id, {
         status: 'sent',
         updated_at: now,
         updated_by: user.sqlId,
@@ -383,7 +311,7 @@ export async function executeSaleProposalAction(
           'Thông tin giá hoặc điều khoản đã thay đổi. Tải lại yêu cầu và kiểm tra trước khi tạo đơn.',
         );
       const snapshot = revision || {
-        id: await unit.insert('sales_proposal_revisions', {
+        id: await insertProposalRevision(unit, {
           proposal_id: row.id,
           version: row.version,
           payload: json(payload),
@@ -397,7 +325,7 @@ export async function executeSaleProposalAction(
       };
       await placeProposalOrder(unit, row, snapshot, user);
     } else if (action === 'withdraw') {
-      await unit.update('sales_order_proposals', 'id', row.id, {
+      await updateSaleProposal(unit, row.id, {
         status: 'withdrawn',
         version: row.version + 1,
         updated_at: now,
@@ -407,11 +335,11 @@ export async function executeSaleProposalAction(
       if (row.status !== 'sent' || !revision)
         throw new SqlProblem(409, 'Bản yêu cầu không còn chờ xác nhận.');
       if (action === 'decline') {
-        await unit.update('sales_proposal_revisions', 'id', revision.id, {
+        await updateProposalRevision(unit, revision.id, {
           responded_at: now,
           response_note: text(body.note, 1000),
         });
-        await unit.update('sales_order_proposals', 'id', row.id, {
+        await updateSaleProposal(unit, row.id, {
           status: 'declined',
           updated_at: now,
         });

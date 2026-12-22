@@ -1,5 +1,7 @@
 # Chuyển ứng dụng sang MySQL
 
+> **Cập nhật 2026-12-21:** theo yêu cầu người dùng, chế độ bảo trì `MYSQL_MAINTENANCE_MODE` và journal webhook SePay (`journalWebhook`, `replayWebhookJournal`, `ops/mysql-sepay-journal.cjs`) đã bị xóa khỏi mã nguồn vì cutover đã hoàn tất. Các bước 4 và 7 bên dưới là hồ sơ lịch sử của đợt cutover, không còn áp dụng.
+
 Mã SQL nằm tại `backend/src/mysql`; entry API/worker chọn bằng `DB_ENGINE`. Mặc định khi chưa đặt biến này là Mongo; chỉ đổi trong cutover đã xác minh. Cấu hình ứng dụng và công cụ migration dùng chung `backend/.env` theo yêu cầu ngày 2026-12-02; không còn file `backend/.env.mysql`.
 
 Trạng thái hiện tại sau cutover: `DB_ENGINE=mysql`, các biến Mongo được giữ dưới dạng comment và instance Mongo Windows 27020 đã dừng theo yêu cầu người dùng. Các bước capture/chuyển nguồn bên dưới là runbook lịch sử; không khởi động lại Mongo hoặc bật cấu hình nguồn để chạy kiểm tra MySQL. Kết quả kiểm tra mới: [báo cáo kiểm chứng](mysql-verification-report.md).

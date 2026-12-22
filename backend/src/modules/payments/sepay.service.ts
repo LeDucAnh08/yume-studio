@@ -1,7 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   integer,
   json,
@@ -13,34 +10,56 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { lockActor } from '../accounts/accounts.service';
-import { text } from '../catalog/catalog';
+import { lockActor } from '../auth/auth.service';
+import { text } from '../catalog/catalog.dto';
+import { conceptEvent } from '../conceptOrders/conceptOrders.dto';
 import {
-  conceptEvent,
   confirmConceptOrder,
   loadConceptOrder,
   saveConceptOrder,
-} from '../conceptOrders/conceptOrderStore';
-import {
-  paymentDto,
-  paymentProviderConfig,
-  paymentSimulationEnabled,
-  postPayment,
-} from './payments';
+} from '../conceptOrders/conceptOrders.service';
+import { paymentDto, paymentProviderConfig, paymentSimulationEnabled } from './payments.dto';
+import { lockSepayReceiptById, sumNonRefundPaymentsForRequest } from './payments.repository';
+import { postPayment } from './payments.service';
 import { applySqlPrintReceipt, sqlPrintPaymentDto } from '../print/printOrders.service';
 import {
   calendarDay,
-  confirmRentalOrder,
   DAY,
-  loadRental,
   netRental,
   rentalCharge,
   rentalDto,
   rentalEvent,
-  saveRental,
-} from '../rentals/rentalStore';
+} from '../rentals/rentals.dto';
+import { confirmRentalOrder, loadRental, saveRental } from '../rentals/rentals.service';
 import { confirmYearbookOrder } from '../yearbook/yearbookResources';
+import { parseSePayPayload, receiptDto, type BankData } from './sepay.dto';
+import {
+  bumpOrderVersion,
+  countPendingSepayReceipts,
+  findFirstDepositPaymentRequest,
+  findPaymentRequestWithOrderByReference,
+  findPendingSepayReceipts,
+  findSepayReceiptById,
+  findSepayReceiptStatusById,
+  insertOrderEvent,
+  insertPrintOrderStatusHistory,
+  insertSepayReceipt,
+  lockMatchingSepayReceipts,
+  lockOrderId,
+  lockPaymentRequestWithOrderByReference,
+  lockPendingSepayReceiptById,
+  lockPrintPaymentByReference,
+  lockSandboxSepayReceiptByBankReference,
+  lockYearbookOrderByOrderId,
+  markRevisionRequestPaid,
+  markYearbookOrderCompleted,
+  requeueAwaitingExtraAlbum,
+  updateSepayReceipt,
+} from './sepay.repository';
 
+export { parseSePayPayload };
+
+/** Xác thực chữ ký HMAC-SHA256 và timestamp (sai lệch tối đa 300s) của webhook SePay, throw 401 nếu không hợp lệ. */
 export function authenticateSePay(
   body: Buffer,
   signature: unknown,
@@ -65,63 +84,18 @@ export function authenticateSePay(
     throw new SqlProblem(401, 'Invalid SePay signature');
 }
 
-export function parseSePayPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new SqlProblem(400, 'Invalid SePay payload');
-  const item = input as Record<string, unknown>,
-    read = (key: string, max: number, required = true) => {
-      const value = item[key];
-      if (!required && (value === undefined || value === null || value === '')) return '';
-      if (typeof value !== 'string' || value.length > max || (required && !value.trim()))
-        throw new SqlProblem(400, `Invalid SePay ${key}`);
-      return value.trim();
-    };
-  if (
-    !Number.isSafeInteger(item.id) ||
-    Number(item.id) < 1 ||
-    !Number.isSafeInteger(item.transferAmount) ||
-    Number(item.transferAmount) < 1 ||
-    Number(item.transferAmount) > 100_000_000_000 ||
-    !['in', 'out'].includes(String(item.transferType))
-  )
-    throw new SqlProblem(400, 'Invalid SePay transaction or amount');
-  const dateText = read('transactionDate', 19);
-  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dateText))
-    throw new SqlProblem(400, 'Invalid bank timestamp');
-  const transactionDate = new Date(dateText.replace(' ', 'T') + '+07:00');
-  if (
-    !Number.isFinite(+transactionDate) ||
-    new Date(+transactionDate + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ') !==
-      dateText
-  )
-    throw new SqlProblem(400, 'Invalid bank calendar date');
-  const gateway = read('gateway', 80)
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  if (!gateway) throw new SqlProblem(400, 'Invalid SePay gateway');
-  return {
-    providerTransactionId: String(item.id),
-    gateway,
-    accountNumber: read('accountNumber', 80),
-    content: read('content', 2000),
-    code: read('code', 80, false),
-    amount: Number(item.transferAmount),
-    direction: item.transferType as 'in' | 'out',
-    transactionDate,
-    bankReference: read('referenceCode', 120, false) || undefined,
-  };
-}
-
-type BankData = ReturnType<typeof parseSePayPayload>;
+/** Trích xuất mã tham chiếu thanh toán duy nhất từ nội dung chuyển khoản và mã SePay. */
 const referenceFrom = (content: string, code?: string) => {
   const matches = [
     ...new Set(content.toUpperCase().match(/\b(?:YUME|RENT|RENB|CONC|PRIN)[A-F0-9]{16}\b/g) || []),
   ];
   return matches.length === 1 && (!code || code.toUpperCase() === matches[0]) ? matches[0] : null;
 };
+/** Tính hash SHA-256 cho dữ liệu BankData SePay đã chuẩn hóa. */
 const payloadHash = (data: BankData) =>
   createHash('sha256').update(JSON.stringify(data)).digest('hex');
 
+/** Kiểm tra dữ liệu biên lai mới có khớp hoàn toàn với bản ghi đã lưu hay không. */
 function sameReceipt(row: Record<string, any>, data: BankData) {
   return (
     integer(row.amount) === data.amount &&
@@ -135,16 +109,15 @@ function sameReceipt(row: Record<string, any>, data: BankData) {
   );
 }
 
+/** Chuẩn hóa prefix RENB thành RENT rồi tìm payment_request kèm service_type của đơn hàng. */
 async function receiptOrder(unit: SqlUnit, reference: string) {
   const canonical = reference.replace(/^RENB/, 'RENT');
-  return unit.one(
-    'SELECT r.*,o.service_type FROM payment_requests r JOIN orders o ON o.id=r.order_id WHERE r.reference=? LIMIT 1',
-    [canonical],
-  );
+  return findPaymentRequestWithOrderByReference(unit, canonical);
 }
 
+/** Đánh dấu biên lai SePay cần đối soát thủ công (hoặc bỏ qua nếu là tiền ra) kèm lý do. */
 async function markReview(unit: SqlUnit, receipt: any, reason: string, orderId?: string) {
-  await unit.update('sepay_receipts', 'id', String(receipt.id), {
+  await updateSepayReceipt(unit, String(receipt.id), {
     status: receipt.direction === 'out' ? 'ignored' : 'review',
     reason,
     order_id: orderId || receipt.order_id || null,
@@ -152,6 +125,7 @@ async function markReview(unit: SqlUnit, receipt: any, reason: string, orderId?:
   });
 }
 
+/** Hạch toán giao dịch SePay vào đơn thuê trang phục (cọc hoặc phần còn lại) hoặc chuyển review nếu không đủ điều kiện. */
 async function applyRental(
   unit: SqlUnit,
   receipt: any,
@@ -228,7 +202,7 @@ async function applyRental(
   }
   const wasExpired = ['expired', 'payment_review'].includes(order.status),
     kind = balance || before >= order.quote.deposit ? 'balance' : 'deposit';
-  await unit.update('sepay_receipts', 'id', String(receipt.id), { order_id: order._sqlId });
+  await updateSepayReceipt(unit, String(receipt.id), { order_id: order._sqlId });
   const requestId =
     kind === 'deposit' && request.status === 'pending' && amount <= integer(request.amount) - before
       ? String(request.id)
@@ -268,6 +242,7 @@ async function applyRental(
   return true;
 }
 
+/** Đối chiếu và hạch toán một biên lai SePay đang chờ vào đúng loại đơn dịch vụ. */
 async function applyReceipt(unit: SqlUnit, receipt: any) {
   const config = paymentProviderConfig(),
     reference = referenceFrom(receipt.content, receipt.code),
@@ -290,7 +265,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     return;
   }
   const orderId = String(request.order_id);
-  await unit.one('SELECT id FROM orders WHERE id=? FOR UPDATE', [orderId]);
+  await lockOrderId(unit, orderId);
   if (receipt.order_id && String(receipt.order_id) !== orderId) {
     await markReview(unit, receipt, 'Giao dịch đã khớp một đơn khác.');
     return;
@@ -329,10 +304,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     +new Date(receipt.transaction_at) > +now + 300000
   )
     reason = 'Tiền đến ngoài thời hạn thanh toán.';
-  const received = await unit.one<{ amount: string }>(
-    "SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE request_id=? AND kind<>'refund'",
-    [request.id],
-  );
+  const received = await sumNonRefundPaymentsForRequest(unit, request.id);
   if (!reason && integer(receipt.amount) > integer(request.amount) - integer(received!.amount))
     reason = 'Số tiền vượt khoản còn thiếu.';
   let concept: any, yearbook: any;
@@ -341,9 +313,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     if (['expired', 'cancelled', 'completed'].includes(concept.status))
       reason = reason || 'Đơn không còn hiệu lực.';
   } else {
-    yearbook = await unit.one('SELECT * FROM yearbook_orders WHERE order_id=? FOR UPDATE', [
-      orderId,
-    ]);
+    yearbook = await lockYearbookOrderByOrderId(unit, orderId);
     if (request.kind === 'balance') {
       if (
         !yearbook ||
@@ -374,7 +344,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
     await markReview(unit, receipt, reason, orderId);
     return;
   }
-  await unit.update('sepay_receipts', 'id', String(receipt.id), { order_id: orderId });
+  await updateSepayReceipt(unit, String(receipt.id), { order_id: orderId });
   await postPayment(unit, {
     orderId,
     kind: request.kind,
@@ -388,16 +358,9 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
   const complete = integer(received!.amount) + integer(receipt.amount) === integer(request.amount);
   if (concept) {
     if (complete && request.kind === 'deposit') await confirmConceptOrder(unit, concept);
-    if (complete && request.kind === 'extra')
-      await unit.execute(
-        "UPDATE albums SET status='queued',version=version+1 WHERE order_id=? AND status='awaiting_extra'",
-        [orderId],
-      );
+    if (complete && request.kind === 'extra') await requeueAwaitingExtraAlbum(unit, orderId);
     if (complete && request.kind === 'revision')
-      await unit.execute(
-        "UPDATE revision_requests SET status='paid' WHERE order_id=? AND payment_request_id=?",
-        [orderId, request.id],
-      );
+      await markRevisionRequestPaid(unit, orderId, request.id);
     concept.version++;
     conceptEvent(
       concept,
@@ -410,13 +373,10 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
   } else {
     if (request.kind === 'balance') {
       if (complete && yearbook.lifecycle === 'accepted') {
-        await unit.update('yearbook_orders', 'order_id', orderId, { lifecycle: 'completed' });
+        await markYearbookOrderCompleted(unit, orderId);
       }
-      await unit.execute(
-        'UPDATE orders SET version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?',
-        [orderId],
-      );
-      await unit.insert('order_events', {
+      await bumpOrderVersion(unit, orderId);
+      await insertOrderEvent(unit, {
         order_id: orderId,
         source: 'workflow',
         action: 'payment.sepay',
@@ -428,11 +388,8 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
       });
     } else {
       if (complete) await confirmYearbookOrder(unit, orderId);
-      await unit.execute(
-        'UPDATE orders SET version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?',
-        [orderId],
-      );
-      await unit.insert('order_events', {
+      await bumpOrderVersion(unit, orderId);
+      await insertOrderEvent(unit, {
         order_id: orderId,
         source: 'workflow',
         action: 'payment.sepay',
@@ -446,21 +403,19 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
   }
 }
 
+/** Xử lý hạch toán biên lai SePay trong transaction và chuyển sang review khi có lỗi nghiệp vụ. */
 export async function processSePayReceipt(value: string) {
   try {
     await transaction(async (unit) => {
       const id = await unit.resolve('sepay_receipts', value, ['sepayreceipts']),
-        receipt = await unit.one('SELECT * FROM sepay_receipts WHERE id=? FOR UPDATE', [id]);
+        receipt = await lockSepayReceiptById(unit, id);
       if (receipt?.status === 'pending') await applyReceipt(unit, receipt);
     }, true);
   } catch (error) {
     if (!(error instanceof SqlProblem) || error.status >= 500) throw error;
     await transaction(async (unit) => {
       const id = await unit.resolve('sepay_receipts', value, ['sepayreceipts']),
-        receipt = await unit.one(
-          "SELECT * FROM sepay_receipts WHERE id=? AND status='pending' FOR UPDATE",
-          [id],
-        );
+        receipt = await lockPendingSepayReceiptById(unit, id);
       if (!receipt) return;
       const reference = referenceFrom(receipt.content, receipt.code),
         request = reference ? await receiptOrder(unit, reference) : null;
@@ -474,18 +429,19 @@ export async function processSePayReceipt(value: string) {
   }
 }
 
+/** Tiếp nhận payload webhook SePay, phát hiện xung đột trùng mã và kích hoạt hạch toán biên lai. */
 export async function ingestSePayPayload(input: unknown) {
   const data = parseSePayPayload(input),
     config = paymentProviderConfig(),
     hash = payloadHash(data);
   const id = await transaction(async (unit) => {
-    const rows = await unit.rows(
-      `SELECT * FROM sepay_receipts WHERE mode=? AND (provider_transaction_id=?${data.bankReference ? ' OR (gateway=? AND account_number=? AND bank_reference=?)' : ''}) ORDER BY id FOR UPDATE`,
-      [
-        config.mode,
-        data.providerTransactionId,
-        ...(data.bankReference ? [data.gateway, data.accountNumber, data.bankReference] : []),
-      ],
+    const rows = await lockMatchingSepayReceipts(
+      unit,
+      config.mode,
+      data.providerTransactionId,
+      data.gateway,
+      data.accountNumber,
+      data.bankReference,
     );
     if (rows.length) {
       for (const prior of rows)
@@ -493,7 +449,7 @@ export async function ingestSePayPayload(input: unknown) {
           const conflicts = readJson<any[]>(prior.conflicts, []);
           if (!conflicts.some((c) => c.payloadHash === hash))
             conflicts.push({ ...data, payloadHash: hash });
-          await unit.update('sepay_receipts', 'id', String(prior.id), {
+          await updateSepayReceipt(unit, String(prior.id), {
             has_conflict: true,
             reason: 'Mã giao dịch ngân hàng trùng nhưng có dữ liệu khác; cần đối soát.',
             status: prior.status === 'pending' ? 'review' : prior.status,
@@ -508,7 +464,7 @@ export async function ingestSePayPayload(input: unknown) {
     }
     const reference = referenceFrom(data.content, data.code),
       now = new Date();
-    return unit.insert('sepay_receipts', {
+    return insertSepayReceipt(unit, {
       mode: config.mode,
       provider_transaction_id: data.providerTransactionId,
       bank_reference: data.bankReference || null,
@@ -531,172 +487,7 @@ export async function ingestSePayPayload(input: unknown) {
   return id;
 }
 
-const journalDirectory = () => {
-  const isolated =
-    process.env.NODE_ENV === 'test' &&
-    process.env.MYSQL_WEBHOOK_TEST_ISOLATION === 'true' &&
-    ['127.0.0.1', 'localhost'].includes(process.env.MYSQL_HOST || '') &&
-    /^studio_mysql_test_[a-f0-9]{16}$/.test(process.env.MYSQL_DATABASE || '');
-  return path.resolve(
-    __dirname,
-    '../../../../.workflow-tools',
-    isolated ? 'mysql-test-journal/' + process.env.MYSQL_DATABASE : 'mysql-webhook-journal',
-  );
-};
-let journalReady: Promise<void> | undefined;
-async function prepareJournal() {
-  if (!journalReady)
-    journalReady = (async () => {
-      const directory = journalDirectory();
-      await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      if (process.platform === 'win32') {
-        const user = execFileSync('whoami.exe', [], { encoding: 'utf8', windowsHide: true }).trim();
-        execFileSync('icacls.exe', [directory, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)F`], {
-          windowsHide: true,
-          stdio: 'ignore',
-        });
-      }
-    })();
-  return journalReady;
-}
-
-export async function journalWebhook(body: Buffer, signature: string, timestamp: string) {
-  authenticateSePay(body, signature, timestamp);
-  const payload = JSON.parse(body.toString('utf8'));
-  parseSePayPayload(payload);
-  await prepareJournal();
-  const config = paymentProviderConfig(),
-    record = {
-      version: 1,
-      body: body.toString('base64'),
-      signature,
-      timestamp,
-      acceptedAt: new Date().toISOString(),
-      mode: config.mode,
-      target: sqlIdentity().fingerprint,
-    },
-    hash = createHash('sha256').update(body).digest('hex'),
-    destination = path.join(journalDirectory(), hash + '.json');
-  try {
-    await fs.access(destination);
-    return hash;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  const temporary = path.join(journalDirectory(), hash + '.' + randomUUID() + '.tmp'),
-    integrity = createHmac('sha256', config.secret).update(JSON.stringify(record)).digest('hex'),
-    file = await fs.open(temporary, 'wx', 0o600);
-  try {
-    await file.writeFile(JSON.stringify({ ...record, integrity }) + '\n', 'utf8');
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-  try {
-    await fs.link(temporary, destination);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  } finally {
-    await fs.unlink(temporary);
-  }
-  return hash;
-}
-
-export async function replayWebhookJournal() {
-  await prepareJournal();
-  const config = paymentProviderConfig();
-  let count = 0;
-  for (const name of await fs.readdir(journalDirectory())) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-    const filename = path.join(journalDirectory(), name);
-    try {
-      await fs.access(filename + '.done');
-      continue;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    const { integrity, ...record } = JSON.parse(await fs.readFile(filename, 'utf8')),
-      expected = createHmac('sha256', config.secret).update(JSON.stringify(record)).digest('hex');
-    if (
-      typeof integrity !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(integrity) ||
-      !timingSafeEqual(Buffer.from(integrity, 'hex'), Buffer.from(expected, 'hex')) ||
-      record.version !== 1 ||
-      record.mode !== config.mode ||
-      record.target !== sqlIdentity().fingerprint
-    )
-      throw new SqlProblem(503, 'Nhật ký webhook không khớp chữ ký hoặc database đích.');
-    const body = Buffer.from(record.body, 'base64');
-    if (createHash('sha256').update(body).digest('hex') + '.json' !== name)
-      throw new SqlProblem(503, 'Nhật ký webhook không khớp nội dung.');
-    authenticateSePay(body, record.signature, record.timestamp, +new Date(record.acceptedAt));
-    const id = await ingestSePayPayload(JSON.parse(body.toString('utf8'))),
-      done = await fs.open(filename + '.done', 'wx', 0o600);
-    try {
-      await done.writeFile(
-        JSON.stringify({ receiptId: id, processedAt: new Date().toISOString() }) + '\n',
-      );
-      await done.sync();
-    } finally {
-      await done.close();
-    }
-    count++;
-  }
-  return count;
-}
-
-async function receiptDto(unit: SqlUnit, row: any) {
-  const order = row.order_id
-      ? await unit.one('SELECT service_type FROM orders WHERE id=?', [row.order_id])
-      : null,
-    external = order
-      ? await unit.external(
-          'orders',
-          row.order_id,
-          order.service_type === 'yearbook'
-            ? 'bookings'
-            : order.service_type === 'concept'
-              ? 'conceptorders'
-              : 'rentalorders',
-        )
-      : undefined;
-  return {
-    _id: await unit.external('sepay_receipts', row.id, 'sepayreceipts'),
-    mode: row.mode,
-    providerTransactionId: row.provider_transaction_id,
-    bankReference: row.bank_reference || undefined,
-    gateway: row.gateway,
-    accountNumber: row.account_number,
-    content: row.content,
-    code: row.code || undefined,
-    amount: integer(row.amount),
-    direction: row.direction,
-    transactionDate: row.transaction_at,
-    status: row.status,
-    reason: row.reason || undefined,
-    hasConflict: !!row.has_conflict,
-    conflicts: readJson<any[]>(row.conflicts, []).map(
-      ({ payloadHash: _hash, ...conflict }) => conflict,
-    ),
-    ...(external
-      ? {
-          [order!.service_type === 'yearbook'
-            ? 'booking'
-            : order!.service_type === 'concept'
-              ? 'conceptOrder'
-              : 'rentalOrder']: external,
-        }
-      : {}),
-    resolvedBy: row.resolved_by
-      ? await unit.external('users', row.resolved_by, 'users')
-      : undefined,
-    resolutionNote: row.resolution_note || undefined,
-    resolvedAt: row.resolved_at || undefined,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
+/** Tạo và hạch toán biên lai SePay giả lập (theo Idempotency-Key) trong môi trường development sandbox cho admin/khách hàng. */
 export async function simulateSandboxPayment(
   currentActor: SqlActor,
   reference: unknown,
@@ -714,24 +505,15 @@ export async function simulateSandboxPayment(
     const by = await lockActor(unit, currentActor, [1, 6]),
       print = reference.startsWith('PRIN'),
       request = print
-        ? await unit.one(
-            "SELECT p.*,o.client_id FROM print_payments p JOIN print_orders o ON o.id=p.print_order_id WHERE p.reference=? AND p.kind='payment' FOR UPDATE",
-            [reference],
-          )
-        : await unit.one(
-            'SELECT r.*,o.client_id,o.service_type FROM payment_requests r JOIN orders o ON o.id=r.order_id WHERE r.reference=? FOR UPDATE',
-            [reference.replace(/^RENB/, 'RENT')],
-          );
+        ? await lockPrintPaymentByReference(unit, reference)
+        : await lockPaymentRequestWithOrderByReference(unit, reference.replace(/^RENB/, 'RENT'));
     if (!request || (by.roles.includes(6) && String(request.client_id) !== by.sqlId))
       throw new SqlProblem(404, 'Không tìm thấy thanh toán thử của bạn.');
     const hash = createHash('sha256')
         .update(`${sqlIdentity().fingerprint}:${by.sqlId}:${reference}:${key}`)
         .digest('hex'),
       bankReference = 'LOCAL-UI-' + hash.slice(0, 40),
-      prior = await unit.one(
-        "SELECT * FROM sepay_receipts WHERE mode='sandbox' AND bank_reference=? FOR UPDATE",
-        [bankReference],
-      );
+      prior = await lockSandboxSepayReceiptByBankReference(unit, bankReference);
     if (prior) return { status: prior.status };
     let payment;
     if (print) payment = await sqlPrintPaymentDto(unit, request);
@@ -740,17 +522,14 @@ export async function simulateSandboxPayment(
         dto = await rentalDto(unit, order, by);
       payment = reference.startsWith('RENB') ? dto.balancePayment : dto.depositPayment;
     } else {
-      const received = await unit.one<{ amount: string }>(
-        "SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE request_id=? AND kind<>'refund'",
-        [request.id],
-      );
+      const received = await sumNonRefundPaymentsForRequest(unit, request.id);
       payment = paymentDto(request, integer(received!.amount));
     }
     if (!payment || payment.status !== 'pending' || payment.amount <= 0)
       throw new SqlProblem(409, 'Phiên thanh toán không còn hiệu lực. Hãy tải lại hồ sơ.');
     const config = paymentProviderConfig(),
       now = new Date(),
-      id = await unit.insert('sepay_receipts', {
+      id = await insertSepayReceipt(unit, {
         mode: 'sandbox',
         provider_transaction_id: bankReference,
         bank_reference: bankReference,
@@ -767,13 +546,13 @@ export async function simulateSandboxPayment(
         created_at: now,
         updated_at: now,
       }),
-      receipt = await unit.one('SELECT * FROM sepay_receipts WHERE id=?', [id]);
+      receipt = await findSepayReceiptById(unit, id);
     await applyReceipt(unit, receipt);
-    const saved = await unit.one('SELECT status,reason FROM sepay_receipts WHERE id=?', [id]);
+    const saved = await findSepayReceiptStatusById(unit, id);
     if (saved?.status !== 'applied')
       throw new SqlProblem(409, saved?.reason || 'Đơn chưa đủ điều kiện thanh toán.');
     if (print)
-      await unit.insert('print_order_status_history', {
+      await insertPrintOrderStatusHistory(unit, {
         print_order_id: request.print_order_id,
         old_status: 'paid',
         new_status: 'paid',
@@ -784,7 +563,7 @@ export async function simulateSandboxPayment(
         at: now,
       });
     else
-      await unit.insert('order_events', {
+      await insertOrderEvent(unit, {
         order_id: request.order_id,
         actor_id: by.sqlId,
         source: 'workflow',
@@ -797,15 +576,11 @@ export async function simulateSandboxPayment(
   }, true);
 }
 
+/** Lấy danh sách phân trang các biên lai SePay chưa xử lý hoặc có xung đột. */
 export async function listPendingSePayReceipts(page: number, limit: number) {
   return readSql(async (unit) => {
-    const where = "status IN ('pending','review') OR has_conflict=1",
-      rows = await unit.rows(
-        `SELECT * FROM sepay_receipts WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
-      ),
-      total = await unit.one<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM sepay_receipts WHERE ${where}`,
-      );
+    const rows = await findPendingSepayReceipts(unit, page, limit),
+      total = await countPendingSepayReceipts(unit);
     return {
       data: await Promise.all(rows.map((row) => receiptDto(unit, row))),
       total: integer(total!.count),
@@ -813,6 +588,7 @@ export async function listPendingSePayReceipts(page: number, limit: number) {
   });
 }
 
+/** Cho phép quản trị viên đối soát thủ công biên lai SePay đang chờ kiểm tra vào đơn thuê. */
 export async function resolveRentalSePayReceipt(
   by: SqlActor,
   receiptId: string,
@@ -824,7 +600,7 @@ export async function resolveRentalSePayReceipt(
     await lockActor(unit, by, [1]);
     const id = await unit.resolve('sepay_receipts', receiptId, ['sepayreceipts']),
       orderId = await unit.resolve('orders', rentalId, ['rentalorders']),
-      receipt = await unit.one('SELECT * FROM sepay_receipts WHERE id=? FOR UPDATE', [id]);
+      receipt = await lockSepayReceiptById(unit, id);
     if (
       !receipt ||
       receipt.direction !== 'in' ||
@@ -842,10 +618,7 @@ export async function resolveRentalSePayReceipt(
       receipt.gateway !== config.bankGateway
     )
       throw new SqlProblem(409, 'Giao dịch không khớp cấu hình ngân hàng.');
-    const request = await unit.one(
-      "SELECT * FROM payment_requests WHERE order_id=? AND kind='deposit' ORDER BY id LIMIT 1",
-      [orderId],
-    );
+    const request = await findFirstDepositPaymentRequest(unit, orderId);
     if (!request) throw new SqlProblem(409, 'Đơn thuê không có mã thanh toán.');
     const codes = [
       ...new Set<string>(
@@ -860,7 +633,7 @@ export async function resolveRentalSePayReceipt(
       throw new SqlProblem(409, 'Không chuyển tiền đã khớp mã khác sang đơn này.');
     if (!(await applyRental(unit, receipt, request, codes[0] || request.reference, true)))
       throw new SqlProblem(409, 'Chưa thể đối soát giao dịch.');
-    await unit.update('sepay_receipts', 'id', id, {
+    await updateSepayReceipt(unit, id, {
       resolved_by: by.sqlId,
       resolution_note: note,
       resolved_at: new Date(),

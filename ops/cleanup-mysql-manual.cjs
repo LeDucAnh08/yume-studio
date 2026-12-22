@@ -13,7 +13,16 @@ assert.equal(env.EMAIL_ENABLED,'false');
 Object.assign(process.env,env,{TS_NODE_PROJECT:path.join(root,'backend/tsconfig.json')});
 requireBackend('ts-node/register/transpile-only');
 const db = require('../backend/src/mysql/database');
-const {privateDirectory} = require('../backend/src/mysql/sourceSnapshot');
+const {spawnSync} = require('node:child_process');
+function privateDirectory(dir) {
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  if(process.platform==='win32') {
+    const id=spawnSync('whoami.exe',[],{encoding:'utf8',windowsHide:true});
+    if(id.status!==0) throw new Error('Cannot identify directory owner');
+    const acl=spawnSync('icacls.exe',[dir,'/inheritance:r','/grant:r',`${id.stdout.trim()}:(OI)(CI)F`],{encoding:'utf8',windowsHide:true});
+    if(acl.status!==0) throw new Error('Cannot restrict directory ACL');
+  }
+}
 const SEED = 'manual-test:mysql:v1';
 const stamp = new Date().toISOString().replace(/[:.]/g,'-');
 const cleanupRoot = path.join(root,'.workflow-tools/mysql-mt-cleanup');
@@ -134,7 +143,12 @@ function buildPlan(input) {
     const history=db.readJson(order.member_roster_history,[]);
     update('yearbook_orders',order,{member_roster_history:history.filter(item=>!accountIds.has(String(item.changedBy)))},'Remove seed-only roster history from retained order');
   }
-  const {readSnapshot}=require('../backend/src/mysql/sourceSnapshot');
+  const {EJSON}=requireBackend('bson');
+  const readSnapshot=(file,expectedHash)=>{
+    const bytes=fs.readFileSync(file,'utf8'),sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+    if(expectedHash && expectedHash!==sha256) throw new Error('Snapshot checksum differs');
+    return {snapshot:EJSON.deserialize(JSON.parse(bytes),{relaxed:true}),sha256};
+  };
   const sourceFile=path.join(root,'.workflow-tools/mysql-refactor/snapshot-2fb2c448f6909b63.json');
   const imported=snap.data.seed_markers.find(row=>row.marker_key.startsWith('codex:mysql:import:'));
   const {snapshot:source}=readSnapshot(sourceFile,db.readJson(imported.payload,{}).snapshotSha256);
@@ -320,7 +334,8 @@ async function rehearse(snap,plan) {
     after.foreignKeys=after.foreignKeys.map(fk=>({...fk,child:canonical[fk.child.toLowerCase()],parent:canonical[fk.parent.toLowerCase()]}));
     await assertForeignKeys(unit,after);verifyRetained(snap,plan,after);
     // The retained expired order can still be rendered after its MT assignment is removed.
-    const {loadConceptOrder,conceptOrderDto}=require('../backend/src/modules/conceptOrders/conceptOrderStore');
+    const {loadConceptOrder}=require('../backend/src/modules/conceptOrders/conceptOrders.service');
+    const {conceptOrderDto}=require('../backend/src/modules/conceptOrders/conceptOrders.dto');
     for(const order of after.data.concept_orders.filter(row=>['expired','cancelled'].includes(row.status))) {
       const parent=after.data.orders.find(row=>String(row.id)===String(order.order_id));
       const owner=after.data.users.find(row=>String(row.id)===String(parent.client_id));

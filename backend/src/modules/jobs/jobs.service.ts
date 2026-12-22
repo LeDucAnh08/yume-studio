@@ -13,12 +13,33 @@ import {
   type SqlUnit,
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { loadUser, lockActor, userDto } from '../accounts/accounts.service';
-import { albumAccess, type AlbumService } from '../albums/albumStore';
+import { loadUser, userDto } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
+import { albumAccess } from '../albums/albums.service';
+import { type AlbumService } from '../albums/albums.dto';
 import { executeAlbumCommand } from '../albums/albums.service';
 import { listDriveFolders, parseDriveFolder } from '../albums/albumTransport';
-import { text } from '../catalog/catalog';
+import { text } from '../catalog/catalog.dto';
+import { jobsHealthDto, operationDto } from './jobs.dto';
+import {
+  claimOperationForExecution,
+  completeOperationLease,
+  ensureJobRuntimeRow,
+  failOrRetryOperation,
+  findActiveOperationByOrder,
+  findAlbumFolderUrls,
+  findAlbumVersionForUpdate,
+  findJobRuntime,
+  findLatestOperationByOrderId,
+  findOperationByCommandKeyForUpdate,
+  findOperationWithServiceById,
+  findPendingOrStaleOperations,
+  insertBackgroundOperation,
+  markOperationFailedFromQueue,
+  renewOperationLease,
+} from './jobs.repository';
 
+/** Đọc và validate cấu hình BACKGROUND_JOBS_MODE, namespace theo DB fingerprint và REDIS_URL. */
 export function sqlJobConfig() {
   const mode = process.env.BACKGROUND_JOBS_MODE || 'legacy';
   if (!['legacy', 'bullmq'].includes(mode)) throw new Error('Invalid BACKGROUND_JOBS_MODE');
@@ -43,16 +64,16 @@ export function sqlJobConfig() {
 }
 
 let workerInstance: string | undefined;
+/** Gán hoặc xóa workerInstance hiện tại để kiểm tra quyền xử lý (fencing) với job_runtime. */
 export const setSqlWorkerInstance = (value: string | undefined) => {
   workerInstance = value;
 };
 
+/** Kiểm tra mode, namespace và worker_id giữa process hiện tại với job_runtime (lỗi 503 nếu lệch hoặc bị fence). */
 export async function assertSqlRuntime(unit?: SqlUnit) {
   const check = async (u: SqlUnit) => {
     const config = sqlJobConfig(),
-      row = await u.one('SELECT * FROM job_runtime WHERE id=?' + (unit ? ' FOR UPDATE' : ''), [
-        'background-jobs',
-      ]);
+      row = await findJobRuntime(u, !!unit);
     if (!row || row.mode !== config.mode || row.namespace !== config.namespace)
       throw new SqlProblem(503, 'API và worker chưa cùng chế độ/database MySQL.');
     if (workerInstance && row.worker_id !== workerInstance)
@@ -62,17 +83,16 @@ export async function assertSqlRuntime(unit?: SqlUnit) {
   return unit ? check(unit) : readSql(check);
 }
 
+/** Đảm bảo bản ghi runtime tồn tại và hợp lệ khi khởi động hệ thống tác vụ nền. */
 export async function initializeSqlRuntime() {
   const config = sqlJobConfig();
   await transaction(async (unit) => {
-    await unit.execute(
-      'INSERT IGNORE INTO job_runtime (id,mode,namespace,updated_at) VALUES (?,?,?,UTC_TIMESTAMP(3))',
-      ['background-jobs', config.mode, config.namespace],
-    );
+    await ensureJobRuntimeRow(unit, config.mode, config.namespace);
     await assertSqlRuntime(unit);
   });
 }
 
+/** Khởi tạo kết nối Redis cho API hoặc worker BullMQ theo cấu hình hiện hành. */
 export function sqlRedis(worker = false) {
   const config = sqlJobConfig();
   if (config.mode !== 'bullmq') throw new Error('BullMQ is disabled');
@@ -90,6 +110,7 @@ export function sqlRedis(worker = false) {
 const queues = new Map<string, Queue>();
 let connection: Redis | undefined;
 
+/** Lấy hoặc khởi tạo BullMQ Queue instance (album-sync, maintenance, email) với retry và prefix theo namespace. */
 export function sqlQueue(name: 'album-sync' | 'maintenance' | 'email') {
   const config = sqlJobConfig();
   if (config.mode !== 'bullmq') throw new Error('BullMQ is disabled');
@@ -111,6 +132,7 @@ export function sqlQueue(name: 'album-sync' | 'maintenance' | 'email') {
   return queues.get(name)!;
 }
 
+/** Đóng tất cả các queue BullMQ đang mở và ngắt kết nối Redis dùng chung. */
 export async function closeSqlQueues() {
   await Promise.allSettled([...queues.values()].map((queue) => queue.close()));
   queues.clear();
@@ -118,6 +140,7 @@ export async function closeSqlQueues() {
   connection = undefined;
 }
 
+/** Kiểm tra quyền staff (role 1, 3) trên album đơn hàng và chặn lỗi 409 nếu đơn concept chưa chụp xong. */
 async function operationAccess(
   unit: SqlUnit,
   service: AlbumService,
@@ -133,24 +156,7 @@ async function operationAccess(
   return access;
 }
 
-async function operationDto(unit: SqlUnit, row: Record<string, any>) {
-  const order = await unit.one('SELECT service_type FROM orders WHERE id=?', [row.order_id]);
-  return {
-    id: await unit.external('background_operations', row.id, 'backgroundoperations'),
-    service: order!.service_type,
-    orderId: await unit.external(
-      'orders',
-      row.order_id,
-      order!.service_type === 'yearbook' ? 'bookings' : 'conceptorders',
-    ),
-    status: row.status,
-    message: row.message || '',
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    completedAt: row.completed_at,
-  };
-}
-
+/** Validate payload, kiểm tra idempotency (command_key) và version album để tạo background operation đồng bộ mới. */
 export async function submitSqlAlbumOperation(
   service: AlbumService,
   id: string,
@@ -199,25 +205,16 @@ export async function submitSqlAlbumOperation(
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([service, external, command, payload]))
       .digest('hex');
-    const previous = await unit.one(
-      'SELECT * FROM background_operations WHERE actor_id=? AND command_key=? FOR UPDATE',
-      [fresh.sqlId, key],
-    );
+    const previous = await findOperationByCommandKeyForUpdate(unit, fresh.sqlId, key);
     if (previous) {
       if (previous.fingerprint !== fingerprint)
         throw new SqlProblem(409, 'Mã gửi đã dùng cho nội dung khác.');
       return operationDto(unit, previous);
     }
-    const album = await unit.one('SELECT version FROM albums WHERE order_id=? FOR UPDATE', [
-      access.orderId,
-    ]);
+    const album = await findAlbumVersionForUpdate(unit, access.orderId);
     if ((album?.version || 0) !== payload.expectedVersion)
       throw new SqlProblem(409, 'Album đã thay đổi. Tải lại trước khi đồng bộ.');
-    if (
-      await unit.one('SELECT id FROM background_operations WHERE order_id=? AND active=1', [
-        access.orderId,
-      ])
-    )
+    if (await findActiveOperationByOrder(unit, access.orderId))
       throw new SqlProblem(409, 'Album đang có yêu cầu đồng bộ khác.');
     const now = new Date(),
       row = {
@@ -235,21 +232,17 @@ export async function submitSqlAlbumOperation(
         created_at: now,
         updated_at: now,
       };
-    const operationId = await unit.insert('background_operations', row);
+    const operationId = await insertBackgroundOperation(unit, row);
     return operationDto(unit, { id: operationId, ...row });
   }, true);
 }
 
+/** Quét các operation pending hoặc hết hạn lease trong DB để đẩy job vào queue album-sync và đồng bộ job failed. */
 export async function dispatchSqlOperations() {
   await assertSqlRuntime();
   const config = sqlJobConfig();
-  if (config.mode !== 'bullmq' || process.env.MYSQL_MAINTENANCE_MODE === 'true') return;
-  const rows = await readSql((unit) =>
-    unit.rows(
-      "SELECT id,status,lease_token FROM background_operations WHERE namespace=? AND active=1 AND ((status='pending' AND next_attempt_at<=UTC_TIMESTAMP(3)) OR (status='running' AND locked_until<=UTC_TIMESTAMP(3))) ORDER BY next_attempt_at,id LIMIT 100",
-      [config.namespace],
-    ),
-  );
+  if (config.mode !== 'bullmq') return;
+  const rows = await readSql((unit) => findPendingOrStaleOperations(unit, config.namespace));
   const queue = sqlQueue('album-sync');
   for (const row of rows) {
     const jobId = 'mysql-album-' + row.id,
@@ -258,15 +251,7 @@ export async function dispatchSqlOperations() {
       const state = await existing.getState();
       if (state === 'failed') {
         await transaction((unit) =>
-          unit.execute(
-            "UPDATE background_operations SET status='failed',active=0,message=?,completed_at=UTC_TIMESTAMP(3),lease_token=NULL,locked_until=NULL,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND status=? AND lease_token<=>?",
-            [
-              'Tác vụ đã dừng sau nhiều lần lỗi. Vui lòng gửi yêu cầu mới.',
-              row.id,
-              row.status,
-              row.lease_token,
-            ],
-          ),
+          markOperationFailedFromQueue(unit, row.id, row.status, row.lease_token),
         );
         continue;
       }
@@ -281,39 +266,23 @@ export async function dispatchSqlOperations() {
   }
 }
 
+/** Claim lease, gia hạn định kỳ và thực thi lệnh đồng bộ album từ Drive kèm xử lý retry theo backoff. */
 export async function executeSqlAlbumOperation(
   value: string,
   suppliedSource?: Awaited<ReturnType<typeof listDriveFolders>>,
 ) {
   await assertSqlRuntime();
-  if (process.env.MYSQL_MAINTENANCE_MODE === 'true') return 'idle';
   const token = randomUUID(),
     config = sqlJobConfig();
-  const row = await transaction<Record<string, any> | null>(async (unit) => {
-    const id = await unit.resolve('background_operations', value, ['backgroundoperations']);
-    const current = await unit.one(
-      "SELECT b.*,o.service_type FROM background_operations b JOIN orders o ON o.id=b.order_id WHERE b.id=? AND b.namespace=? AND b.active=1 AND ((b.status='pending' AND b.next_attempt_at<=UTC_TIMESTAMP(3)) OR (b.status='running' AND b.locked_until<=UTC_TIMESTAMP(3))) FOR UPDATE",
-      [id, config.namespace],
-    );
-    if (!current) return null;
-    await unit.update('background_operations', 'id', id, {
-      status: 'running',
-      lease_token: token,
-      locked_until: new Date(Date.now() + 120000),
-      attempts: current.attempts + 1,
-      updated_at: new Date(),
-    });
-    return { ...current, id, attempts: current.attempts + 1 };
-  });
+  const row = await transaction((unit) =>
+    claimOperationForExecution(unit, value, config.namespace, token),
+  );
   if (!row) return 'idle';
   const timer = setInterval(
     () =>
-      void transaction((unit) =>
-        unit.execute(
-          "UPDATE background_operations SET locked_until=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 120 SECOND) WHERE id=? AND lease_token=? AND status='running' AND locked_until>UTC_TIMESTAMP(3)",
-          [row.id, token],
-        ),
-      ).catch(() => console.error('[MySQL jobs] Lease renewal unavailable')),
+      void transaction((unit) => renewOperationLease(unit, row.id, token)).catch(() =>
+        console.error('[MySQL jobs] Lease renewal unavailable'),
+      ),
     30000,
   );
   timer.unref();
@@ -331,19 +300,7 @@ export async function executeSqlAlbumOperation(
     if (!source) {
       let folders = payload.folders;
       if (!folders) {
-        folders = await readSql(async (unit) => {
-          const album = await unit.one('SELECT id FROM albums WHERE order_id=?', [row.order_id]);
-          if (!album) throw new SqlProblem(404, 'Chưa có album để đồng bộ.');
-          return (
-            await unit.rows(
-              'SELECT drive_folder_id,resource_key FROM album_folders WHERE album_id=? ORDER BY position',
-              [album.id],
-            )
-          ).map(
-            (folder) =>
-              `https://drive.google.com/drive/folders/${folder.drive_folder_id}${folder.resource_key ? '?resourcekey=' + encodeURIComponent(folder.resource_key) : ''}`,
-          );
-        });
+        folders = await readSql((unit) => findAlbumFolderUrls(unit, row.order_id));
       }
       source = await listDriveFolders(folders);
     }
@@ -357,13 +314,7 @@ export async function executeSqlAlbumOperation(
       source,
       async (unit) => {
         await assertSqlRuntime(unit);
-        if (
-          process.env.MYSQL_MAINTENANCE_MODE === 'true' ||
-          !(await unit.execute(
-            "UPDATE background_operations SET status='succeeded',active=0,message=?,completed_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3),lease_token=NULL,locked_until=NULL WHERE id=? AND namespace=? AND status='running' AND lease_token=? AND locked_until>UTC_TIMESTAMP(3)",
-            ['Đã đồng bộ ảnh.', row.id, config.namespace, token],
-          ))
-        )
+        if (!(await completeOperationLease(unit, row.id, config.namespace, token)))
           throw new SqlProblem(409, 'Tác vụ đã mất quyền xử lý.');
       },
     );
@@ -372,17 +323,13 @@ export async function executeSqlAlbumOperation(
     if (error instanceof SqlProblem && error.code === 'COMMIT_UNKNOWN') throw error;
     const terminal = (error instanceof SqlProblem && error.status < 500) || row.attempts >= 5;
     await transaction((unit) =>
-      unit.execute(
-        "UPDATE background_operations SET status=?,active=?,message=?,next_attempt_at=?,lease_token=NULL,locked_until=NULL,completed_at=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND lease_token=? AND status='running'",
-        [
-          terminal ? 'failed' : 'pending',
-          !terminal,
-          error instanceof SqlProblem ? error.message : 'Chưa thể đồng bộ. Tác vụ sẽ tự thử lại.',
-          new Date(Date.now() + Math.min(600000, 10000 * 2 ** row.attempts)),
-          terminal ? new Date() : null,
-          row.id,
-          token,
-        ],
+      failOrRetryOperation(
+        unit,
+        row.id,
+        token,
+        terminal,
+        error instanceof SqlProblem ? error.message : 'Chưa thể đồng bộ. Tác vụ sẽ tự thử lại.',
+        new Date(Date.now() + Math.min(600000, 10000 * 2 ** row.attempts)),
       ),
     );
     if (!terminal) throw new Error('SQL album operation will retry');
@@ -392,6 +339,7 @@ export async function executeSqlAlbumOperation(
   }
 }
 
+/** Kiểm tra quyền truy cập và trả về background operation mới nhất của đơn hàng (yearbook hoặc concept). */
 export async function getLatestBackgroundOperation(
   user: SqlActor,
   service: string,
@@ -401,27 +349,22 @@ export async function getLatestBackgroundOperation(
     throw new SqlProblem(400, 'Dịch vụ không hợp lệ.');
   return readSql(async (unit) => {
     const access = await operationAccess(unit, service as AlbumService, orderId, user),
-      row = await unit.one(
-        'SELECT * FROM background_operations WHERE order_id=? ORDER BY created_at DESC,id DESC LIMIT 1',
-        [access.orderId],
-      );
+      row = await findLatestOperationByOrderId(unit, access.orderId);
     return row ? operationDto(unit, row) : null;
   });
 }
 
+/** Lấy chi tiết một background operation theo ID sau khi kiểm tra tồn tại (404) và quyền truy cập. */
 export async function getBackgroundOperationById(user: SqlActor, operationId: string) {
   return readSql(async (unit) => {
-    const id = await unit.resolve('background_operations', operationId, ['backgroundoperations']),
-      row = await unit.one(
-        'SELECT b.*,o.service_type FROM background_operations b JOIN orders o ON o.id=b.order_id WHERE b.id=?',
-        [id],
-      );
+    const row = await findOperationWithServiceById(unit, operationId);
     if (!row) throw new SqlProblem(404, 'Không tìm thấy tác vụ.');
     await operationAccess(unit, row.service_type, String(row.order_id), user);
     return operationDto(unit, row);
   });
 }
 
+/** Assert runtime và thống kê số lượng job theo trạng thái (waiting, active, delayed, failed) của các queue BullMQ. */
 export async function getBackgroundJobsHealth() {
   const runtime = await assertSqlRuntime(),
     config = sqlJobConfig(),
@@ -432,9 +375,5 @@ export async function getBackgroundJobsHealth() {
         name,
         counts: await sqlQueue(name).getJobCounts('waiting', 'active', 'delayed', 'failed'),
       });
-  return {
-    mode: config.mode,
-    workerSeenAt: runtime.worker_heartbeat_at,
-    queues: counts,
-  };
+  return jobsHealthDto(config.mode, runtime.worker_heartbeat_at, counts);
 }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import mysql, { type Pool, type PoolConnection, type RowDataPacket } from 'mysql2/promise';
 
 export class SqlProblem extends Error {
+  /** Khởi tạo lỗi SQL kèm mã trạng thái HTTP, thông báo và mã lỗi tùy chọn. */
   constructor(
     public status: number,
     message: string,
@@ -12,23 +13,22 @@ export class SqlProblem extends Error {
   }
 }
 
-export const databaseEngine = () => {
-  const engine = process.env.DB_ENGINE || 'mysql';
-  if (engine !== 'mongo' && engine !== 'mysql') throw new Error('DB_ENGINE must be mongo or mysql');
-  return engine;
-};
+/** Kiểm tra tên bảng/cột hợp lệ và escape bằng backtick (`) để tránh SQL injection. */
 export const identifier = (value: string): string => {
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(value)) throw new Error('Invalid SQL identifier');
   return '`' + value + '`';
 };
+/** Serialize giá trị sang chuỗi JSON hoặc trả về `null` nếu `undefined`/`null`. */
 export const json = (value: unknown) =>
   value === undefined || value === null ? null : JSON.stringify(value);
+/** Parse chuỗi JSON từ MySQL (giữ nguyên nếu đã là object) hoặc trả về `fallback` khi `null`/`undefined`. */
 export const readJson = <T>(value: T | string | null, fallback: T): T =>
   value === null || value === undefined
     ? fallback
     : typeof value === 'string'
       ? JSON.parse(value)
       : value;
+/** Parse số hoặc chuỗi số nguyên an toàn trong khoảng `[min, max]`, ném `SqlProblem(400)` nếu không hợp lệ. */
 export function integer(
   value: unknown,
   label = 'Giá trị',
@@ -46,6 +46,7 @@ export function integer(
     throw new SqlProblem(400, `${label} nằm ngoài giới hạn cho phép.`);
   return parsed;
 }
+/** Chuẩn hóa và kiểm tra tính hợp lệ của mã định danh ObjectId hoặc khóa chính MySQL. */
 export function entityId(value: unknown): string {
   if (
     typeof value !== 'string' ||
@@ -56,6 +57,7 @@ export function entityId(value: unknown): string {
     throw new SqlProblem(400, 'Mã nằm ngoài giới hạn cho phép.');
   return value.length === 24 ? value.toLowerCase() : value;
 }
+/** Chuẩn hóa mảng tham số scalar (chuyển `bigint` sang chuỗi) trước khi bind vào câu lệnh SQL, từ chối object chưa serialize. */
 function sqlValues(values: unknown[]) {
   return values.map((value) => {
     if (typeof value === 'bigint') return value.toString();
@@ -72,6 +74,7 @@ function sqlValues(values: unknown[]) {
   });
 }
 
+/** Thực thi tác vụ SQL với giới hạn thời gian chờ 30 giây trên kết nối. */
 export async function sqlCommand<T>(
   connection: PoolConnection,
   work: () => Promise<T>,
@@ -95,7 +98,9 @@ export async function sqlCommand<T>(
 }
 
 export class SqlUnit {
+  /** Khởi tạo `SqlUnit` gắn với một `PoolConnection` từ pool để thực thi truy vấn. */
   constructor(readonly connection: PoolConnection) {}
+  /** Thực thi truy vấn và trả về danh sách các dòng kết quả. */
   async rows<T extends object = Record<string, any>>(
     statement: string,
     values: unknown[] = [],
@@ -105,18 +110,21 @@ export class SqlUnit {
     );
     return rows as T[];
   }
+  /** Thực thi truy vấn và trả về dòng kết quả đầu tiên hoặc null. */
   async one<T extends object = Record<string, any>>(
     statement: string,
     values: unknown[] = [],
   ): Promise<T | null> {
     return (await this.rows<T>(statement, values))[0] || null;
   }
+  /** Thực thi câu lệnh thay đổi dữ liệu và trả về số dòng bị ảnh hưởng. */
   async execute(statement: string, values: unknown[] = []): Promise<number> {
     const [result] = await sqlCommand(this.connection, () =>
       this.connection.execute<mysql.ResultSetHeader>(statement, sqlValues(values)),
     );
     return result.affectedRows;
   }
+  /** Chèn một bản ghi mới vào bảng và trả về ID tự tăng vừa tạo. */
   async insert(table: string, row: Record<string, unknown>): Promise<string> {
     const fields = Object.keys(row).filter((key) => row[key] !== undefined);
     if (!fields.length) throw new Error('Empty SQL insert');
@@ -128,6 +136,7 @@ export class SqlUnit {
     if (!result || result.id === '0') throw new Error('Insert did not produce an identity');
     return result.id;
   }
+  /** Cập nhật các cột của bản ghi theo khóa và trả về số dòng bị ảnh hưởng. */
   async update(
     table: string,
     key: string,
@@ -141,6 +150,7 @@ export class SqlUnit {
       [...fields.map((name) => row[name]), value],
     );
   }
+  /** Giữ nguyên ID số MySQL hoặc tra cứu ObjectId cũ qua `legacy_id_map` sang `target_id` (ném 404/409 nếu thiếu hoặc trùng). */
   async resolve(table: string, value: unknown, collections: string[] = []): Promise<string> {
     const external = entityId(value);
     if (/^[1-9]\d{0,19}$/.test(external)) return external;
@@ -155,6 +165,7 @@ export class SqlUnit {
       );
     return rows[0].target_id;
   }
+  /** Tra cứu mã ID gốc từ bảng ánh xạ `legacy_id_map` theo khóa chính MySQL. */
   async external(table: string, id: string, collection?: string, sourcePath = ''): Promise<string> {
     const row = await this.one<{ source_id: string }>(
       `SELECT source_id FROM legacy_id_map WHERE target_table=? AND target_id=? AND source_path=?${collection ? ' AND source_collection=?' : ''} ORDER BY id LIMIT 1`,
@@ -162,6 +173,7 @@ export class SqlUnit {
     );
     return row?.source_id || String(id);
   }
+  /** Lưu mapping vào `legacy_id_map` (idempotent nếu khớp `targetId`, ném 409 nếu xung đột). */
   async remember(
     collection: string,
     sourceId: string,
@@ -186,6 +198,7 @@ export class SqlUnit {
       target_id: targetId,
     });
   }
+  /** Lock bản ghi `studio-resources` (`FOR UPDATE`) và tăng `version` trong `resource_locks` để tuần tự hóa các transaction tồn kho/lịch. */
   async lockResources() {
     const row = await this.one('SELECT name FROM resource_locks WHERE name=? FOR UPDATE', [
       'studio-resources',
@@ -200,6 +213,7 @@ export class SqlUnit {
 
 let pool: Pool | undefined;
 let identity: { serverUuid: string; database: string; fingerprint: string } | undefined;
+/** Khởi tạo và trả về pool kết nối MySQL với cấu hình SSL và múi giờ UTC. */
 export function sqlPool(): Pool {
   if (pool) return pool;
   const env = process.env;
@@ -236,6 +250,7 @@ export function sqlPool(): Pool {
   return pool;
 }
 const utcSessionReady = new WeakSet<object>();
+/** Thiết lập múi giờ phiên làm việc `+00:00` cho kết nối MySQL mới. */
 async function ensureUtcSession(connection: PoolConnection) {
   const raw = (connection as unknown as { connection?: object }).connection ?? connection;
   if (utcSessionReady.has(raw)) return;
@@ -244,6 +259,7 @@ async function ensureUtcSession(connection: PoolConnection) {
 }
 const expiryLastRun = new Map<string, number>();
 const expiryInFlight = new Map<string, Promise<unknown>>();
+/** Chạy tác vụ dọn dẹp hết hạn theo throttle `intervalMs` và gộp các lời gọi trùng đang chạy (chạy ngay trong môi trường `test`). */
 export async function runThrottledExpiry(
   key: string,
   work: () => Promise<unknown>,
@@ -276,6 +292,7 @@ export async function runThrottledExpiry(
   expiryInFlight.set(key, task);
   await task;
 }
+/** Thực thi tác vụ chỉ đọc trên một kết nối lấy từ pool MySQL. */
 export async function readSql<T>(work: (unit: SqlUnit) => Promise<T>): Promise<T> {
   const connection = await sqlPool().getConnection();
   try {
@@ -286,6 +303,7 @@ export async function readSql<T>(work: (unit: SqlUnit) => Promise<T>): Promise<T
   }
 }
 
+/** Tra cứu hàng loạt mã định danh nguồn tương ứng với danh sách khóa chính MySQL. */
 export async function externalAliases(
   unit: SqlUnit,
   table: string,
@@ -307,6 +325,7 @@ export async function externalAliases(
     }
   return result;
 }
+/** Chạy transaction `READ COMMITTED` (tùy chọn lock tài nguyên hoặc dùng lại `existingUnit`), tự retry khi deadlock và báo `COMMIT_UNKNOWN` nếu lỗi lúc commit. */
 export async function transaction<T>(
   work: (unit: SqlUnit) => Promise<T>,
   resources = false,
@@ -351,6 +370,7 @@ export async function transaction<T>(
     }
   }
 }
+/** Kiểm tra các bảng bắt buộc trong schema MySQL và tạo SHA-256 `fingerprint` từ `@@server_uuid` và tên database. */
 export async function initializeSql() {
   identity = await readSql(async (unit) => {
     const row = await unit.one<{ uuid: string; name: string }>(
@@ -392,10 +412,12 @@ export async function initializeSql() {
   });
   return identity;
 }
+/** Trả về `serverUuid`, tên `database` và `fingerprint` đã khởi tạo (ném lỗi nếu chưa gọi `initializeSql`). */
 export function sqlIdentity() {
   if (!identity) throw new Error('MySQL has not initialized');
   return identity;
 }
+/** Đóng pool MySQL và reset `identity` cùng cache trạng thái throttle. */
 export async function closeSql() {
   const current = pool;
   pool = undefined;

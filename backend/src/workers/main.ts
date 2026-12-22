@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+/** Khởi chạy SQL worker xử lý các background job trong queue. */
 async function run() {
   await (await import('../mysql/worker')).runSqlWorker();
 }

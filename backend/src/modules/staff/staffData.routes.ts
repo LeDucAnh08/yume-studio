@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   getClass,
@@ -20,6 +20,7 @@ import {
   removeClass,
 } from './staffData.controller';
 
+/** Khởi tạo router quản lý hồ sơ lớp học và học sinh. */
 export function classStudentRoutes() {
   const customers = Router(),
     students = Router();

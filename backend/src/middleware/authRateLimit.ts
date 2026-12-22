@@ -13,6 +13,7 @@ interface Bucket {
 
 // Single-process limiter for the current one-instance deployment. Phase 2 must
 // replace this with a shared store before the API is scaled horizontally.
+/** Tạo middleware rate-limit in-memory theo IP, trả về HTTP 429 khi vượt ngưỡng. */
 export const createRateLimit = ({ limit, windowMs, message }: RateLimitOptions): RequestHandler => {
   const buckets = new Map<string, Bucket>();
 
@@ -51,14 +52,9 @@ export const createRateLimit = ({ limit, windowMs, message }: RateLimitOptions):
   };
 };
 
+/** Middleware rate-limit cho route xác thực (tối đa 30 request / 15 phút theo IP). */
 export const authRateLimit = createRateLimit({
   limit: 30,
   windowMs: 15 * 60 * 1000,
   message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.',
-});
-
-export const accountRequestRateLimit = createRateLimit({
-  limit: 10,
-  windowMs: 60 * 60 * 1000,
-  message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
 });

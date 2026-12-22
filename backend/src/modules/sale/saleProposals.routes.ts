@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   createProposal,
@@ -11,6 +11,7 @@ import {
   searchCustomers,
 } from './saleProposals.controller';
 
+/** Khai báo các route dashboard Sale và quản lý yêu cầu đặt hộ (role 1, 6, 7). */
 export function saleProposalRoutes() {
   const router = Router();
   router.use(sqlProtect, roles(1, 6, 7));

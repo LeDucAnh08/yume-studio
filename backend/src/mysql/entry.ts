@@ -2,36 +2,32 @@ import { createSqlApp } from './app';
 import { initializeSql, closeSql, readSql, readJson } from './database';
 import { initializeSqlRuntime, sqlJobConfig } from '../modules/jobs/jobs.service';
 import { ensureDeliveryStorage } from '../modules/albums/albumTransport';
-import { paymentProviderConfig } from '../modules/payments/payments';
+import { paymentProviderConfig } from '../modules/payments/payments.dto';
 import { sqlMaintenance } from './worker';
-import { replayWebhookJournal } from '../modules/payments/sepay.service';
-import { sqlEmailConfig } from '../modules/notifications/email';
+import { sqlEmailConfig } from '../modules/notifications/email.service';
 
 const app = createSqlApp();
+/** Khởi tạo MySQL, xác thực `MYSQL_PRIMARY_FINGERPRINT`, import receipt và cấu hình runtime trước khi mở HTTP API. */
 async function start() {
   const identity = await initializeSql();
   if (process.env.MYSQL_PRIMARY_FINGERPRINT !== identity.fingerprint)
     throw new Error('MYSQL_PRIMARY_FINGERPRINT must match the explicitly selected MySQL database');
   sqlEmailConfig();
-  // Maintenance ingress must work before the source runtime row is imported.
-  if (process.env.MYSQL_MAINTENANCE_MODE !== 'true') await initializeSqlRuntime();
+  await initializeSqlRuntime();
   await ensureDeliveryStorage();
   if (process.env.SEPAY_ENABLED === 'true') paymentProviderConfig();
-  if (process.env.MYSQL_MAINTENANCE_MODE !== 'true') {
-    const receipt = await readSql((unit) =>
-      unit.one(
-        "SELECT marker_key,payload FROM seed_markers WHERE marker_key LIKE 'codex:mysql:import:%' LIMIT 1",
-      ),
-    );
-    const imported = receipt ? readJson<Record<string, any>>(receipt.payload, {}) : null;
-    if (
-      !imported ||
-      imported.targetFingerprint !== identity.fingerprint ||
-      receipt!.marker_key !== 'codex:mysql:import:' + imported.snapshotSha256
-    )
-      throw new Error('Verified source import receipt is required before opening the MySQL API');
-    if (process.env.SEPAY_ENABLED === 'true') await replayWebhookJournal();
-  }
+  const receipt = await readSql((unit) =>
+    unit.one(
+      "SELECT marker_key,payload FROM seed_markers WHERE marker_key LIKE 'codex:mysql:import:%' LIMIT 1",
+    ),
+  );
+  const imported = receipt ? readJson<Record<string, any>>(receipt.payload, {}) : null;
+  if (
+    !imported ||
+    imported.targetFingerprint !== identity.fingerprint ||
+    receipt!.marker_key !== 'codex:mysql:import:' + imported.snapshotSha256
+  )
+    throw new Error('Verified source import receipt is required before opening the MySQL API');
   const config = sqlJobConfig();
   if (config.mode === 'legacy') {
     let busy = false;

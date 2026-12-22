@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
-import type { AlbumService } from '../albums/albumStore';
+import type { AlbumService } from '../albums/albums.dto';
 import {
   getJobsHealth,
   getLatestOperation,
@@ -9,6 +9,7 @@ import {
   queueAlbumOperation,
 } from './jobs.controller';
 
+/** Khởi tạo router Express nhận request đồng bộ album chạy nền (POST /:operation) theo từng service. */
 export function queuedAlbumRoutes(service: AlbumService) {
   const router = Router({ mergeParams: true });
   router.use(sqlProtect);
@@ -16,6 +17,7 @@ export function queuedAlbumRoutes(service: AlbumService) {
   return router;
 }
 
+/** Khởi tạo router Express tra cứu trạng thái background operation và endpoint /health cho admin (role 1). */
 export function backgroundRoutes() {
   const router = Router();
   router.use(sqlProtect);

@@ -1,4 +1,4 @@
-import { Outlet, Link } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { CustomerContainer } from '../customer/CustomerContainer';
 import CustomerHeader from './CustomerHeader';
 
@@ -15,9 +15,6 @@ export default function ClientLayout() {
         tabIndex={-1}
         className="customer-shell__main customer-shell__main--account"
       >
-        <nav aria-label="Yêu cầu đặt hộ" className="mb-4">
-          <Link to="/account/order-proposals">Yêu cầu Sale gửi cho tôi</Link>
-        </nav>
         <Outlet />
       </CustomerContainer>
       {/* Footer tạm ẩn. Giữ CustomerFooter để bật lại khi cần. */}

@@ -12,7 +12,7 @@ Bảng giá chỉ có thông tin tóm tắt. Khách cần một đường dẫn 
 
 - Trang công khai `/pricing/:id` dùng layout khách hàng. CTA đi qua `/booking/start?source=pricing&package=:id`, tái sử dụng cơ chế đăng nhập và giữ lựa chọn hiện tại.
 - `Package.details` là nhóm tùy chọn; dùng lại các trường giá/người, thời lượng, trang phục, ekip, hậu kỳ và bàn giao hiện có. Gói cũ hoạt động mà không cần migration. Không tự tạo nội dung thương mại cho các gói chưa cấu hình.
-- Admin vai trò 0/1 sửa nội dung tại `/settings/packages/:id/content`. Đây là màn riêng vì nội dung và ảnh dài hơn form cấu hình gói cơ bản. Không có draft/publish hoặc tính tổng tiền tự động.
+- Admin vai trò 0/1 sửa nội dung tại `/settings/packages/:id`. Từ 2026-12-22, màn này gộp cả form thông tin gói và nội dung chi tiết (trước đây là modal và màn `/content` riêng); đường dẫn `/content` cũ chuyển hướng sang màn mới. Không có draft/publish hoặc tính tổng tiền tự động.
 - `GET /api/public/packages/:id` chỉ chọn trường công khai và populate tên loại trang phục. API danh sách giữ nội dung tóm tắt.
 - `PUT /api/packages/:id/content` nhận multipart: `content` là JSON `{version, details}`, các file mới nằm trong `images`. `details.gallery` theo thứ tự hiển thị, mỗi dòng có `{id, alt, caption}` cho ảnh cũ hoặc `{uploadIndex, alt, caption}` cho ảnh mới. Chỉ nhận ID ảnh thuộc gói hiện tại. Chỉ số file bắt đầu từ 0. Backend tạo ID, kích thước và đường dẫn; client không cung cấp đường dẫn lưu file.
 - Dùng Multer nhận file và Sharp giải mã, giới hạn 24 megapixel, xoay đúng hướng, thu nhỏ cạnh dài tối đa 1920 px và xuất WebP. Tối đa 10 ảnh/gói, 5 MB/ảnh và 100 KB nội dung. Không nhận SVG hoặc ảnh động, không giữ metadata gốc. Serve ảnh qua `/api/media/packages/:id`.

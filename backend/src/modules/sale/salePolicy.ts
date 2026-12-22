@@ -1,5 +1,6 @@
 import type { SqlActor } from '../../mysql/http';
 
+/** Kiểm tra người dùng có phải nhân viên vận hành (Admin hoặc Sale) hay không. */
 export const isOperator = (user: Pick<SqlActor, 'roles'>) =>
   user.roles.some((role) => [1, 7].includes(role));
 export const saleYearbookActions = [

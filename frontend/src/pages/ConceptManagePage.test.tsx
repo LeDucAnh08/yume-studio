@@ -5,7 +5,7 @@ import { Concept, ManagedCatalog, conceptService } from '../services/conceptServ
 
 vi.mock('../services/conceptService', async (original) => ({
   ...(await original<typeof import('../services/conceptService')>()),
-  conceptService: { manage: vi.fn(), save: vi.fn() },
+  conceptService: { manage: vi.fn(), save: vi.fn(), uploadImage: vi.fn() },
 }));
 const initial: Concept[] = [
   {
@@ -224,20 +224,19 @@ describe('concept management table', () => {
     );
   });
 
-  it('validates incomplete gallery entries even when saving from a different tab', async () => {
+  it('adds reference images by uploading files from the computer, with no URL fields', async () => {
+    vi.mocked(conceptService.uploadImage).mockResolvedValueOnce('https://cdn.test/two.webp');
     await open();
     await edit('Chân dung cá nhân');
     tab('Ảnh tham khảo');
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm ảnh' }));
-    tab('Thông tin chung');
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập đường dẫn');
-    expect(screen.getByRole('tab', { name: 'Ảnh tham khảo' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(conceptService.save).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Đường dẫn ảnh 2'), { target: { value: '/two.webp' } });
+    expect(screen.queryByLabelText(/Đường dẫn ảnh/)).not.toBeInTheDocument();
+    const file = new File(['img'], 'two.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Chọn ảnh tham khảo từ máy tính'), {
+      target: { files: [file] },
+    });
+    await screen.findByLabelText('Chú thích ảnh 2');
+    expect(conceptService.uploadImage).toHaveBeenCalledWith(file);
+    expect(screen.queryByLabelText(/Đường dẫn ảnh/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Chú thích ảnh 2'), { target: { value: 'Ảnh mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh 1' }));
     save();
@@ -245,26 +244,52 @@ describe('concept management table', () => {
     expect(conceptService.save).toHaveBeenCalledWith(
       'concept',
       expect.objectContaining({
-        gallery: [{ url: '/two.webp', caption: 'Ảnh mới' }],
+        gallery: [{ url: 'https://cdn.test/two.webp', caption: 'Ảnh mới' }],
       }),
       expect.any(String),
     );
   });
 
-  it('edits the cover URL of a hidden concept', async () => {
+  it('reports unsupported and failed image uploads next to the gallery', async () => {
+    await open();
+    await edit('Chân dung cá nhân');
+    tab('Ảnh tham khảo');
+    const input = screen.getByLabelText('Chọn ảnh tham khảo từ máy tính');
+    fireEvent.change(input, {
+      target: { files: [new File(['gif'], 'anim.gif', { type: 'image/gif' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ nhận ảnh JPEG, PNG hoặc WebP.');
+    expect(conceptService.uploadImage).not.toHaveBeenCalled();
+    vi.mocked(conceptService.uploadImage).mockRejectedValueOnce({
+      response: { data: { message: 'Máy chủ từ chối ảnh.' } },
+    });
+    fireEvent.change(input, {
+      target: { files: [new File(['jpg'], 'a.jpg', { type: 'image/jpeg' })] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Máy chủ từ chối ảnh.'),
+    );
+    expect(screen.queryByLabelText('Chú thích ảnh 2')).not.toBeInTheDocument();
+  });
+
+  it('replaces the cover of a hidden concept by uploading a file', async () => {
+    vi.mocked(conceptService.uploadImage).mockResolvedValueOnce('https://cdn.test/new-cover.webp');
     await open();
     await edit('Áo dài');
-    fireEvent.click(screen.getByRole('button', { name: 'Thay ảnh' }));
-    fireEvent.change(screen.getByLabelText(/Đường dẫn ảnh bìa/), {
-      target: { value: '/new-cover.webp' },
+    expect(screen.queryByLabelText(/Đường dẫn ảnh bìa/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thay ảnh' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Chọn ảnh bìa từ máy tính'), {
+      target: { files: [new File(['img'], 'cover.jpg', { type: 'image/jpeg' })] },
     });
+    await waitFor(() => expect(conceptService.uploadImage).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeEnabled());
     save();
     await screen.findByText('Đã lưu concept.');
     expect(conceptService.save).toHaveBeenCalledWith(
       'concept',
       expect.objectContaining({
         id: 'aodai',
-        coverUrl: '/new-cover.webp',
+        coverUrl: 'https://cdn.test/new-cover.webp',
         active: false,
       }),
       expect.any(String),

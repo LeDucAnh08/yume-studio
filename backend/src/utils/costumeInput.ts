@@ -47,9 +47,11 @@ export interface CostumeInput {
 
 export type InputResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** Kiểm tra giá trị có phải là object key-value hợp lệ hay không. */
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Parse number hoặc chuỗi chữ số thành safe integer không âm, trả null nếu không hợp lệ. */
 const parseNonNegativeInteger = (value: unknown): number | null => {
   if (typeof value !== 'number' && typeof value !== 'string') return null;
   if (typeof value === 'string' && !/^\d+$/.test(value.trim())) return null;
@@ -57,8 +59,10 @@ const parseNonNegativeInteger = (value: unknown): number | null => {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 };
 
+/** Kiểm tra chuỗi có đúng định dạng ObjectId 24 ký tự hex hay không. */
 const isObjectId = (value: string): boolean => /^[a-f\d]{24}$/i.test(value);
 
+/** Validate và parse payload tạo/cập nhật trang phục (kiểm tra whitelist trường, giá, tồn kho theo size:condition). */
 export const readCostumeInput = (
   body: unknown,
   partial = false,
@@ -212,12 +216,14 @@ export interface CostumeCatalogFilters {
   maxPrice?: number;
 }
 
+/** Parse query param minPrice/maxPrice thành số nguyên không âm (undefined nếu bỏ trống, null nếu sai). */
 const readFilterPrice = (value: unknown): number | null | undefined => {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   return parseNonNegativeInteger(value);
 };
 
+/** Validate và parse bộ lọc catalog trang phục từ query (itemKind, categoryId, size, minPrice–maxPrice). */
 export const readCostumeCatalogFilters = (query: unknown): InputResult<CostumeCatalogFilters> => {
   if (!isRecord(query)) return { ok: false, error: 'Bộ lọc không hợp lệ' };
   const filters: CostumeCatalogFilters = {};

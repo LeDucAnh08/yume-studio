@@ -1,4 +1,5 @@
 import {
+  integer,
   json,
   readJson,
   readSql,
@@ -8,21 +9,63 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest } from '../../mysql/commands';
-import { integer } from '../../mysql/database';
+import { storeConceptImage } from './packageMedia';
 import { readCostumeInput, type CostumeInventoryInput } from '../../utils/costumeInput';
-import { lockActor } from '../accounts/accounts.service';
+import { lockActor } from '../auth/auth.service';
 import {
-  CONCEPT_SETTINGS,
   conceptDto,
   conceptImage,
   conceptPackageDto,
+  conceptsCatalogDto,
   costumeDto,
   costumesDto,
   costumeTypes,
+  costumeTypeSavedDto,
   packageDto,
   text,
   vietnamDate,
-} from './catalog';
+} from './catalog.dto';
+import {
+  deleteCostumeById,
+  deleteCostumeInventory,
+  deleteCostumeTypeById,
+  deletePackageById,
+  deletePackageCostumeTypes,
+  externalCostumeTypeId,
+  findActiveCostumeReservations,
+  findAllCostumes,
+  findAllPackages,
+  findConceptById,
+  findConceptByIdForUpdate,
+  findConceptDetailLegacyAlias,
+  findConceptsCatalogRows,
+  findCostumeById,
+  findCostumeByIdForUpdate,
+  findCostumeReservationUsage,
+  findCostumeScheduleUsage,
+  findCostumeTypeExists,
+  findGoodCostumeInventory,
+  findLegacyScheduleCostumeConflict,
+  findPackageById,
+  findPackageByIdForUpdate,
+  findPackageScheduleUsage,
+  findPackageYearbookOrderUsage,
+  insertConcept,
+  insertCostume,
+  insertCostumeType,
+  insertPackage,
+  replaceConceptCostumeTypes,
+  replaceCostumeInventory,
+  replacePackageCostumeTypes,
+  resolveConceptId,
+  resolveCostumeId,
+  resolveCostumeTypeId,
+  resolvePackageId,
+  updateConceptById,
+  updateCostumeById,
+  updateCostumeTypeById,
+  updatePackageById,
+} from './catalog.repository';
 
 export interface PrintGiftConfig {
   enabled: boolean;
@@ -38,6 +81,7 @@ export interface PrintGiftConfig {
   validDays?: number | null;
 }
 
+/** Tạo cấu hình mặc định cho quyền lợi ảnh in được tặng. */
 const defaultPrintGift = (): PrintGiftConfig => ({
   enabled: false,
   quantity: 0,
@@ -48,9 +92,11 @@ const defaultPrintGift = (): PrintGiftConfig => ({
   validDays: null,
 });
 
+/** Trích xuất và giới hạn độ dài chuỗi văn bản tùy chọn cho cấu hình ảnh in tặng. */
 const giftTextField = (value: unknown, max: number) =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 
+/** Validate và parse payload cấu hình quyền lợi ảnh in tặng (ném 400 nếu sai kiểu hoặc vượt giới hạn). */
 export function parsePrintGift(raw: unknown): PrintGiftConfig | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -95,19 +141,28 @@ export function parsePrintGift(raw: unknown): PrintGiftConfig | undefined {
   };
 }
 
+/** Tải gói dịch vụ concept theo ID, chặn mã legacy concept_details không còn là bản hiện hành (ném 404/409). */
+export async function loadConceptPackage(unit: SqlUnit, value: unknown, active = true) {
+  const id = await resolveConceptId(unit, value, ['concept_details', 'concepts']);
+  const row = await findConceptById(unit, id, active);
+  if (!row) throw new SqlProblem(404, 'Không tìm thấy gói.');
+  if (active && typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)) {
+    const alias = await findConceptDetailLegacyAlias(unit, id, value, '');
+    if (alias && !(await findConceptDetailLegacyAlias(unit, id, value, 'catalog_current')))
+      throw new SqlProblem(
+        409,
+        'Gói đã thay đổi. Vui lòng chọn lại dịch vụ và xác nhận giá hiện tại.',
+      );
+  }
+  return { row, pkg: await conceptPackageDto(unit, row) };
+}
+
+/** Đảm bảo tồn kho condition='good' mới không thấp hơn peak hold đang giữ hoặc tồn kho cũ khi còn lịch chưa đối soát (ném 409). */
 async function protectInventory(unit: SqlUnit, id: string, next: CostumeInventoryInput[]) {
-  const reservations = await unit.rows(
-    "SELECT size,quantity,receive_date,return_date FROM costume_reservations WHERE costume_id=? AND return_date>=? AND (status IN ('approved','confirmed') OR (status IN ('temporary','held') AND expires_at>UTC_TIMESTAMP(3)))",
-    [id, vietnamDate(new Date())],
-  );
-  const inventory = await unit.rows(
-    'SELECT size,quantity FROM costume_inventory WHERE costume_id=? AND `condition`=?',
-    [id, 'good'],
-  );
-  const legacy = await unit.one(
-    "SELECT s.id FROM schedules s JOIN schedule_costumes sc ON sc.schedule_id=s.id WHERE sc.costume_id=? AND s.shoot_date>=? AND s.status IN ('pending','confirmed','completed') AND NOT EXISTS(SELECT 1 FROM costume_reservations r WHERE r.schedule_id=s.id AND r.costume_id=?) LIMIT 1",
-    [id, vietnamDate(new Date()), id],
-  );
+  const today = vietnamDate(new Date());
+  const reservations = await findActiveCostumeReservations(unit, id, today);
+  const inventory = await findGoodCostumeInventory(unit, id);
+  const legacy = await findLegacyScheduleCostumeConflict(unit, id, today);
   const quantity = (size: string) =>
     next
       .filter((i) => i.size === size && i.condition === 'good')
@@ -138,6 +193,7 @@ async function protectInventory(unit: SqlUnit, id: string, next: CostumeInventor
   }
 }
 
+/** Validate các trường nội dung chi tiết (introduction, studioSupport, delivery, decor, showcase, printGift) và gộp vào content. */
 function validateConceptContent(body: Record<string, any>, content: Record<string, any>) {
   if (body.introduction !== undefined) content.introduction = text(body.introduction, 1000, false);
   if (body.studioSupport !== undefined) {
@@ -179,10 +235,12 @@ function validateConceptContent(body: Record<string, any>, content: Record<strin
   return content;
 }
 
+/** Lấy danh sách tất cả loại trang phục. */
 export async function listCostumeTypes() {
   return readSql(costumeTypes);
 }
 
+/** Tạo mới hoặc cập nhật loại trang phục trong transaction (chỉ role 1, ném 404 nếu không tìm thấy khi sửa). */
 export async function saveCostumeType(
   currentActor: SqlActor,
   editing: boolean,
@@ -194,8 +252,8 @@ export async function saveCostumeType(
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const id = editing
-      ? await unit.resolve('costume_types', paramId!, ['costumetypes'])
-      : await unit.insert('costume_types', {
+      ? await resolveCostumeTypeId(unit, paramId!)
+      : await insertCostumeType(unit, {
           name,
           description,
           created_at: new Date(),
@@ -203,31 +261,32 @@ export async function saveCostumeType(
         });
     if (
       editing &&
-      !(await unit.update('costume_types', 'id', id, {
+      !(await updateCostumeTypeById(unit, id, {
         name,
         description,
         updated_at: new Date(),
       }))
     )
       throw new SqlProblem(404, 'Not found');
-    return { _id: await unit.external('costume_types', id, 'costumetypes'), name, description };
+    return costumeTypeSavedDto(await externalCostumeTypeId(unit, id), name, description);
   });
 }
 
+/** Xóa loại trang phục theo ID trong transaction (chỉ role 1). */
 export async function deleteCostumeType(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const id = await unit.resolve('costume_types', paramId, ['costumetypes']);
-    await unit.execute('DELETE FROM costume_types WHERE id=?', [id]);
+    const id = await resolveCostumeTypeId(unit, paramId);
+    await deleteCostumeTypeById(unit, id);
   }, true);
 }
 
+/** Lấy danh sách tất cả trang phục kèm tồn kho. */
 export async function listCostumes() {
-  return readSql(async (unit) =>
-    costumesDto(unit, await unit.rows('SELECT * FROM costumes ORDER BY created_at DESC,id DESC')),
-  );
+  return readSql(async (unit) => costumesDto(unit, await findAllCostumes(unit)));
 }
 
+/** Tạo mới hoặc cập nhật trang phục và tồn kho trong transaction (chỉ role 1, chặn đổi loại khi đang dùng và chặn giảm tồn dưới mức đang giữ). */
 export async function saveCostume(
   currentActor: SqlActor,
   editing: boolean,
@@ -241,26 +300,20 @@ export async function saveCostume(
   const value = parsed.value;
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const id = editing ? await unit.resolve('costumes', paramId!, ['costumes']) : null;
-    const old = id ? await unit.one('SELECT * FROM costumes WHERE id=? FOR UPDATE', [id]) : null;
+    const id = editing ? await resolveCostumeId(unit, paramId!) : null;
+    const old = id ? await findCostumeByIdForUpdate(unit, id) : null;
     if (editing && !old) throw new SqlProblem(404, 'Not found');
     const type =
       value.type === undefined
         ? undefined
         : value.type === null
           ? null
-          : await unit.resolve('costume_types', value.type, ['costumetypes']);
-    if (type && !(await unit.one('SELECT id FROM costume_types WHERE id=?', [type])))
+          : await resolveCostumeTypeId(unit, value.type);
+    if (type && !(await findCostumeTypeExists(unit, type)))
       throw new SqlProblem(400, 'Loại trang phục không tồn tại.');
     if (old && type !== undefined && String(type) !== String(old.costume_type_id)) {
-      const linked = await unit.one(
-          'SELECT id FROM costume_reservations WHERE costume_id=? LIMIT 1',
-          [id],
-        ),
-        scheduled = await unit.one(
-          'SELECT schedule_id FROM schedule_costumes WHERE costume_id=? LIMIT 1',
-          [id],
-        );
+      const linked = await findCostumeReservationUsage(unit, id!),
+        scheduled = await findCostumeScheduleUsage(unit, id!);
       if (linked || scheduled)
         throw new SqlProblem(409, 'Trang phục đang được sử dụng; không thể đổi loại.');
     }
@@ -280,7 +333,7 @@ export async function saveCostume(
     };
     const saved =
       id ||
-      (await unit.insert('costumes', {
+      (await insertCostume(unit, {
         ...row,
         item_kind: row.item_kind ?? 'clothing',
         gender: row.gender ?? 'unisex',
@@ -288,47 +341,42 @@ export async function saveCostume(
         rental_price: row.rental_price ?? 0,
         created_at: new Date(),
       }));
-    if (id) await unit.update('costumes', 'id', id, row);
-    if (value.inventory) {
-      await unit.execute('DELETE FROM costume_inventory WHERE costume_id=?', [saved]);
-      for (const item of value.inventory)
-        await unit.insert('costume_inventory', { costume_id: saved, ...item });
-    }
-    return costumeDto(unit, (await unit.one('SELECT * FROM costumes WHERE id=?', [saved]))!);
+    if (id) await updateCostumeById(unit, id, row);
+    if (value.inventory) await replaceCostumeInventory(unit, saved, value.inventory);
+    return costumeDto(unit, (await findCostumeById(unit, saved))!);
   }, true);
 }
 
+/** Xóa trang phục và tồn kho nếu chưa phát sinh giữ chỗ trong costume_reservations (chỉ role 1, ném 409/404). */
 export async function deleteCostume(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const id = await unit.resolve('costumes', paramId, ['costumes']);
-    if (await unit.one('SELECT id FROM costume_reservations WHERE costume_id=? LIMIT 1', [id]))
+    const id = await resolveCostumeId(unit, paramId);
+    if (await findCostumeReservationUsage(unit, id))
       throw new SqlProblem(409, 'Trang phục đã có lịch sử sử dụng; không thể xóa.');
-    await unit.execute('DELETE FROM costume_inventory WHERE costume_id=?', [id]);
-    if (!(await unit.execute('DELETE FROM costumes WHERE id=?', [id])))
-      throw new SqlProblem(404, 'Not found');
+    await deleteCostumeInventory(unit, id);
+    if (!(await deleteCostumeById(unit, id))) throw new SqlProblem(404, 'Not found');
   }, true);
 }
 
+/** Lấy danh sách tất cả gói chụp kỷ yếu. */
 export async function listPackages() {
   return readSql(async (unit) =>
-    Promise.all(
-      (await unit.rows('SELECT * FROM yearbook_packages ORDER BY name,id')).map((row) =>
-        packageDto(unit, row, false),
-      ),
-    ),
+    Promise.all((await findAllPackages(unit)).map((row) => packageDto(unit, row, false))),
   );
 }
 
+/** Lấy thông tin chi tiết một gói chụp kỷ yếu theo ID (ném 404 nếu không tìm thấy). */
 export async function getPackageById(paramId: string) {
   return readSql(async (unit) => {
-    const id = await unit.resolve('yearbook_packages', paramId, ['packages']),
-      row = await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [id]);
+    const id = await resolvePackageId(unit, paramId),
+      row = await findPackageById(unit, id);
     if (!row) throw new SqlProblem(404, 'Not found');
     return packageDto(unit, row);
   });
 }
 
+/** Tạo mới hoặc cập nhật gói chụp kỷ yếu và danh sách loại trang phục đi kèm trong transaction (chỉ role 1). */
 export async function savePackage(
   currentActor: SqlActor,
   editing: boolean,
@@ -337,10 +385,8 @@ export async function savePackage(
 ) {
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const id = editing ? await unit.resolve('yearbook_packages', paramId!, ['packages']) : null;
-    const old = id
-      ? await unit.one('SELECT * FROM yearbook_packages WHERE id=? FOR UPDATE', [id])
-      : null;
+    const id = editing ? await resolvePackageId(unit, paramId!) : null;
+    const old = id ? await findPackageByIdForUpdate(unit, id) : null;
     if (editing && !old) throw new SqlProblem(404, 'Not found');
     const prior = old ? await packageDto(unit, old, false) : {};
     const body: Record<string, any> = { ...prior, ...rawBody };
@@ -387,63 +433,40 @@ export async function savePackage(
         : {}),
       updated_at: new Date(),
     };
-    const target =
-      id || (await unit.insert('yearbook_packages', { ...row, created_at: new Date() }));
-    if (id) await unit.update('yearbook_packages', 'id', id, row);
+    const target = id || (await insertPackage(unit, { ...row, created_at: new Date() }));
+    if (id) await updatePackageById(unit, id, row);
     if (rawBody.costumes !== undefined) {
       if (!Array.isArray(rawBody.costumes) || rawBody.costumes.length > 100)
         throw new SqlProblem(400, 'Loại trang phục không hợp lệ.');
-      await unit.execute('DELETE FROM yearbook_package_costume_types WHERE package_id=?', [target]);
-      for (const value of [...new Set(rawBody.costumes)]) {
-        const type = await unit.resolve('costume_types', value, ['costumetypes']);
-        await unit.execute(
-          'INSERT INTO yearbook_package_costume_types(package_id,costume_type_id) VALUES (?,?)',
-          [target, type],
-        );
-      }
+      await replacePackageCostumeTypes(unit, target, rawBody.costumes);
     }
-    return packageDto(
-      unit,
-      (await unit.one('SELECT * FROM yearbook_packages WHERE id=?', [target]))!,
-    );
+    return packageDto(unit, (await findPackageById(unit, target))!);
   }, true);
 }
 
+/** Xóa gói chụp kỷ yếu nếu chưa gắn với yearbook_orders hoặc schedules (chỉ role 1, ném 409 nếu đang dùng). */
 export async function deletePackage(currentActor: SqlActor, paramId: string) {
   await transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
-    const id = await unit.resolve('yearbook_packages', paramId, ['packages']);
+    const id = await resolvePackageId(unit, paramId);
     if (
-      (await unit.one('SELECT order_id FROM yearbook_orders WHERE package_id=? LIMIT 1', [id])) ||
-      (await unit.one('SELECT id FROM schedules WHERE yearbook_package_id=? LIMIT 1', [id]))
+      (await findPackageYearbookOrderUsage(unit, id)) ||
+      (await findPackageScheduleUsage(unit, id))
     )
       throw new SqlProblem(409, 'Gói đã có đơn hoặc lịch chụp; không thể xóa.');
-    await unit.execute('DELETE FROM yearbook_package_costume_types WHERE package_id=?', [id]);
-    await unit.execute('DELETE FROM yearbook_packages WHERE id=?', [id]);
+    await deletePackageCostumeTypes(unit, id);
+    await deletePackageById(unit, id);
   }, true);
 }
 
+/** Lấy toàn bộ danh mục concept và gói dịch vụ concept. */
 export async function listConceptsCatalog(manage: boolean) {
-  return readSql(async (unit) => {
-    const rows = await unit.rows(
-      'SELECT * FROM concepts' +
-        (manage ? '' : ' WHERE active=1 AND deleted_at IS NULL') +
-        ' ORDER BY name,id',
-    );
-    return {
-      concepts: await Promise.all(rows.map((row) => conceptDto(unit, row))),
-      packages: await Promise.all(rows.map((row) => conceptPackageDto(unit, row))),
-      settings: CONCEPT_SETTINGS,
-      ...(manage
-        ? {
-            costumeTypes: await costumeTypes(unit),
-            capabilities: { conceptServicesInline: true },
-          }
-        : {}),
-    };
-  });
+  return readSql(async (unit) =>
+    conceptsCatalogDto(unit, await findConceptsCatalogRows(unit, manage), manage),
+  );
 }
 
+/** Tạo mới hoặc cập nhật concept/gói dịch vụ concept (kind='concept'|'package') với idempotency và optimistic locking theo version. */
 export async function saveConceptCatalogItem(
   currentActor: SqlActor,
   kind: string,
@@ -469,11 +492,11 @@ export async function saveConceptCatalogItem(
     )
       return;
     const id = body.id
-      ? await unit.resolve('concepts', body.id, ['concepts', 'concept_details'])
+      ? await resolveConceptId(unit, body.id, ['concepts', 'concept_details'])
       : body.concept
-        ? await unit.resolve('concepts', body.concept, ['concepts'])
+        ? await resolveConceptId(unit, body.concept, ['concepts'])
         : null;
-    const old = id ? await unit.one('SELECT * FROM concepts WHERE id=? FOR UPDATE', [id]) : null;
+    const old = id ? await findConceptByIdForUpdate(unit, id) : null;
     if (id && !old) throw new SqlProblem(404, 'Không tìm thấy concept.');
     if (old && (body.expectedVersion ?? body.version) !== old.version)
       throw new SqlProblem(409, 'Concept đã thay đổi.');
@@ -525,19 +548,23 @@ export async function saveConceptCatalogItem(
       row.deleted_at = new Date();
       row.active = false;
     }
-    const target = id || (await unit.insert('concepts', { ...row, created_at: new Date() }));
-    if (id) await unit.update('concepts', 'id', id, row);
+    const target = id || (await insertConcept(unit, { ...row, created_at: new Date() }));
+    if (id) await updateConceptById(unit, id, row);
     if (body.costumeTypes !== undefined) {
       if (!Array.isArray(body.costumeTypes) || body.costumeTypes.length > 100)
         throw new SqlProblem(400, 'Loại trang phục không hợp lệ.');
-      await unit.execute('DELETE FROM concept_costume_types WHERE concept_id=?', [target]);
-      for (const item of [...new Set(body.costumeTypes)]) {
-        const type = await unit.resolve('costume_types', item, ['costumetypes']);
-        await unit.execute(
-          'INSERT INTO concept_costume_types(concept_id,costume_type_id) VALUES (?,?)',
-          [target, type],
-        );
-      }
+      await replaceConceptCostumeTypes(unit, target, body.costumeTypes);
     }
   }, true);
+}
+
+/** Lưu ảnh concept tải từ máy và trả về đường dẫn công khai (ném 400 nếu ảnh không hợp lệ). */
+export async function uploadConceptImage(file: Express.Multer.File, origin: string) {
+  let id: string;
+  try {
+    id = await storeConceptImage(file.buffer);
+  } catch (error) {
+    throw new SqlProblem(400, error instanceof Error ? error.message : 'Ảnh không hợp lệ.');
+  }
+  return `${origin}/api/media/concepts/${id}`;
 }

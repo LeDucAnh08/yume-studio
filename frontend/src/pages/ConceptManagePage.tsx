@@ -15,9 +15,25 @@ import type { Column } from '@/components/ui';
 import { usePortfolioUnsavedChanges } from '../hooks/usePortfolioUnsavedChanges';
 import { DEFAULT_PRINT_GIFT, PrintGiftFields } from '../components/PrintGiftFields';
 import { Concept, conceptError, conceptService, money } from '../services/conceptService';
+import { MAX_UPLOAD_BYTES, shrinkImage } from '../utils/shrinkImage';
 import '../styles/concept-manage.css';
 
 type ConceptForm = Omit<Concept, '_id'> & { id?: string };
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_SOURCE_BYTES = 30 * 1024 * 1024;
+
+/** Kiểm tra ảnh chọn từ máy, tự thu nhỏ nếu nặng hơn 5 MB rồi tải lên; trả về URL công khai. */
+async function uploadConceptImage(file: File): Promise<string> {
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error('Chỉ nhận ảnh JPEG, PNG hoặc WebP.');
+  if (file.size > MAX_SOURCE_BYTES) throw new Error('Mỗi ảnh tối đa 30 MB.');
+  const prepared = file.size > MAX_UPLOAD_BYTES ? await shrinkImage(file) : file;
+  try {
+    return await conceptService.uploadImage(prepared);
+  } catch (error) {
+    throw new Error(conceptError(error));
+  }
+}
 const serviceFields = [
   ['price', 'Giá concept (VND)', 1000, 100000000],
   ['durationMinutes', 'Thời lượng (phút)', 30, 600],
@@ -81,7 +97,11 @@ export default function ConceptManagePage() {
   const [baseline, setBaseline] = useState<ConceptForm>(emptyForm);
   const [search, setSearch] = useState('');
   const [section, setSection] = useState('general');
-  const [showCoverUrl, setShowCoverUrl] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [coverError, setCoverError] = useState('');
+  const [galleryError, setGalleryError] = useState('');
+  const coverInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -129,7 +149,8 @@ export default function ConceptManagePage() {
     setForm(next);
     setBaseline(next);
     setSection('general');
-    setShowCoverUrl(false);
+    setCoverError('');
+    setGalleryError('');
     setError('');
     setMessage('');
     setEditorOpen(true);
@@ -149,17 +170,48 @@ export default function ConceptManagePage() {
   const change = <K extends keyof ConceptForm>(key: K, value: ConceptForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
+  const pickCover = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setCoverError('');
+    setUploading(true);
+    try {
+      change('coverUrl', await uploadConceptImage(file));
+    } catch (failure) {
+      setCoverError(failure instanceof Error ? failure.message : 'Không tải được ảnh.');
+    } finally {
+      setUploading(false);
+    }
+  };
+  const addGalleryImages = async (files: FileList | null) => {
+    const selected = Array.from(files || []);
+    if (!selected.length) return;
+    const room = 24 - (form.gallery?.length || 0);
+    if (selected.length > room) {
+      setGalleryError(`Chỉ thêm được tối đa ${room} ảnh nữa (tối đa 24 ảnh).`);
+      return;
+    }
+    setGalleryError('');
+    setUploading(true);
+    try {
+      const urls: string[] = [];
+      for (const file of selected) urls.push(await uploadConceptImage(file));
+      setForm((current) => ({
+        ...current,
+        gallery: [...(current.gallery || []), ...urls.map((url) => ({ url, caption: '' }))],
+      }));
+    } catch (failure) {
+      setGalleryError(failure instanceof Error ? failure.message : 'Không tải được ảnh.');
+    } finally {
+      setUploading(false);
+    }
+  };
   const save = async () => {
     if (saving.current) return;
     if (!form.name.trim()) {
       setError('Vui lòng nhập tên concept.');
       setSection('general');
       requestAnimationFrame(() => nameInput.current?.focus());
-      return;
-    }
-    if (form.gallery?.some((image) => !image.url.trim())) {
-      setError('Vui lòng nhập đường dẫn cho từng ảnh tham khảo hoặc xóa ảnh trống.');
-      setSection('gallery');
       return;
     }
     if (inlineServices) {
@@ -422,27 +474,33 @@ export default function ConceptManagePage() {
                 <div className="concept-manage-general">
                   <div className="concept-manage-cover">
                     <ConceptImage src={form.coverUrl} />
+                    <input
+                      ref={coverInput}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      aria-label="Chọn ảnh bìa từ máy tính"
+                      tabIndex={-1}
+                      onChange={(event) => {
+                        void pickCover(event.target.files);
+                        event.target.value = '';
+                      }}
+                    />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      aria-expanded={showCoverUrl}
-                      onClick={() => setShowCoverUrl(!showCoverUrl)}
+                      disabled={uploading}
+                      onClick={() => coverInput.current?.click()}
                     >
                       <ImageIcon size={16} aria-hidden="true" />
-                      Thay ảnh
+                      {uploading ? 'Đang tải…' : form.coverUrl ? 'Thay ảnh' : 'Tải ảnh lên'}
                     </Button>
-                    {(showCoverUrl || !form.coverUrl) && (
-                      <label className="concept-manage-field">
-                        Đường dẫn ảnh bìa
-                        <input
-                          value={form.coverUrl}
-                          inputMode="url"
-                          placeholder="https://… hoặc /images/…"
-                          onChange={(event) => change('coverUrl', event.target.value)}
-                        />
-                        <small>Dùng đường dẫn ảnh đã tải lên hoặc URL ảnh công khai.</small>
-                      </label>
+                    <small>JPEG, PNG hoặc WebP. Ảnh nặng hơn 5 MB sẽ tự được thu nhỏ.</small>
+                    {coverError && (
+                      <p role="alert" className="concept-manage-image-error">
+                        {coverError}
+                      </p>
                     )}
                   </div>
                   <div className="concept-manage-summary">
@@ -548,15 +606,31 @@ export default function ConceptManagePage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={(form.gallery?.length || 0) >= 24}
-                    onClick={() =>
-                      change('gallery', [...(form.gallery || []), { url: '', caption: '' }])
-                    }
+                    disabled={uploading || (form.gallery?.length || 0) >= 24}
+                    onClick={() => galleryInput.current?.click()}
                   >
                     <Plus size={16} aria-hidden="true" />
-                    Thêm ảnh
+                    {uploading ? 'Đang tải…' : 'Thêm ảnh'}
                   </Button>
+                  <input
+                    ref={galleryInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    className="sr-only"
+                    aria-label="Chọn ảnh tham khảo từ máy tính"
+                    tabIndex={-1}
+                    onChange={(event) => {
+                      void addGalleryImages(event.target.files);
+                      event.target.value = '';
+                    }}
+                  />
                 </div>
+                {galleryError && (
+                  <p role="alert" className="concept-manage-image-error">
+                    {galleryError}
+                  </p>
+                )}
                 {!form.gallery?.length && (
                   <p className="concept-manage-empty">
                     Chưa có ảnh tham khảo. Thêm ảnh để giới thiệu concept.
@@ -566,22 +640,6 @@ export default function ConceptManagePage() {
                   <div className="concept-manage-gallery-item" key={index}>
                     <ConceptImage src={image.url} />
                     <div>
-                      <label className="concept-manage-field">
-                        Đường dẫn ảnh {index + 1}
-                        <input
-                          required
-                          inputMode="url"
-                          value={image.url}
-                          onChange={(event) =>
-                            change(
-                              'gallery',
-                              form.gallery?.map((item, at) =>
-                                at === index ? { ...item, url: event.target.value } : item,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
                       <label className="concept-manage-field">
                         Chú thích ảnh {index + 1}
                         <input
@@ -629,7 +687,11 @@ export default function ConceptManagePage() {
               <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>
                 Hủy thay đổi
               </Button>
-              <Button type="submit" variant="gradient" disabled={busy || (!dirty && !!form.id)}>
+              <Button
+                type="submit"
+                variant="gradient"
+                disabled={busy || uploading || (!dirty && !!form.id)}
+              >
                 {busy ? 'Đang lưu…' : 'Lưu thay đổi'}
               </Button>
             </div>

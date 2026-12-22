@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { accountsRoutes } from '../modules/accounts/accounts.routes';
+import { authRoutes } from '../modules/auth/auth.routes';
 import { catalogRoutes } from '../modules/catalog/catalog.routes';
 import { portfolioRoutes } from '../modules/portfolio/portfolio.routes';
 import {
@@ -21,11 +22,12 @@ import { saleProposalRoutes } from '../modules/sale/saleProposals.routes';
 import { paymentRoutes } from '../modules/payments/sepay.routes';
 import { backgroundRoutes, queuedAlbumRoutes } from '../modules/jobs/jobs.routes';
 import { sqlError } from './http';
-import { packageMediaDirectory } from '../modules/catalog/packageMedia';
+import { conceptMediaDirectory, packageMediaDirectory } from '../modules/catalog/packageMedia';
 import { printCatalogMediaDirectory } from '../modules/print/printStorage';
 import { sqlPrintCatalogRoutes } from '../modules/print/printCatalog.routes';
 import { sqlPrintOrderRoutes } from '../modules/print/printOrders.routes';
 
+/** Khởi tạo Express app với security header, maintenance guard, static media, các route API và middleware lỗi `sqlError`. */
 export function createSqlApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -49,27 +51,20 @@ export function createSqlApp() {
     });
     next();
   });
-  app.use((req, res, next) => {
-    if (
-      process.env.MYSQL_MAINTENANCE_MODE === 'true' &&
-      req.path.startsWith('/api/') &&
-      !['/api/health', '/api/payments/sepay/webhook'].includes(req.path) &&
-      req.method !== 'OPTIONS'
-    ) {
-      res.status(503).set('Retry-After', '60').json({
-        success: false,
-        message: 'Hệ thống đang chuyển dữ liệu. Vui lòng giữ nội dung và thử lại sau.',
-        data: null,
-      });
-      return;
-    }
-    next();
-  });
   app.use('/api/payments', paymentRoutes());
   app.use(express.json({ limit: '3mb' }));
   app.use(
     '/api/media/packages',
     express.static(packageMediaDirectory(), {
+      dotfiles: 'deny',
+      index: false,
+      maxAge: '1y',
+      immutable: true,
+    }),
+  );
+  app.use(
+    '/api/media/concepts',
+    express.static(conceptMediaDirectory(), {
       dotfiles: 'deny',
       index: false,
       maxAge: '1y',
@@ -90,10 +85,9 @@ export function createSqlApp() {
     yearbook = yearbookRoutes(),
     staff = staffRoutes(),
     analytics = analyticsRoutes();
-  app.use('/api/auth', accounts.auth);
+  app.use('/api/auth', authRoutes());
   app.use('/api/users', accounts.users);
   app.use('/api/roles', accounts.roles);
-  app.use('/api/account-requests', accounts.accountRequests);
   app.use('/api/sales/order-proposals', saleProposalRoutes());
   app.use('/api/photographers', portfolioRoutes());
   app.use('/api/photographers', availabilityRoutes());

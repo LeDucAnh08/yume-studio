@@ -14,6 +14,7 @@ import {
   updateSchedule,
 } from './staffSchedules.service';
 
+/** Tạo handler lấy lịch chụp của thợ chụp hiện tại hoặc theo ID thợ chỉ định. */
 export const calendar = (mine: boolean) =>
   handle(async (req: SqlRequest, res: Response) => {
     const data = await getPhotographerCalendar(
@@ -26,6 +27,7 @@ export const calendar = (mine: boolean) =>
     sendResponse(res, 200, true, 'OK', data);
   });
 
+/** Xử lý yêu cầu lấy danh sách lịch chụp có phân trang và bộ lọc. */
 export const getSchedules = handle(async (req: SqlRequest, res: Response) => {
   const paging = staffPage(req);
   const result = await listSchedules(actor(req), paging, req.query as Record<string, any>);
@@ -36,11 +38,13 @@ export const getSchedules = handle(async (req: SqlRequest, res: Response) => {
   });
 });
 
+/** Xử lý yêu cầu lấy lịch chụp gần nhất của một lớp học. */
 export const getCustomerSchedule = handle(async (req: SqlRequest, res: Response) => {
   const result = await getLatestCustomerSchedule(actor(req), req.params.customer);
   sendResponse(res, 200, true, 'OK', result);
 });
 
+/** Xử lý yêu cầu xuất tệp PDF hợp đồng chụp kỷ yếu cho lịch chụp. */
 export const getScheduleContract = handle(async (req: SqlRequest, res: Response) => {
   const { dto, quote } = await getScheduleContractPdfData(
     actor(req),
@@ -56,20 +60,24 @@ export const getScheduleContract = handle(async (req: SqlRequest, res: Response)
   doc.end();
 });
 
+/** Xử lý yêu cầu lấy thông tin chi tiết một lịch chụp. */
 export const getSchedule = handle(async (req: SqlRequest, res: Response) => {
   sendResponse(res, 200, true, 'OK', await getScheduleById(actor(req), req.params.id));
 });
 
+/** Xử lý yêu cầu tạo mới lịch chụp. */
 export const postSchedule = handle(async (req: SqlRequest, res: Response) => {
   const result = await createSchedule(actor(req), req.body);
   sendResponse(res, 201, true, 'Tạo lịch chụp thành công', result);
 });
 
+/** Xử lý yêu cầu cập nhật thông tin lịch chụp. */
 export const putSchedule = handle(async (req: SqlRequest, res: Response) => {
   const result = await updateSchedule(actor(req), req.params.id, req.method, req.body);
   sendResponse(res, 200, true, 'Cập nhật thành công', result);
 });
 
+/** Xử lý yêu cầu xóa lịch chụp. */
 export const removeSchedule = handle(async (req: SqlRequest, res: Response) => {
   await deleteSchedule(actor(req), req.params.id);
   sendResponse(res, 200, true, 'Đã xóa lịch chụp');

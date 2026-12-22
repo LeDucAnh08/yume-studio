@@ -16,11 +16,14 @@ const {
   upgradeClassFeedbackSchema,
   upgradeClassDepositPackageSchema,
 } = require('../src/mysql/migrations');
-const email = require('../src/modules/notifications/email');
+const email = require('../src/modules/notifications/email.service');
 const jobs = require('../src/modules/jobs/jobs.service');
-const rentalStore = require('../src/modules/rentals/rentalStore');
+const rentalStore = {
+  ...require('../src/modules/rentals/rentals.dto'),
+  ...require('../src/modules/rentals/rentals.service'),
+};
 const rentalApi = require('../src/modules/rentals/rentals.routes');
-const conceptStore = require('../src/modules/conceptOrders/conceptOrderStore');
+const conceptStore = require('../src/modules/conceptOrders/conceptOrders.service');
 const conceptApi = require('../src/modules/conceptOrders/conceptOrders.routes');
 const conceptService = require('../src/modules/conceptOrders/conceptOrders.service');
 const { ingestSePayPayload, authenticateSePay } = require('../src/modules/payments/sepay.service');
@@ -930,104 +933,6 @@ test('composed SQL API enforces sessions, scopes the unified feed and serves rea
     (await call('/api/concepts/manage', users.admin)).body.data.capabilities.conceptServicesInline,
     true,
   );
-  process.env.MYSQL_MAINTENANCE_MODE = 'true';
-  try {
-    assert.equal((await call('/api/health', null)).status, 200);
-    assert.equal((await call('/api/public/packages', users.owner)).status, 503);
-    assert.equal(
-      (await call('/api/auth/register', null, { username: 'freeze-test', password: 'password123' }))
-        .status,
-      503,
-    );
-  } finally {
-    delete process.env.MYSQL_MAINTENANCE_MODE;
-  }
-});
-test('maintenance webhook authenticates raw body, fsyncs a private journal and replays once with target/integrity checks', async () => {
-  const sepay = require('../src/modules/payments/sepay.service');
-  process.env.MYSQL_WEBHOOK_TEST_ISOLATION = 'true';
-  const directory = path.join(root, '.workflow-tools/mysql-test-journal', database);
-  assert.match(database, /^studio_mysql_test_[a-f0-9]{16}$/);
-  try {
-    const now = new Date(),
-      timestamp = String(Math.floor(+now / 1000)),
-      payload = {
-        id: 999001,
-        gateway: 'MBBank',
-        accountNumber: process.env.PAYMENT_ACCOUNT_NUMBER,
-        content: 'JOURNAL FIXTURE',
-        code: '',
-        transferAmount: 100,
-        transferType: 'out',
-        transactionDate: new Date(+now + 25200000).toISOString().slice(0, 19).replace('T', ' '),
-        referenceCode: 'TEST-JOURNAL-1',
-      },
-      raw = Buffer.from(JSON.stringify(payload));
-    const signature =
-      'sha256=' +
-      crypto
-        .createHmac('sha256', process.env.SEPAY_WEBHOOK_SECRET)
-        .update(timestamp + '.')
-        .update(raw)
-        .digest('hex');
-    process.env.MYSQL_MAINTENANCE_MODE = 'true';
-    const response = await fetch(base + '/api/payments/sepay/webhook', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-SePay-Signature': signature,
-        'X-SePay-Timestamp': timestamp,
-      },
-      body: raw,
-    });
-    assert.equal(response.status, 200);
-    assert.equal(
-      await db.readSql((u) =>
-        u.one('SELECT id FROM sepay_receipts WHERE provider_transaction_id=?', ['999001']),
-      ),
-      null,
-    );
-    const names = fs.readdirSync(directory).filter((name) => name.endsWith('.json'));
-    assert.equal(names.length, 1);
-    delete process.env.MYSQL_MAINTENANCE_MODE;
-    assert.equal(await sepay.replayWebhookJournal(), 1);
-    assert.equal(await sepay.replayWebhookJournal(), 0);
-    assert.equal(
-      (
-        await db.readSql((u) =>
-          u.one('SELECT status FROM sepay_receipts WHERE provider_transaction_id=?', ['999001']),
-        )
-      ).status,
-      'ignored',
-    );
-    payload.id = 999002;
-    payload.referenceCode = 'TEST-JOURNAL-2';
-    const other = Buffer.from(JSON.stringify(payload)),
-      signed =
-        'sha256=' +
-        crypto
-          .createHmac('sha256', process.env.SEPAY_WEBHOOK_SECRET)
-          .update(timestamp + '.')
-          .update(other)
-          .digest('hex');
-    const hash = await sepay.journalWebhook(other, signed, timestamp),
-      file = path.join(directory, hash + '.json'),
-      saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    saved.mode = 'live';
-    fs.writeFileSync(file, JSON.stringify(saved));
-    await assert.rejects(sepay.replayWebhookJournal(), (error) => error.status === 503);
-    assert.equal(
-      await db.readSql((u) =>
-        u.one('SELECT id FROM sepay_receipts WHERE provider_transaction_id=?', ['999002']),
-      ),
-      null,
-    );
-  } finally {
-    delete process.env.MYSQL_WEBHOOK_TEST_ISOLATION;
-    delete process.env.MYSQL_MAINTENANCE_MODE;
-    assert.equal(path.dirname(directory), path.join(root, '.workflow-tools/mysql-test-journal'));
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
 });
 test('SePay concept and yearbook deposits confirm their service resources atomically; failed confirmation keeps a review receipt without credit', async () => {
   const now = new Date();
@@ -1444,7 +1349,7 @@ test('payment simulation requires the development flag, sandbox identity, disabl
       SEPAY_TEST_ON_MYSQL: 'wrong-database',
       EMAIL_ENABLED: 'true',
     };
-    const { paymentDto } = require('../src/modules/payments/payments');
+    const { paymentDto } = require('../src/modules/payments/payments.dto');
     const request = await db.readSql((u) =>
       u.one('SELECT * FROM payment_requests WHERE order_id=?', [r.body.data._id]),
     );

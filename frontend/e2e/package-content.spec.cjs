@@ -21,10 +21,10 @@ test('admin publishes a package with photos and guests can view it and book afte
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/settings/packages');
   await page
-    .getByRole('link', { name: `Nội dung chi tiết gói ${pkg.name}` })
+    .getByRole('link', { name: `Chỉnh sửa gói ${pkg.name}` })
     .filter({ visible: true })
     .click();
-  await expect(page).toHaveURL(new RegExp(`/settings/packages/${pkg._id}/content$`));
+  await expect(page).toHaveURL(new RegExp(`/settings/packages/${pkg._id}$`));
   await page
     .getByLabel('Đối tượng phù hợp')
     .fill('Dành cho lớp cuối cấp muốn lưu lại một ngày thật đáng nhớ.');
@@ -62,9 +62,9 @@ test('admin publishes a package with photos and guests can view it and book afte
   await page
     .getByLabel('Chính sách đổi/hủy lịch')
     .fill('Liên hệ studio để thống nhất phương án đổi lịch.');
-  await page.getByRole('button', { name: 'Lưu nội dung' }).click();
+  await page.getByRole('button', { name: 'Lưu gói chụp' }).click();
   await expect(
-    page.getByText('Đã lưu. Nội dung mới đã hiển thị trên trang khách hàng.'),
+    page.getByText('Đã lưu. Thay đổi mới đã hiển thị trên trang khách hàng.'),
   ).toBeVisible();
   await page.reload();
   await expect(page.getByLabel(/^Mô tả ảnh 1/)).toHaveValue('Ảnh tốt nghiệp của lớp');
@@ -73,7 +73,7 @@ test('admin publishes a package with photos and guests can view it and book afte
   // Establish same-document history after reload so popstate is exercised.
   await page.getByRole('link', { name: 'Về danh sách gói' }).click();
   await page
-    .getByRole('link', { name: `Nội dung chi tiết gói ${pkg.name}` })
+    .getByRole('link', { name: `Chỉnh sửa gói ${pkg.name}` })
     .filter({ visible: true })
     .click();
   await expect(page.getByLabel(/^Mô tả ảnh 1/)).toHaveValue('Ảnh tốt nghiệp của lớp');
@@ -83,7 +83,7 @@ test('admin publishes a package with photos and guests can view it and book afte
   await expect(page.getByText('Có thay đổi chưa lưu')).toBeVisible();
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/settings/packages/${pkg._id}/content$`));
+  await expect(page).toHaveURL(new RegExp(`/settings/packages/${pkg._id}$`));
   await expect(page.getByLabel('Đối tượng phù hợp')).toHaveValue('Thay đổi chưa lưu');
 
   const guestContext = await browser.newContext({
@@ -126,6 +126,7 @@ test('admin publishes a package with photos and guests can view it and book afte
         name: 'Khách gói E2E',
         username: 'package.content.client',
         password: 'E2eClient123!',
+        email: 'package.content.client@example.test',
       },
     });
     expect(registered.ok()).toBe(true);

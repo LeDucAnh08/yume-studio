@@ -45,6 +45,9 @@ describe('ClientRegisterPage', () => {
     fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), {
       target: { value: 'Client.Test' },
     });
+    fireEvent.change(screen.getByLabelText(/Email nhận/), {
+      target: { value: ' Client@Example.Test ' },
+    });
     fireEvent.change(screen.getByLabelText(/^Mật khẩu$/), {
       target: { value: 'test-pass-123' },
     });
@@ -58,6 +61,7 @@ describe('ClientRegisterPage', () => {
         name: 'Khách thử',
         username: 'client.test',
         password: 'test-pass-123',
+        email: 'client@example.test',
       }),
     );
     expect(successToast).toHaveBeenCalled();
@@ -99,6 +103,9 @@ describe('ClientRegisterPage', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Đăng ký khách hàng' }));
     fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'Khách thử' } });
     fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), { target: { value: 'client.test' } });
+    fireEvent.change(screen.getByLabelText(/Email nhận/), {
+      target: { value: 'client@example.test' },
+    });
     fireEvent.change(screen.getByLabelText(/^Mật khẩu$/), { target: { value: 'test-pass-123' } });
     fireEvent.change(screen.getByLabelText(/Nhập lại mật khẩu/), {
       target: { value: 'test-pass-123' },
@@ -131,6 +138,25 @@ describe('ClientRegisterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Đăng ký' }));
     expect(await screen.findByText('Vui lòng nhập họ tên.')).toBeInTheDocument();
     expect(screen.getByText(/Nhập địa chỉ email hợp lệ/)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('requires an email before creating a customer account', async () => {
+    render(
+      <MemoryRouter>
+        <ClientRegisterPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'Khách thử' } });
+    fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), {
+      target: { value: 'customer.test' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu$/), { target: { value: 'test-pass-123' } });
+    fireEvent.change(screen.getByLabelText(/Nhập lại mật khẩu/), {
+      target: { value: 'test-pass-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng ký' }));
+    expect(await screen.findByText('Vui lòng nhập email.')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
   });
 });

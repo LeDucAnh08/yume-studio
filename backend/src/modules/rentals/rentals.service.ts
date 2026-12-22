@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   integer,
+  json,
   readSql,
   runThrottledExpiry,
   SqlProblem,
@@ -9,35 +10,93 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/commands';
-import { lockActor } from '../accounts/accounts.service';
-import { text } from '../catalog/catalog';
-import { createPaymentRequest, postPayment } from '../payments/payments';
+import { lockActor } from '../auth/auth.service';
+import { text } from '../catalog/catalog.dto';
+import { enqueueOrderStateEmail } from '../notifications/email.service';
+import { paymentRequestsForOrder } from '../payments/payments.dto';
+import { createPaymentRequest, postPayment } from '../payments/payments.service';
+import { isOperator, saleRentalActions } from '../sale/salePolicy';
 import {
-  auditRentalFulfillmentSql,
+  availableStockForPeriod,
   calendarDay,
-  confirmRentalOrder,
+  changeDto,
+  DAY,
   dayString,
-  ensureRentalStock,
-  loadRental,
   netRental,
+  quoteDto,
   rentalCharge,
   rentalDto,
   rentalEvent,
-  rentalLines,
+  rentalOccupancy,
   rentalPaid,
   rentalPayable,
   rentalPeriod,
   rentalPolicy,
   rentalViewStatuses,
-  saveRental,
+  settlementDto,
   validateRentalDates,
-} from './rentalStore';
-import { isOperator, saleRentalActions } from '../sale/salePolicy';
+} from './rentals.dto';
+import {
+  addConditionCostumeInventory,
+  clearCurrentOrderChanges,
+  clearCurrentQuotes,
+  clearCurrentSettlements,
+  countActivePendingAutoRentals,
+  countRentals,
+  deductGoodCostumeInventory,
+  findConfirmedAutoRentalOrderIdsByCostumes,
+  findCostumeImageUrl,
+  findCostumeIsRentalItem,
+  findExpiredAutoRentalOrderIds,
+  findGoodCostumeInventoryBulk,
+  findHeldCostumeReservationsBulk,
+  findHeldCostumeReservationsForSize,
+  findOrderChanges,
+  findOrderChangeStatus,
+  findOrderEvents,
+  findOrderFeedback,
+  findOrderPayments,
+  findOrderQuotes,
+  findOrderSettlements,
+  findOverdueCheckedOutRentalCostumeIds,
+  findPreviousRentalStatus,
+  findPriorRentalOrderByKey,
+  findRentalCostumeById,
+  findRentalOrderIds,
+  findRentalOrderRow,
+  findRentalRequestedItems,
+  findRentalReturns,
+  findUnknownScheduleCostumeConflictsBulk,
+  hasGoodCostumeInventory,
+  hasUnknownScheduleCostumeConflict,
+  insertOrderChangeRow,
+  insertOrderEvent,
+  insertQuoteLine,
+  insertQuoteRow,
+  insertRentalCostumeReservation,
+  insertRentalOrderBase,
+  insertRentalOrderDetail,
+  insertRentalRequestedItem,
+  insertSettlementCharge,
+  insertSettlementRow,
+  releaseRentalCostumeReservations,
+  sumGoodCostumeInventory,
+  updateOrderChangeRow,
+  updateOrderFields,
+  updateQuoteRow,
+  updateRentalOrderFields,
+  updateSettlementRow,
+  upsertOrderFeedback,
+  upsertRentalReturn,
+  voidPendingPaymentRequests,
+} from './rentals.repository';
 
+/** Kiểm tra điều kiện nghiệp vụ và ném SqlProblem nếu không thỏa mãn. */
 function assert(ok: unknown, message: string, status = 409): asserts ok {
   if (!ok) throw new SqlProblem(status, message);
 }
 
+/** Tự động chuyển đơn sang hoàn tất nếu đã trả đồ, chốt đối soát và thanh toán đủ. */
 const complete = (order: any) => {
   if (
     order.status === 'returned' &&
@@ -46,30 +105,530 @@ const complete = (order: any) => {
   )
     order.status = 'completed';
 };
+/** Tạo bản sao lưu trữ không chứa ID SQL nội bộ để đưa vào lịch sử. */
 const archive = (row: any) => ({ ...structuredClone(row), _sqlId: undefined });
 
+/** Tính số lượng tồn kho khả dụng của một mẫu và size trong khoảng ngày thuê. */
+export async function rentalStockAvailable(
+  unit: SqlUnit,
+  costumeId: string,
+  size: string,
+  receiveDate: Date,
+  returnDate: Date,
+  excludeOrder?: string,
+) {
+  const good = await sumGoodCostumeInventory(unit, costumeId, size);
+  const held = await findHeldCostumeReservationsForSize(unit, costumeId, size, excludeOrder);
+  const rows = rentalOccupancy(held);
+  // A legacy schedule selecting only costume IDs has no reliable per-size stock.
+  const unknown = await hasUnknownScheduleCostumeConflict(
+    unit,
+    costumeId,
+    receiveDate,
+    returnDate,
+    excludeOrder,
+  );
+  if (unknown) return 0;
+  return availableStockForPeriod(
+    integer(good?.quantity ?? 0),
+    rows,
+    dayString(receiveDate),
+    dayString(returnDate),
+  );
+}
+
+/** Đọc snapshot tồn kho khả dụng cho catalog; bước xác nhận đơn vẫn lock và kiểm tra lại bằng rentalStockAvailable. */
+export async function rentalCatalogStock(
+  unit: SqlUnit,
+  ids: string[],
+  receiveDate: Date,
+  returnDate: Date,
+) {
+  const result = new Map<string, Record<string, number>>();
+  if (!ids.length) return result;
+  const good = await findGoodCostumeInventoryBulk(unit, ids);
+  const held = await findHeldCostumeReservationsBulk(unit, ids);
+  const unknown = await findUnknownScheduleCostumeConflictsBulk(unit, ids, receiveDate, returnDate);
+  const blocked = new Set(unknown.map((row) => String(row.costume_id))),
+    holds = new Map<string, Record<string, any>[]>();
+  for (const row of held) {
+    const key = String(row.costume_id) + ':' + row.size;
+    const rows = holds.get(key) || [];
+    rows.push(row);
+    holds.set(key, rows);
+  }
+  for (const row of good) {
+    const id = String(row.costume_id);
+    if (blocked.has(id)) continue;
+    const quantity = availableStockForPeriod(
+      integer(row.quantity),
+      rentalOccupancy(holds.get(id + ':' + row.size) || []),
+      dayString(receiveDate),
+      dayString(returnDate),
+    );
+    if (quantity > 0) {
+      const sizes = result.get(id) || {};
+      sizes[row.size] = quantity;
+      result.set(id, sizes);
+    }
+  }
+  return result;
+}
+
+/** Kiểm tra tồn kho khả dụng cho toàn bộ dòng trang phục trong báo giá đơn thuê. */
+export async function ensureRentalStock(unit: SqlUnit, quote: any, excludeOrder?: string) {
+  const days = integer(quote.turnaroundDays ?? 0, 'Ngày chuẩn bị', 0, 14),
+    end = new Date(+calendarDay(quote.returnDate) + days * DAY);
+  const requested = new Map<string, { line: any; id: string; quantity: number }>();
+  for (const line of quote.lines) {
+    const id = line.costumeSqlId || (await unit.resolve('costumes', line.costumeId, ['costumes'])),
+      key = id + ':' + line.size,
+      prior = requested.get(key);
+    if (prior) prior.quantity += line.quantity;
+    else requested.set(key, { line, id, quantity: line.quantity });
+  }
+  for (const { line, id, quantity } of requested.values()) {
+    if (quote.pricingMode) {
+      const costume = await findCostumeIsRentalItem(unit, id);
+      if (!costume?.is_rental_item)
+        throw new SqlProblem(409, 'Mẫu này không còn được phép cho thuê.');
+    }
+    if (
+      (await rentalStockAvailable(unit, id, line.size, quote.receiveDate, end, excludeOrder)) <
+      quantity
+    )
+      throw new SqlProblem(409, `Không đủ ${line.name || 'trang phục'}, size ${line.size}.`);
+  }
+}
+
+/** Xác thực và chuẩn hóa danh sách dòng trang phục thuê từ dữ liệu đầu vào. */
+export async function rentalLines(unit: SqlUnit, input: unknown, quoted = false, daily = true) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 30)
+    throw new SqlProblem(400, 'Cần 1–30 dòng trang phục/phụ kiện.');
+  const seen = new Set<string>(),
+    lines = [];
+  for (const value of input) {
+    const id = await unit.resolve('costumes', value?.costumeId, ['costumes']);
+    const costume = await findRentalCostumeById(unit, id);
+    const size = typeof value?.size === 'string' ? value.size.trim() : '';
+    if (!costume || !size || size.length > 12 || !(await hasGoodCostumeInventory(unit, id, size)))
+      throw new SqlProblem(400, 'Mẫu hoặc kích cỡ chưa được phép cho thuê.');
+    if (seen.has(id + ':' + size))
+      throw new SqlProblem(400, 'Mỗi mẫu và kích cỡ chỉ chọn một lần.');
+    seen.add(id + ':' + size);
+    const price = quoted
+      ? value.unitPrice
+      : daily
+        ? costume.rental_daily_price
+        : costume.rental_price;
+    if (price === null || price === undefined)
+      throw new SqlProblem(409, 'Mẫu chưa cấu hình giá thuê/ngày. Vui lòng liên hệ studio.');
+    lines.push({
+      costumeId: await unit.external('costumes', id, 'costumes'),
+      costumeSqlId: id,
+      name: costume.name,
+      size,
+      quantity: integer(value.quantity, 'Số lượng', 1, 10000),
+      unitPrice: integer(price, 'Đơn giá', daily ? 1 : 0, 100_000_000_000),
+    });
+  }
+  return lines;
+}
+
+/** Tải đầy đủ dữ liệu đơn thuê (báo giá, đối soát, thanh toán, reservation), kiểm tra quyền xem và hỗ trợ lock FOR UPDATE. */
+export async function loadRental(
+  unit: SqlUnit,
+  value: string,
+  by?: SqlActor,
+  lock = false,
+): Promise<any> {
+  const id = await unit.resolve('orders', value, ['rentalorders']);
+  const row = await findRentalOrderRow(unit, id, lock);
+  if (
+    !row ||
+    (by &&
+      !by.roles.some((role) => role === 1 || role === 7) &&
+      (!by.roles.includes(6) || String(row.client_id) !== by.sqlId))
+  )
+    throw new SqlProblem(404, 'Không tìm thấy đơn thuê.');
+  const quotes = await findOrderQuotes(unit, id),
+    settlements = await findOrderSettlements(unit, id),
+    changes = await findOrderChanges(unit, id);
+  const currentQuote = quotes.find((q) => q.is_current),
+    currentSettlement = settlements.find((s) => s.is_current),
+    currentChange = changes.find((c) => c.is_current);
+  const requests = await paymentRequestsForOrder(unit, id);
+  return {
+    _sqlId: id,
+    _id: await unit.external('orders', id, 'rentalorders'),
+    clientSqlId: String(row.client_id),
+    client: await unit.external('users', row.client_id, 'users'),
+    version: row.version,
+    contactName: row.contact_name,
+    phone: row.phone,
+    note: row.note || '',
+    status: row.status,
+    pricingMode: row.pricing_mode || undefined,
+    autoCheckout: !!row.auto_checkout,
+    policyVersion: row.policy_version || undefined,
+    paymentLockedAt: row.payment_locked_at || undefined,
+    reservation: row.reservation_status
+      ? { status: row.reservation_status, expiresAt: row.reservation_expires_at }
+      : undefined,
+    reservationIssue: row.reservation_issue || undefined,
+    requestedReceiveDate: row.requested_receive_date
+      ? calendarDay(row.requested_receive_date)
+      : undefined,
+    requestedReturnDate: row.requested_return_date
+      ? calendarDay(row.requested_return_date)
+      : undefined,
+    requestedLines: await Promise.all(
+      (await findRentalRequestedItems(unit, id)).map(async (line) => ({
+        costumeId: await unit.external('costumes', line.costume_id, 'costumes'),
+        costumeSqlId: String(line.costume_id),
+        name: line.name_snapshot,
+        size: line.size,
+        quantity: line.quantity,
+        unitPrice: line.unit_price === null ? undefined : integer(line.unit_price),
+      })),
+    ),
+    quote: currentQuote ? await quoteDto(unit, currentQuote) : null,
+    quoteHistory: await Promise.all(
+      quotes.filter((q) => !q.is_current).map((q) => quoteDto(unit, q)),
+    ),
+    settlement: currentSettlement ? await settlementDto(unit, currentSettlement) : undefined,
+    settlementHistory: await Promise.all(
+      settlements.filter((s) => !s.is_current).map((s) => settlementDto(unit, s)),
+    ),
+    change: currentChange ? await changeDto(unit, currentChange) : null,
+    changeHistory: await Promise.all(
+      changes.filter((c) => !c.is_current).map((c) => changeDto(unit, c)),
+    ),
+    checkedOutAt: row.checked_out_at || undefined,
+    returnedAt: row.returned_at || undefined,
+    returns: await Promise.all(
+      (await findRentalReturns(unit, id)).map(async (r) => ({
+        costumeId: await unit.external('costumes', r.costume_id, 'costumes'),
+        costumeSqlId: String(r.costume_id),
+        size: r.size,
+        good: r.good,
+        damaged: r.damaged,
+        lost: r.lost,
+      })),
+    ),
+    payments: await Promise.all(
+      (await findOrderPayments(unit, id)).map(async (p) => ({
+        _id: await unit.external('payments', p.id),
+        kind: p.kind,
+        amount: integer(p.amount),
+        method: p.method || undefined,
+        reference: p.reference || undefined,
+        at: p.received_at,
+      })),
+    ),
+    paymentRequests: requests,
+    events: (await findOrderEvents(unit, id)).map((e) => ({
+      _sqlId: String(e.id),
+      action: e.action,
+      message: e.message,
+      at: e.occurred_at,
+    })),
+    feedback: await findOrderFeedback(unit, id),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** Lưu mới hoặc cập nhật bản ghi báo giá và các dòng chi tiết của đơn thuê. */
+async function saveQuote(unit: SqlUnit, orderId: string, quote: any, current: boolean) {
+  const row = {
+    order_id: orderId,
+    version: quote.version ?? null,
+    is_current: current,
+    currency: 'VND',
+    pricing_mode: quote.pricingMode || null,
+    rental_days: quote.rentalDays ?? null,
+    turnaround_days: quote.turnaroundDays ?? null,
+    fee: quote.fee ?? null,
+    deposit_required: quote.deposit,
+    deposit_kind: quote.depositKind || null,
+    deposit_percent: quote.depositPercent ?? null,
+    receive_date: dayString(quote.receiveDate),
+    return_date: dayString(quote.returnDate),
+    terms: json(quote.terms || []),
+    proposed_at: quote.proposedAt || null,
+    accepted_at: quote.acceptedAt || null,
+  };
+  if (quote._sqlId) await updateQuoteRow(unit, quote._sqlId, row);
+  else {
+    quote._sqlId = await insertQuoteRow(unit, row);
+    for (const [position, line] of quote.lines.entries())
+      await insertQuoteLine(unit, {
+        quote_id: quote._sqlId,
+        position,
+        label: line.name,
+        costume_id:
+          line.costumeSqlId || (await unit.resolve('costumes', line.costumeId, ['costumes'])),
+        size: line.size,
+        quantity: line.quantity,
+        unit_price: line.unitPrice,
+      });
+  }
+}
+
+/** Đồng bộ toàn bộ thay đổi của đơn thuê, báo giá, đối soát, giữ chỗ và email thông báo xuống SQL. */
+export async function saveRental(unit: SqlUnit, order: any) {
+  const id = order._sqlId;
+  const previous =
+    process.env.EMAIL_ENABLED !== 'false' ? await findPreviousRentalStatus(unit, id) : null;
+  const priorChange =
+    previous && order.change?.status === 'applied' && order.change._sqlId
+      ? await findOrderChangeStatus(unit, order.change._sqlId, id)
+      : null;
+  await updateOrderFields(unit, id, {
+    version: order.version,
+    contact_name: order.contactName,
+    phone: order.phone,
+    note: order.note,
+    updated_at: new Date(),
+  });
+  await updateRentalOrderFields(unit, id, {
+    status: order.status,
+    pricing_mode: order.pricingMode || null,
+    auto_checkout: order.autoCheckout,
+    policy_version: order.policyVersion || null,
+    payment_locked_at: order.paymentLockedAt || null,
+    reservation_status: order.reservation?.status || null,
+    reservation_expires_at: order.reservation?.expiresAt || null,
+    reservation_issue: order.reservationIssue || null,
+    checked_out_at: order.checkedOutAt || null,
+    returned_at: order.returnedAt || null,
+  });
+  await clearCurrentQuotes(unit, id);
+  for (const quote of order.quoteHistory) await saveQuote(unit, id, quote, false);
+  if (order.quote) await saveQuote(unit, id, order.quote, true);
+  await clearCurrentSettlements(unit, id);
+  for (const [settlement, current] of [
+    ...order.settlementHistory.map((s: any) => [s, false]),
+    ...(order.settlement ? [[order.settlement, true]] : []),
+  ]) {
+    const row = {
+      order_id: id,
+      version: settlement.version ?? null,
+      is_current: current,
+      total: settlement.total,
+      note: settlement.note || null,
+      proposed_at: settlement.proposedAt || null,
+      accepted_at: settlement.acceptedAt || null,
+    };
+    if (settlement._sqlId) await updateSettlementRow(unit, settlement._sqlId, row);
+    else {
+      settlement._sqlId = await insertSettlementRow(unit, row);
+      for (const [position, charge] of settlement.charges.entries())
+        await insertSettlementCharge(unit, {
+          settlement_id: settlement._sqlId,
+          position,
+          label: charge.label,
+          amount: charge.amount,
+        });
+    }
+  }
+  await clearCurrentOrderChanges(unit, id);
+  for (const [change, current] of [
+    ...order.changeHistory.map((c: any) => [c, false]),
+    ...(order.change ? [[order.change, true]] : []),
+  ]) {
+    const row = {
+      order_id: id,
+      kind: change.kind,
+      status: change.status,
+      is_current: current,
+      proposed: json({
+        ...(change.returnDate ? { returnDate: change.returnDate } : {}),
+        ...(change.finalFee !== undefined ? { finalFee: change.finalFee } : {}),
+      }),
+      note: change.note || null,
+      terms: json(change.terms || []),
+      requested_at: change.at || null,
+      accepted_at: change.acceptedAt || null,
+    };
+    if (change._sqlId) await updateOrderChangeRow(unit, change._sqlId, row);
+    else {
+      change._sqlId = await insertOrderChangeRow(unit, row);
+      change._id = change._sqlId;
+    }
+  }
+  for (const event of order.events.filter((e: any) => !e._sqlId))
+    event._sqlId = await insertOrderEvent(unit, {
+      order_id: id,
+      source: 'rental',
+      action: event.action,
+      message: event.message || '',
+      actor_id: event.actorSqlId || null,
+      occurred_at: event.at || new Date(),
+    });
+  if (order.feedback?.at && !order.feedback._saved) {
+    await upsertOrderFeedback(
+      unit,
+      id,
+      order.feedback.rating,
+      order.feedback.comment || '',
+      order.feedback.at,
+    );
+    order.feedback._saved = true;
+  }
+  if (order.returns.length) {
+    for (const value of order.returns)
+      await upsertRentalReturn(
+        unit,
+        id,
+        value.costumeSqlId || (await unit.resolve('costumes', value.costumeId, ['costumes'])),
+        value.size,
+        value.good,
+        value.damaged,
+        value.lost,
+      );
+  }
+  await releaseRentalCostumeReservations(unit, id);
+  const cleaning =
+    order.autoCheckout &&
+    ['returned', 'completed'].includes(order.status) &&
+    order.returnedAt &&
+    (order.quote?.turnaroundDays || 0) > 0;
+  const active =
+    cleaning ||
+    (!order.returnedAt && ['confirmed', 'checked_out'].includes(order.status)) ||
+    (order.status === 'awaiting_deposit' &&
+      order.reservation?.status === 'held' &&
+      +new Date(order.reservation.expiresAt) > Date.now());
+  if (active && order.quote)
+    for (const line of order.quote.lines)
+      if (
+        !cleaning ||
+        (order.returns.find((r: any) => r.costumeId === line.costumeId && r.size === line.size)
+          ?.good || 0) > 0
+      )
+        await insertRentalCostumeReservation(unit, {
+          order_id: id,
+          costume_id:
+            line.costumeSqlId || (await unit.resolve('costumes', line.costumeId, ['costumes'])),
+          size: line.size,
+          quantity: cleaning
+            ? order.returns.find((r: any) => r.costumeId === line.costumeId && r.size === line.size)
+                ?.good || 0
+            : line.quantity,
+          receive_date: dayString(cleaning ? order.returnedAt : order.quote.receiveDate),
+          return_date: dayString(cleaning ? order.returnedAt : order.quote.returnDate),
+          phase: 'rental',
+          status: order.status === 'awaiting_deposit' ? 'held' : 'confirmed',
+          expires_at: order.reservation?.expiresAt || null,
+        });
+  if (previous) {
+    if (['cancelled', 'expired'].includes(order.status) && previous.status !== order.status)
+      await enqueueOrderStateEmail(
+        unit,
+        id,
+        'order_cancelled',
+        `${order.status}:${order.version}`,
+        order.reservationIssue ||
+          order.change?.note ||
+          (order.status === 'expired'
+            ? 'Hết thời hạn đặt cọc; giữ hàng đã được giải phóng.'
+            : 'Yêu cầu hủy đã được áp dụng.'),
+      );
+    else if (
+      order.change?.status === 'applied' &&
+      order.change.kind === 'extend' &&
+      priorChange?.status !== 'applied'
+    )
+      await enqueueOrderStateEmail(
+        unit,
+        id,
+        'order_changed',
+        `change:${order.change._sqlId}`,
+        order.change.note || 'Gia hạn thuê trang phục đã được đồng ý và áp dụng.',
+      );
+  }
+}
+
+/** Xác nhận giữ hàng cho đơn thuê khi đã đồng ý báo giá và nhận đủ tiền cọc. */
+export async function confirmRentalOrder(unit: SqlUnit, order: any) {
+  if (
+    !order.quote?.acceptedAt ||
+    !['awaiting_deposit', 'ready_to_confirm', 'expired', 'payment_review'].includes(order.status) ||
+    netRental(order) < order.quote.deposit ||
+    ['requested', 'proposed'].includes(order.change?.status)
+  )
+    return;
+  try {
+    if (dayString(order.quote.receiveDate) < dayString(new Date()))
+      throw new SqlProblem(409, 'Ngày nhận đã qua; cần thỏa thuận lại.');
+    if (
+      order.autoCheckout &&
+      (!order.reservation ||
+        order.reservation.status !== 'held' ||
+        +new Date(order.reservation.expiresAt) <= Date.now())
+    )
+      validateRentalDates(order.quote);
+    await ensureRentalStock(unit, order.quote, order._sqlId);
+    order.status = 'confirmed';
+    order.reservation = { ...order.reservation, status: 'confirmed' };
+    order.reservationIssue = undefined;
+  } catch (error) {
+    if (!(error instanceof SqlProblem) || error.status !== 409) throw error;
+    order.reservationIssue = error.message;
+    rentalEvent(
+      order,
+      'resources.unavailable',
+      'Đã nhận cọc nhưng chưa giữ được hàng. Studio cần xử lý: ' + error.message,
+    );
+  }
+}
+
+/** Rà soát lại khả năng giao hàng của các đơn thuê tự động đã xác nhận khi tồn kho thay đổi. */
+export async function auditRentalFulfillmentSql(unit: SqlUnit, costumeIds: string[]) {
+  if (!costumeIds.length) return;
+  const affected = await findConfirmedAutoRentalOrderIdsByCostumes(unit, costumeIds);
+  for (const row of affected) {
+    const order = await loadRental(unit, String(row.order_id), undefined, true);
+    let issue: string | undefined;
+    try {
+      await ensureRentalStock(unit, order.quote, order._sqlId);
+    } catch (error) {
+      if (!(error instanceof SqlProblem) || error.status >= 500) throw error;
+      issue = 'Cần xử lý giao hàng: ' + error.message;
+    }
+    if (issue && issue !== order.reservationIssue) {
+      order.reservationIssue = issue;
+      order.version++;
+      rentalEvent(
+        order,
+        'fulfillment.issue',
+        issue + ' Studio cần kiểm tra và hoàn tiền nếu không thể giao.',
+      );
+      await saveRental(unit, order);
+    } else if (!issue && order.reservationIssue?.startsWith('Cần xử lý giao hàng: ')) {
+      order.reservationIssue = undefined;
+      order.version++;
+      await saveRental(unit, order);
+    }
+  }
+}
+
+/** Giải phóng giữ hàng các đơn thuê tự động quá hạn cọc và rà soát đơn quá hạn trả. */
 export async function expireRentalOrdersSql(now = new Date()) {
   return transaction(async (unit) => {
-    const rows = await unit.rows(
-      "SELECT order_id FROM rental_orders WHERE auto_checkout=1 AND status='awaiting_deposit' AND reservation_status='held' AND reservation_expires_at<=?",
-      [now],
-    );
+    const rows = await findExpiredAutoRentalOrderIds(unit, now);
     for (const row of rows) {
       const order = await loadRental(unit, String(row.order_id), undefined, true);
       order.status = 'expired';
       order.reservation.status = 'expired';
       order.version++;
-      await unit.execute(
-        "UPDATE payment_requests SET status='void' WHERE order_id=? AND status='pending'",
-        [order._sqlId],
-      );
+      await voidPendingPaymentRequests(unit, order._sqlId);
       rentalEvent(order, 'expired', 'Hết thời hạn cọc; đã giải phóng giữ hàng.');
       await saveRental(unit, order);
     }
-    const overdue = await unit.rows(
-      "SELECT DISTINCT l.costume_id FROM rental_orders r JOIN quotes q ON q.order_id=r.order_id AND q.is_current=1 JOIN quote_lines l ON l.quote_id=q.id WHERE r.auto_checkout=1 AND r.status='checked_out' AND q.return_date<?",
-      [dayString(now)],
-    );
+    const overdue = await findOverdueCheckedOutRentalCostumeIds(unit, dayString(now));
     await auditRentalFulfillmentSql(
       unit,
       overdue.map((row) => String(row.costume_id)),
@@ -78,6 +637,7 @@ export async function expireRentalOrdersSql(now = new Date()) {
   }, true);
 }
 
+/** Tạo đơn thuê tự động mới với idempotency key, hold hàng theo policy và tạo yêu cầu đặt cọc. */
 export async function createRentalSql(
   by: SqlActor,
   body: any,
@@ -109,10 +669,7 @@ export async function createRentalSql(
   return transaction(
     async (unit) => {
       await lockActor(unit, by, [6]);
-      const prior = await unit.one(
-        "SELECT id,creation_fingerprint FROM orders WHERE client_id=? AND service_type='rental' AND creation_key=? FOR UPDATE",
-        [by.sqlId, key],
-      );
+      const prior = await findPriorRentalOrderByKey(unit, by.sqlId, key);
       if (prior) {
         assert(prior.creation_fingerprint === fingerprint, 'Khóa gửi đã dùng cho nội dung khác.');
         return {
@@ -126,10 +683,7 @@ export async function createRentalSql(
         'Vui lòng đọc và đồng ý điều khoản thuê hiện hành.',
         400,
       );
-      const waiting = await unit.one<{ count: string }>(
-        "SELECT COUNT(*) AS count FROM orders o JOIN rental_orders r ON r.order_id=o.id WHERE o.client_id=? AND r.auto_checkout=1 AND r.status='awaiting_deposit' AND r.reservation_status='held' AND r.reservation_expires_at>UTC_TIMESTAMP(3)",
-        [by.sqlId],
-      );
+      const waiting = await countActivePendingAutoRentals(unit, by.sqlId);
       assert(
         integer(waiting!.count) < policy.maxPending,
         `Bạn đang có ${policy.maxPending} đơn chờ cọc. Hoàn tất hoặc chờ hết hạn trước khi đặt thêm.`,
@@ -160,7 +714,7 @@ export async function createRentalSql(
         acceptedAt: now,
       };
       await ensureRentalStock(unit, quote);
-      const id = await unit.insert('orders', {
+      const id = await insertRentalOrderBase(unit, {
         service_type: 'rental',
         client_id: by.sqlId,
         creation_key: key,
@@ -172,18 +726,16 @@ export async function createRentalSql(
         created_at: now,
         updated_at: now,
       });
-      await unit.execute(
-        "INSERT INTO rental_orders (order_id,service_type,pricing_mode,auto_checkout,policy_version,requested_receive_date,requested_return_date,reservation_status,reservation_expires_at,status) VALUES (?,'rental','daily',1,?,?,?,'held',?,'awaiting_deposit')",
-        [
-          id,
-          policy.version,
-          dayString(period.receiveDate),
-          dayString(period.returnDate),
-          expiresAt,
-        ],
+      await insertRentalOrderDetail(
+        unit,
+        id,
+        policy.version,
+        dayString(period.receiveDate),
+        dayString(period.returnDate),
+        expiresAt,
       );
       for (const [position, line] of lines.entries())
-        await unit.insert('rental_requested_items', {
+        await insertRentalRequestedItem(unit, {
           order_id: id,
           costume_id: line.costumeSqlId,
           name_snapshot: line.name,
@@ -233,6 +785,7 @@ export async function createRentalSql(
   );
 }
 
+/** Đối chiếu số lượng tốt, hỏng, mất khi nhận trả đồ và cập nhật tồn kho tương ứng. */
 async function returnStock(unit: SqlUnit, order: any, values: unknown) {
   assert(
     Array.isArray(values) && values.length === order.quote.lines.length,
@@ -259,25 +812,19 @@ async function returnStock(unit: SqlUnit, order: any, values: unknown) {
       'Tổng tốt/hỏng/mất phải đúng số lượng đã giao.',
       400,
     );
-    const reduced = await unit.execute(
-      "UPDATE costume_inventory SET quantity=quantity-? WHERE costume_id=? AND size=? AND `condition`='good' AND quantity>=?",
-      [damaged + lost, id, size, damaged + lost],
-    );
+    const reduced = await deductGoodCostumeInventory(unit, id, size, damaged + lost);
     assert(reduced > 0, 'Tồn tốt không khớp; cần đối soát kho trước khi nhận trả.');
     for (const [condition, quantity] of [
       ['damaged', damaged],
       ['retired', lost],
     ] as const)
-      if (quantity)
-        await unit.execute(
-          'INSERT INTO costume_inventory (costume_id,size,`condition`,quantity) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE quantity=quantity+VALUES(quantity)',
-          [id, size, condition, quantity],
-        );
+      if (quantity) await addConditionCostumeInventory(unit, id, size, condition, quantity);
     rows.push({ costumeSqlId: id, costumeId: original.costumeId, size, good, damaged, lost });
   }
   return rows;
 }
 
+/** Xử lý command trên đơn thuê (báo giá, thanh toán, giao/trả, đối soát, đổi đơn) với idempotency và optimistic locking. */
 export async function rentalCommandSql(value: string, by: SqlActor, body: any, keyValue: unknown) {
   const key = commandKey(keyValue),
     action = body.action;
@@ -780,10 +1327,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
       by,
     );
     if (['cancelled', 'expired'].includes(order.status))
-      await unit.execute(
-        "UPDATE payment_requests SET status='void' WHERE order_id=? AND status='pending'",
-        [order._sqlId],
-      );
+      await voidPendingPaymentRequests(unit, order._sqlId);
     await saveRental(unit, order);
     if (action === 'return')
       await auditRentalFulfillmentSql(
@@ -794,6 +1338,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
   }, true);
 }
 
+/** Liệt kê danh sách đơn thuê trang phục có lọc theo trạng thái và phân trang. */
 export async function listRentals(by: SqlActor, query: Record<string, any>) {
   const page = integer(query.page ?? 1, 'Trang', 1, 100000),
     limit = integer(query.limit ?? 20, 'Số dòng', 1, 100),
@@ -817,28 +1362,21 @@ export async function listRentals(by: SqlActor, query: Record<string, any>) {
       params.push(...status);
     }
     const where = clauses.join(' AND '),
-      count = await unit.one<{ total: string }>(
-        `SELECT COUNT(*) AS total FROM orders o JOIN rental_orders r ON r.order_id=o.id WHERE ${where}`,
-        params,
-      ),
-      rows = await unit.rows(
-        `SELECT o.id FROM orders o JOIN rental_orders r ON r.order_id=o.id WHERE ${where} ORDER BY o.updated_at DESC,o.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
-        params,
-      ),
+      count = await countRentals(unit, where, params),
+      rows = await findRentalOrderIds(unit, where, params, limit, (page - 1) * limit),
       data = [];
     for (const row of rows) {
       const order = await loadRental(unit, String(row.id), by),
         dto = await rentalDto(unit, order, by),
         first = (order.quote?.lines || order.requestedLines)[0],
-        image = first
-          ? await unit.one('SELECT image_url FROM costumes WHERE id=?', [first.costumeSqlId])
-          : null;
+        image = first ? await findCostumeImageUrl(unit, first.costumeSqlId) : null;
       data.push({ ...dto, thumbnailUrl: image?.image_url || undefined });
     }
     return { data, pagination: { total: integer(count!.total), page, limit } };
   });
 }
 
+/** Lấy chi tiết một đơn thuê trang phục sau khi kiểm tra hết hạn giữ hàng. */
 export async function getRentalById(by: SqlActor, rentalId: string) {
   await runThrottledExpiry('rental-orders', () => expireRentalOrdersSql());
   return readSql(async (unit) => rentalDto(unit, await loadRental(unit, rentalId, by), by));

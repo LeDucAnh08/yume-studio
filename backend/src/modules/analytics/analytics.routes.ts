@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sqlProtect } from '../accounts/accounts.service';
+import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
   getDashboard,
@@ -8,6 +8,7 @@ import {
   getPhotographerDashboard,
 } from './analytics.controller';
 
+/** Khởi tạo các router Express cho dashboard (role 1, 3) và báo cáo tài chính, tồn kho (role 1). */
 export function analyticsRoutes() {
   const dashboard = Router(),
     reports = Router();

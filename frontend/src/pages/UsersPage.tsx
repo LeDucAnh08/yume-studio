@@ -110,8 +110,11 @@ const UsersPage = () => {
       await userService.remove(confirmId);
       toast.success('Đã xoá tài khoản.');
       dispatch(fetchUsers());
-    } catch {
-      toast.error('Xoá thất bại, vui lòng thử lại.');
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          'Xoá thất bại, vui lòng thử lại.',
+      );
     }
     setConfirmId(null);
   };

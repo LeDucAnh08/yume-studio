@@ -4,9 +4,11 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import type { PackageImage } from '../../types/packageContent';
 
+/** Trả về đường dẫn thư mục lưu trữ tệp ảnh của các gói chụp. */
 export const packageMediaDirectory = () =>
   path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '../../../../.data/package-media'));
 
+/** Xóa các tệp ảnh gói chụp hợp lệ khỏi thư mục lưu trữ cục bộ. */
 export async function deletePackageImages(ids: string[]) {
   await Promise.all(
     ids
@@ -23,6 +25,7 @@ export async function deletePackageImages(ids: string[]) {
   );
 }
 
+/** Kiểm tra định dạng, nén thành WebP và lưu tệp ảnh của gói chụp lên đĩa. */
 export async function storePackageImage(file: Express.Multer.File): Promise<PackageImage> {
   let output: Buffer;
   try {
@@ -49,4 +52,30 @@ export async function storePackageImage(file: Express.Multer.File): Promise<Pack
     throw error;
   }
   return { id, alt: '', caption: '', width: metadata.width!, height: metadata.height! };
+}
+
+/** Thư mục lưu ảnh concept tải lên, nằm trong cùng thư mục bền vững với ảnh gói chụp. */
+export const conceptMediaDirectory = () => path.join(packageMediaDirectory(), 'concepts');
+
+/** Kiểm tra định dạng, nén thành WebP (tối đa 1600 px) và lưu ảnh concept; trả về mã tệp. */
+export async function storeConceptImage(buffer: Buffer): Promise<string> {
+  let output: Buffer;
+  try {
+    const image = sharp(buffer, { limitInputPixels: 24_000_000, animated: false });
+    const metadata = await image.metadata();
+    if (!['jpeg', 'png', 'webp'].includes(metadata.format || '') || (metadata.pages || 1) > 1) {
+      throw new Error('unsupported');
+    }
+    output = await image
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+  } catch {
+    throw new Error('Ảnh không hợp lệ. Chỉ nhận ảnh JPEG, PNG, WebP tĩnh, tối đa 24 megapixel.');
+  }
+  const id = `${randomUUID()}.webp`;
+  await mkdir(conceptMediaDirectory(), { recursive: true });
+  await writeFile(path.join(conceptMediaDirectory(), id), output, { flag: 'wx' });
+  return id;
 }

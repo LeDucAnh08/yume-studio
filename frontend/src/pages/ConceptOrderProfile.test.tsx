@@ -3,7 +3,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConceptOrderPage from './ConceptOrderPage';
 import { CustomerAppearanceContext } from '../components/customer/CustomerAppearance';
-import { conceptService, type ConceptOrder, type ConceptAlbum } from '../services/conceptService';
+import {
+  conceptService,
+  vnTime,
+  type ConceptOrder,
+  type ConceptAlbum,
+} from '../services/conceptService';
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { _id: 'client', roles: [6] } }),
@@ -119,7 +124,7 @@ describe('customer concept order profile', () => {
     open();
     fireEvent.change(await screen.findByLabelText('Ngày mới'), { target: { value: nextDay } });
     await waitFor(() =>
-      expect(screen.getByRole('option', { name: new RegExp(`${dd}\\/${mm}`) })).toBeInTheDocument(),
+      expect(screen.getByRole('option', { name: vnTime(next) })).toBeInTheDocument(),
     );
     fireEvent.change(screen.getByLabelText('Khung giờ mới'), { target: { value: next } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đổi lịch' }));

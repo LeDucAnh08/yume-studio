@@ -12,15 +12,55 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { acceptedContractTerms, selectAcceptedContractQuote } from '../../utils/workflowContract';
-import { lockActor } from '../accounts/accounts.service';
-import { costumeDto, packageDto, text, vietnamDate } from '../catalog/catalog';
+import { lockActor } from '../auth/auth.service';
+import { text, vietnamDate } from '../catalog/catalog.dto';
 import { createFolderAndLog, deleteFolderAndRow } from './googleSheet.service';
-import { classDto, classRow, staffDate, staffPerson } from './staffData.service';
-import { yearbookQuote } from '../yearbook/yearbookStore';
+import { classRow, staffDate } from './staffData.service';
+import { yearbookQuote } from '../yearbook/yearbook.repository';
+import { photographerCalendarItemDto, scheduleDto } from './staffSchedules.dto';
+import {
+  deleteAllScheduleCostumeReservations,
+  deleteScheduleCostumes,
+  deleteScheduleCrew,
+  deleteSchedulePhaseCostumeReservations,
+  deleteScheduleRow,
+  findActiveCoordinatorById,
+  findActivePhotographerById,
+  findClassPipelineForUpdate,
+  findCostumeExists,
+  findLatestCustomerScheduleRow,
+  findPhotographerConceptConflict,
+  findPhotographerOrderCrewHold,
+  findPhotographerScheduleConflict,
+  findPhotographerUnavailability,
+  findPhotographerUser,
+  findScheduleById,
+  findScheduleCrewMember,
+  findUnknownScheduleCostumeUsage,
+  findYearbookPackageExists,
+  insertCostumeReservation,
+  insertSchedule,
+  insertScheduleCostume,
+  insertScheduleCrewMember,
+  listGoodCostumeInventorySizes,
+  listPhotographerCalendarRows,
+  querySchedules,
+  resolveCostumeId,
+  resolveScheduleId,
+  resolveUserId,
+  resolveYearbookPackageId,
+  sumGoodCostumeInventory,
+  sumUsedCostumeReservations,
+  updateClassPipelineStage,
+  updateScheduleRow,
+} from './staffSchedules.repository';
+
+export { scheduleDto };
 
 const HOUR = 3600000,
   DAY = 86400000;
 
+/** Chuẩn hóa giá trị ngày chụp sang định dạng chuỗi YYYY-MM-DD theo giờ Việt Nam. */
 export function scheduleDay(value: unknown) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const parsed = staffDate(value + 'T00:00:00Z');
@@ -31,100 +71,19 @@ export function scheduleDay(value: unknown) {
   return vietnamDate(staffDate(value));
 }
 
+/** Trích xuất mã định danh từ giá trị chuỗi hoặc đối tượng có thuộc tính _id. */
 const identity = (value: any) => (value && typeof value === 'object' ? value._id : value);
-const clock = (value: Date | string | null, legacy?: string) =>
-  value ? new Date(+new Date(value) + 7 * HOUR).toISOString().slice(11, 16) : legacy || undefined;
 
-export async function scheduleDto(unit: SqlUnit, row: Record<string, any>) {
-  const [cls, pkg, crew, costumes, reservations, order] = await Promise.all([
-    row.class_id ? unit.one('SELECT * FROM classYearbook WHERE id=?', [row.class_id]) : null,
-    row.yearbook_package_id
-      ? unit.one('SELECT * FROM yearbook_packages WHERE id=?', [row.yearbook_package_id])
-      : null,
-    unit.rows(
-      "SELECT * FROM schedule_crew WHERE schedule_id=? ORDER BY CASE role WHEN 'lead' THEN 0 ELSE 1 END,user_id",
-      [row.id],
-    ),
-    unit.rows(
-      'SELECT c.* FROM costumes c JOIN schedule_costumes s ON s.costume_id=c.id WHERE s.schedule_id=? ORDER BY c.id',
-      [row.id],
-    ),
-    unit.rows(
-      "SELECT * FROM costume_reservations WHERE schedule_id=? AND status NOT IN ('released','expired','transferred') ORDER BY id",
-      [row.id],
-    ),
-    row.order_id ? unit.one('SELECT service_type FROM orders WHERE id=?', [row.order_id]) : null,
-  ]);
-  const lead = crew.find((entry) => entry.role === 'lead');
-  return {
-    _id: await unit.external('schedules', row.id, 'schedules'),
-    customer: cls ? await classDto(unit, cls) : null,
-    package: pkg ? await packageDto(unit, pkg) : null,
-    costumes: await Promise.all(costumes.map((item) => costumeDto(unit, item))),
-    shootDate: new Date(row.shoot_date + 'T00:00:00+07:00'),
-    startTime: clock(row.start_at, row.legacy_start_time),
-    endTime: clock(row.end_at, row.legacy_end_time),
-    location: row.location || '',
-    leadPhotographer: lead ? await staffPerson(unit, lead.user_id) : null,
-    supportPhotographers: await Promise.all(
-      crew
-        .filter((entry) => entry.role === 'support')
-        .map((item) => staffPerson(unit, item.user_id)),
-    ),
-    bookedBy: await staffPerson(unit, row.booked_by),
-    status: row.status,
-    notes: row.notes || '',
-    contractUrl: row.contract_url,
-    driveFolderUrl: row.drive_folder_url,
-    driveFolderId: row.drive_folder_id,
-    conceptTitle: row.concept_title,
-    conceptOrder:
-      order?.service_type === 'concept'
-        ? await unit.external('orders', row.order_id, 'conceptorders')
-        : undefined,
-    workflowBooking:
-      order?.service_type === 'yearbook'
-        ? await unit.external('orders', row.order_id, 'bookings')
-        : undefined,
-    ...(order
-      ? {
-          [order.service_type === 'concept' ? 'conceptOrder' : 'workflowBooking']:
-            await unit.external(
-              'orders',
-              row.order_id,
-              order.service_type === 'concept' ? 'conceptorders' : 'bookings',
-            ),
-        }
-      : {}),
-    costumeReservations: await Promise.all(
-      reservations.map(async (item) => ({
-        costume: await unit.external('costumes', item.costume_id, 'costumes'),
-        size: item.size,
-        quantity: item.quantity,
-        receiveDate: new Date(item.receive_date + 'T00:00:00+07:00'),
-        returnDate: new Date(item.return_date + 'T00:00:00+07:00'),
-      })),
-    ),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
+/** Resolve ID và lấy lịch chụp (hỗ trợ FOR UPDATE); nếu là thợ chụp thì phải thuộc ekip, ngược lại ném lỗi 404. */
 async function scheduleRow(unit: SqlUnit, value: unknown, user: SqlActor, lock = false) {
-  const id = await unit.resolve('schedules', value, ['schedules']),
-    row = await unit.one(`SELECT * FROM schedules WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
-  if (
-    !row ||
-    (user.roles.includes(3) &&
-      !(await unit.one('SELECT schedule_id FROM schedule_crew WHERE schedule_id=? AND user_id=?', [
-        id,
-        user.sqlId,
-      ])))
-  )
+  const id = await resolveScheduleId(unit, value),
+    row = await findScheduleById(unit, id, lock);
+  if (!row || (user.roles.includes(3) && !(await findScheduleCrewMember(unit, id, user.sqlId))))
     throw new SqlProblem(404, 'Không tìm thấy lịch chụp.');
   return row;
 }
 
+/** Kiểm tra toàn bộ ekip thợ chụp không bị trùng lịch hay báo bận trong khung giờ. */
 async function crewAvailable(
   unit: SqlUnit,
   ids: string[],
@@ -135,24 +94,19 @@ async function crewAvailable(
   const paddedStart = new Date(+start - HOUR),
     paddedEnd = new Date(+end + HOUR);
   for (const id of ids) {
-    if (!(await unit.one('SELECT id FROM users WHERE id=? AND role_id=3 AND is_active=1', [id])))
+    if (!(await findActivePhotographerById(unit, id)))
       throw new SqlProblem(409, 'Thợ chụp không còn hoạt động.');
-    const conflict = await unit.one(
-      "SELECT s.id FROM schedules s JOIN schedule_crew c ON c.schedule_id=s.id WHERE s.id<>? AND c.user_id=? AND s.status IN ('pending','confirmed','completed') AND ((s.start_at<? AND s.end_at>?) OR ((s.start_at IS NULL OR s.end_at IS NULL) AND s.shoot_date=?)) LIMIT 1",
-      [exclude, id, paddedEnd, paddedStart, vietnamDate(start)],
+    const conflict = await findPhotographerScheduleConflict(
+      unit,
+      exclude,
+      id,
+      paddedEnd,
+      paddedStart,
+      vietnamDate(start),
     );
-    const absent = await unit.one(
-      'SELECT id FROM photographer_unavailability WHERE photographer_id=? AND start_at<? AND end_at>? LIMIT 1',
-      [id, end, start],
-    );
-    const held = await unit.one(
-      "SELECT id FROM order_crew WHERE user_id=? AND phase='package_hold' AND status='held' AND expires_at>UTC_TIMESTAMP(3) AND start_at<? AND end_at>? LIMIT 1",
-      [id, paddedEnd, paddedStart],
-    );
-    const concept = await unit.one(
-      "SELECT c.order_id FROM concept_orders c JOIN order_crew r ON r.order_id=c.order_id AND r.phase='assigned' AND r.role='photographer' WHERE r.user_id=? AND (c.status='confirmed' OR (c.status='awaiting_deposit' AND c.reservation_status='held' AND c.reservation_expires_at>UTC_TIMESTAMP(3))) AND c.start_at<? AND c.end_at>? LIMIT 1",
-      [id, paddedEnd, paddedStart],
-    );
+    const absent = await findPhotographerUnavailability(unit, id, end, start);
+    const held = await findPhotographerOrderCrewHold(unit, id, paddedEnd, paddedStart);
+    const concept = await findPhotographerConceptConflict(unit, id, paddedEnd, paddedStart);
     if (conflict || absent || held || concept)
       throw new SqlProblem(
         409,
@@ -161,6 +115,7 @@ async function crewAvailable(
   }
 }
 
+/** Parse và validate payload lịch chụp (ngày, giờ, ekip, trang phục, giữ đồ) trước khi lưu. */
 export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<string, any>) {
   const shoot = scheduleDay(body.shootDate),
     startTime = text(body.startTime || '', 20, false),
@@ -169,11 +124,11 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
   const start = validClock(startTime) ? new Date(shoot + 'T' + startTime + ':00+07:00') : null,
     end = validClock(endTime) ? new Date(shoot + 'T' + endTime + ':00+07:00') : null;
   const lead = body.leadPhotographer
-      ? await unit.resolve('users', identity(body.leadPhotographer), ['users'])
+      ? await resolveUserId(unit, identity(body.leadPhotographer))
       : null,
     support = await Promise.all(
       (Array.isArray(body.supportPhotographers) ? body.supportPhotographers : []).map(
-        (value: any) => unit.resolve('users', identity(value), ['users']),
+        (value: any) => resolveUserId(unit, identity(value)),
       ),
     ),
     crew = lead ? [lead, ...support] : support;
@@ -188,25 +143,19 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
   if (!['pending', 'confirmed', 'completed', 'cancelled'].includes(status))
     throw new SqlProblem(400, 'Trạng thái lịch không hợp lệ.');
   const cls = await classRow(unit, identity(body.customer)),
-    packageId = body.package
-      ? await unit.resolve('yearbook_packages', identity(body.package), ['packages'])
-      : null;
-  if (packageId && !(await unit.one('SELECT id FROM yearbook_packages WHERE id=?', [packageId])))
+    packageId = body.package ? await resolveYearbookPackageId(unit, identity(body.package)) : null;
+  if (packageId && !(await findYearbookPackageExists(unit, packageId)))
     throw new SqlProblem(400, 'Không tìm thấy gói.');
-  const bookedBy = body.bookedBy
-    ? await unit.resolve('users', identity(body.bookedBy), ['users'])
-    : null;
+  const bookedBy = body.bookedBy ? await resolveUserId(unit, identity(body.bookedBy)) : null;
   if (
     bookedBy &&
     String(existing?.booked_by) !== bookedBy &&
-    !(await unit.one('SELECT id FROM users WHERE id=? AND role_id IN (1,7) AND is_active=1', [
-      bookedBy,
-    ]))
+    !(await findActiveCoordinatorById(unit, bookedBy))
   )
     throw new SqlProblem(400, 'Người phụ trách phải là nhân sự điều phối đang hoạt động.');
   const costumeIds = await Promise.all(
     (Array.isArray(body.costumes) ? body.costumes : []).map((value: any) =>
-      unit.resolve('costumes', identity(value), ['costumes']),
+      resolveCostumeId(unit, identity(value)),
     ),
   );
   if (new Set(costumeIds).size !== costumeIds.length)
@@ -214,13 +163,13 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
   const explicit = Array.isArray(body.costumeReservations) ? body.costumeReservations : [],
     entries: Array<Record<string, any>> = [];
   for (const id of costumeIds) {
-    const costume = await unit.one('SELECT id FROM costumes WHERE id=?', [id]);
+    const costume = await findCostumeExists(unit, id);
     if (!costume) throw new SqlProblem(409, 'Trang phục không còn tồn tại.');
   }
   if (explicit.length) {
     const seen = new Set<string>();
     for (const input of explicit) {
-      const id = await unit.resolve('costumes', identity(input.costume), ['costumes']),
+      const id = await resolveCostumeId(unit, identity(input.costume)),
         size = text(input.size, 20),
         receive = scheduleDay(input.receiveDate),
         returned = scheduleDay(input.returnDate),
@@ -247,10 +196,7 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
       throw new SqlProblem(400, 'Cần khai báo kích cỡ cho toàn bộ trang phục đã chọn.');
   } else
     for (const id of costumeIds) {
-      const sizes = await unit.rows(
-        "SELECT size,SUM(quantity) AS quantity FROM costume_inventory WHERE costume_id=? AND `condition`='good' GROUP BY size HAVING SUM(quantity)>0",
-        [id],
-      );
+      const sizes = await listGoodCostumeInventorySizes(unit, id);
       for (const size of sizes)
         entries.push({
           costume_id: id,
@@ -285,22 +231,19 @@ export async function parseSchedule(unit: SqlUnit, body: any, existing?: Record<
   };
 }
 
+/** Kiểm tra tồn kho trang phục còn đủ cho toàn bộ khoảng ngày giữ đồ của lịch chụp. */
 async function stockAvailable(unit: SqlUnit, entries: Array<Record<string, any>>, exclude: string) {
   for (const item of entries) {
-    const stock = await unit.one(
-        "SELECT COALESCE(SUM(quantity),0) AS good FROM costume_inventory WHERE costume_id=? AND size=? AND `condition`='good'",
-        [item.costume_id, item.size],
-      ),
+    const stock = await sumGoodCostumeInventory(unit, item.costume_id, item.size),
       good = Number(stock!.good);
     for (let at = +new Date(item.receive_date); at <= +new Date(item.return_date); at += DAY) {
       const current = new Date(at).toISOString().slice(0, 10),
-        used = await unit.one(
-          "SELECT COALESCE(SUM(r.quantity),0) AS used FROM costume_reservations r LEFT JOIN schedules s ON s.id=r.schedule_id LEFT JOIN rental_orders rent ON rent.order_id=r.order_id WHERE r.costume_id=? AND r.size=? AND (r.schedule_id IS NULL OR r.schedule_id<>?) AND r.status IN ('temporary','held','approved','confirmed') AND (r.expires_at IS NULL OR r.expires_at>UTC_TIMESTAMP(3)) AND (s.id IS NULL OR s.status<>'cancelled') AND r.receive_date<=? AND (r.return_date>=? OR (r.phase='rental' AND rent.status='handed_over'))",
-          [item.costume_id, item.size, exclude, current, current],
-        );
-      const unknown = await unit.one(
-        "SELECT s.id FROM schedules s JOIN schedule_costumes c ON c.schedule_id=s.id WHERE c.costume_id=? AND s.id<>? AND s.status<>'cancelled' AND s.shoot_date=? AND NOT EXISTS(SELECT 1 FROM costume_reservations r WHERE r.schedule_id=s.id AND r.costume_id=c.costume_id AND r.status NOT IN ('released','expired','transferred')) LIMIT 1",
-        [item.costume_id, exclude, current],
+        used = await sumUsedCostumeReservations(unit, item.costume_id, item.size, exclude, current);
+      const unknown = await findUnknownScheduleCostumeUsage(
+        unit,
+        item.costume_id,
+        exclude,
+        current,
       );
       if (unknown || Number(used!.used) + item.quantity > good)
         throw new SqlProblem(409, `Không đủ số lượng trang phục còn trống cỡ ${item.size}.`);
@@ -308,6 +251,7 @@ async function stockAvailable(unit: SqlUnit, entries: Array<Record<string, any>>
   }
 }
 
+/** Lưu lịch chụp cùng danh sách ekip, trang phục và giữ đồ sau khi kiểm tra xung đột. */
 export async function saveSchedule(
   unit: SqlUnit,
   payload: Awaited<ReturnType<typeof parseSchedule>>,
@@ -319,27 +263,17 @@ export async function saveSchedule(
       await crewAvailable(unit, payload.crew, payload.row.start_at!, payload.row.end_at!, exclude);
     await stockAvailable(unit, payload.entries, exclude);
   }
-  if (id) await unit.update('schedules', 'id', id, payload.row);
-  else id = await unit.insert('schedules', { ...payload.row, created_at: new Date() });
-  await unit.execute('DELETE FROM schedule_crew WHERE schedule_id=?', [id]);
-  await unit.execute("DELETE FROM costume_reservations WHERE schedule_id=? AND phase='schedule'", [
-    id,
-  ]);
-  await unit.execute('DELETE FROM schedule_costumes WHERE schedule_id=?', [id]);
+  if (id) await updateScheduleRow(unit, id, payload.row);
+  else id = await insertSchedule(unit, { ...payload.row, created_at: new Date() });
+  await deleteScheduleCrew(unit, id);
+  await deleteSchedulePhaseCostumeReservations(unit, id);
+  await deleteScheduleCostumes(unit, id);
   for (const userId of payload.crew)
-    await unit.execute('INSERT INTO schedule_crew(schedule_id,user_id,role) VALUES(?,?,?)', [
-      id,
-      userId,
-      userId === payload.lead ? 'lead' : 'support',
-    ]);
-  for (const costumeId of payload.costumeIds)
-    await unit.execute('INSERT INTO schedule_costumes(schedule_id,costume_id) VALUES(?,?)', [
-      id,
-      costumeId,
-    ]);
+    await insertScheduleCrewMember(unit, id, userId, userId === payload.lead ? 'lead' : 'support');
+  for (const costumeId of payload.costumeIds) await insertScheduleCostume(unit, id, costumeId);
   if (payload.row.status !== 'cancelled')
     for (const item of payload.entries)
-      await unit.insert('costume_reservations', {
+      await insertCostumeReservation(unit, {
         ...item,
         schedule_id: id,
         phase: 'schedule',
@@ -348,6 +282,7 @@ export async function saveSchedule(
   return id;
 }
 
+/** Lấy danh sách lịch chụp theo khoảng ngày tối đa 42 ngày cho một thợ chụp. */
 export async function getPhotographerCalendar(
   currentActor: SqlActor,
   mine: boolean,
@@ -363,38 +298,19 @@ export async function getPhotographerCalendar(
   return readSql(async (unit) => {
     const photographerId = mine
       ? currentActor.sqlId
-      : await unit.resolve('users', paramPhotographerId, ['users']);
-    if (!(await unit.one('SELECT id FROM users WHERE id=? AND role_id=3', [photographerId])))
+      : await resolveUserId(unit, paramPhotographerId);
+    if (!(await findPhotographerUser(unit, photographerId)))
       throw new SqlProblem(404, 'Không tìm thấy thợ chụp.');
-    const rows = await unit.rows(
-      'SELECT s.*,c.role FROM schedules s JOIN schedule_crew c ON c.schedule_id=s.id WHERE c.user_id=? AND s.shoot_date>=? AND s.shoot_date<=? ORDER BY s.shoot_date,s.start_at,s.id',
-      [photographerId, from, to],
-    );
+    const rows = await listPhotographerCalendarRows(unit, photographerId, from, to);
     return Promise.all(
-      rows.map(async (row) => {
-        const dto = await scheduleDto(unit, row);
-        return {
-          _id: dto._id,
-          shootDate: dto.shootDate,
-          startTime: dto.startTime,
-          endTime: dto.endTime,
-          location: dto.location,
-          status: dto.status,
-          notes: dto.notes,
-          service: dto.conceptOrder ? 'concept' : 'yearbook',
-          title: dto.conceptOrder
-            ? dto.conceptTitle || 'Chụp concept'
-            : dto.customer?.className || dto.package?.name || 'Chụp kỉ yếu',
-          role: row.role,
-          ...(!mine
-            ? { workflowBooking: dto.workflowBooking, conceptOrder: dto.conceptOrder }
-            : {}),
-        };
-      }),
+      rows.map(async (row) =>
+        photographerCalendarItemDto(await scheduleDto(unit, row), row.role, mine),
+      ),
     );
   });
 }
 
+/** Lấy danh sách lịch chụp có phân trang và lọc theo lớp, thợ, trạng thái, ngày. */
 export async function listSchedules(
   currentActor: SqlActor,
   paging: { page: number; limit: number; offset: number },
@@ -414,7 +330,7 @@ export async function listSchedules(
     const photographer = currentActor.roles.includes(3)
       ? currentActor.sqlId
       : query.photographer
-        ? await unit.resolve('users', query.photographer, ['users'])
+        ? await resolveUserId(unit, query.photographer)
         : null;
     if (photographer) {
       where.push('EXISTS(SELECT 1 FROM schedule_crew c WHERE c.schedule_id=s.id AND c.user_id=?)');
@@ -429,11 +345,7 @@ export async function listSchedules(
       args.push(scheduleDay(query.dateTo));
     }
     const filter = where.join(' AND '),
-      total = await unit.one(`SELECT COUNT(*) AS total FROM schedules s WHERE ${filter}`, args),
-      rows = await unit.rows(
-        `SELECT s.* FROM schedules s WHERE ${filter} ORDER BY s.shoot_date DESC,s.id DESC LIMIT ? OFFSET ?`,
-        [...args, paging.limit, paging.offset],
-      );
+      { total, rows } = await querySchedules(unit, filter, args, paging.limit, paging.offset);
     return {
       data: await Promise.all(rows.map((row) => scheduleDto(unit, row))),
       total: Number(total!.total),
@@ -441,17 +353,20 @@ export async function listSchedules(
   });
 }
 
+/** Lấy lịch chụp gần nhất của một lớp học theo quyền xem của người dùng hiện tại. */
 export async function getLatestCustomerSchedule(currentActor: SqlActor, customerId: string) {
   return readSql(async (unit) => {
     const cls = await classRow(unit, customerId),
-      rows = await unit.rows(
-        `SELECT s.* FROM schedules s WHERE class_id=?${currentActor.roles.includes(3) ? ' AND EXISTS(SELECT 1 FROM schedule_crew c WHERE c.schedule_id=s.id AND c.user_id=?)' : ''} ORDER BY shoot_date DESC,id DESC LIMIT 1`,
-        currentActor.roles.includes(3) ? [cls.id, currentActor.sqlId] : [cls.id],
+      rows = await findLatestCustomerScheduleRow(
+        unit,
+        cls.id,
+        currentActor.roles.includes(3) ? currentActor.sqlId : null,
       );
     return rows[0] ? scheduleDto(unit, rows[0]) : null;
   });
 }
 
+/** Lấy dữ liệu lịch chụp và báo giá đã chấp nhận để xuất hợp đồng PDF. */
 export async function getScheduleContractPdfData(
   currentActor: SqlActor,
   scheduleId: string,
@@ -487,6 +402,7 @@ export async function getScheduleContractPdfData(
   });
 }
 
+/** Tạo tài liệu PDF hợp đồng chụp ảnh kỷ yếu từ thông tin lịch và báo giá. */
 export function buildScheduleContractPdf(
   dto: Awaited<ReturnType<typeof scheduleDto>>,
   quote: ReturnType<typeof selectAcceptedContractQuote>,
@@ -534,12 +450,14 @@ export function buildScheduleContractPdf(
   return doc;
 }
 
+/** Lấy thông tin chi tiết một lịch chụp theo ID dưới dạng DTO. */
 export async function getScheduleById(currentActor: SqlActor, scheduleId: string) {
   return readSql(async (unit) =>
     scheduleDto(unit, await scheduleRow(unit, scheduleId, currentActor)),
   );
 }
 
+/** Tạo mới lịch chụp và đồng bộ tạo thư mục Drive cùng dòng Google Sheet. */
 export async function createSchedule(currentActor: SqlActor, body: Record<string, any>) {
   if ('workflowBooking' in body || 'conceptOrder' in body)
     throw new SqlProblem(400, 'Liên kết đơn chỉ được quản lý qua luồng dịch vụ.');
@@ -570,7 +488,7 @@ export async function createSchedule(currentActor: SqlActor, body: Record<string
         const row = await scheduleRow(unit, full._id, user, true);
         if (+new Date(row.updated_at) !== +new Date(full.updatedAt) || row.drive_folder_id)
           return scheduleDto(unit, row);
-        await unit.update('schedules', 'id', row.id, {
+        await updateScheduleRow(unit, row.id, {
           drive_folder_id: drive.folderId,
           drive_folder_url: drive.folderUrl,
           updated_at: new Date(),
@@ -583,6 +501,7 @@ export async function createSchedule(currentActor: SqlActor, body: Record<string
   return result;
 }
 
+/** Cập nhật lịch chụp và tự động chuyển giai đoạn lớp khi lịch hoàn thành. */
 export async function updateSchedule(
   currentActor: SqlActor,
   scheduleId: string,
@@ -628,18 +547,12 @@ export async function updateSchedule(
       ] as const)
         if (input in body) update[column] = text(body[input], max, false);
       if ('bookedBy' in body) {
-        const id = body.bookedBy ? await unit.resolve('users', body.bookedBy, ['users']) : null;
-        if (
-          id &&
-          String(row.booked_by) !== id &&
-          !(await unit.one('SELECT id FROM users WHERE id=? AND role_id IN (1,7) AND is_active=1', [
-            id,
-          ]))
-        )
+        const id = body.bookedBy ? await resolveUserId(unit, body.bookedBy) : null;
+        if (id && String(row.booked_by) !== id && !(await findActiveCoordinatorById(unit, id)))
           throw new SqlProblem(400, 'Người phụ trách phải là nhân sự điều phối đang hoạt động.');
         update.booked_by = id;
       }
-      await unit.update('schedules', 'id', row.id, update);
+      await updateScheduleRow(unit, row.id, update);
     } else {
       await saveSchedule(
         unit,
@@ -647,10 +560,7 @@ export async function updateSchedule(
         String(row.id),
       );
       if (body.status === 'completed' && row.class_id) {
-        const cls = await unit.one(
-          'SELECT id,pipeline_stage,activity_logs FROM classYearbook WHERE id=? FOR UPDATE',
-          [row.class_id],
-        );
+        const cls = await findClassPipelineForUpdate(unit, row.class_id);
         if (cls && (cls.pipeline_stage === 'not_shot' || cls.pipeline_stage === 'deposited')) {
           const logs = readJson<any[]>(cls.activity_logs, []);
           const nowIso = new Date().toISOString();
@@ -678,7 +588,7 @@ export async function updateSchedule(
             },
             ...(Array.isArray(logs) ? logs : []),
           ].slice(0, 200);
-          await unit.update('classYearbook', 'id', cls.id, {
+          await updateClassPipelineStage(unit, cls.id, {
             pipeline_stage: 'printing_pending',
             activity_logs: json(nextLogs),
             updated_at: new Date(),
@@ -690,6 +600,7 @@ export async function updateSchedule(
   }, true);
 }
 
+/** Xóa lịch chụp độc lập và kích hoạt xóa thư mục Drive, dòng Google Sheet tương ứng. */
 export async function deleteSchedule(currentActor: SqlActor, scheduleId: string) {
   const deleted = await transaction(async (unit) => {
     const user = await lockActor(unit, currentActor, [1, 7]),
@@ -697,10 +608,10 @@ export async function deleteSchedule(currentActor: SqlActor, scheduleId: string)
     if (row.order_id)
       throw new SqlProblem(409, 'Lịch liên kết với đơn không được xóa qua đường dẫn cũ.');
     const dto = await scheduleDto(unit, row);
-    await unit.execute('DELETE FROM costume_reservations WHERE schedule_id=?', [row.id]);
-    await unit.execute('DELETE FROM schedule_costumes WHERE schedule_id=?', [row.id]);
-    await unit.execute('DELETE FROM schedule_crew WHERE schedule_id=?', [row.id]);
-    await unit.execute('DELETE FROM schedules WHERE id=?', [row.id]);
+    await deleteAllScheduleCostumeReservations(unit, row.id);
+    await deleteScheduleCostumes(unit, row.id);
+    await deleteScheduleCrew(unit, row.id);
+    await deleteScheduleRow(unit, row.id);
     return dto;
   }, true);
   void deleteFolderAndRow({

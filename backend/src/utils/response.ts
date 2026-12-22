@@ -7,6 +7,7 @@ export interface PaginationMeta {
   [key: string]: unknown;
 }
 
+/** Trả về HTTP JSON response theo format chuẩn ({ success, message, data, pagination? }). */
 export const sendResponse = <T = unknown>(
   res: Response,
   statusCode: number,

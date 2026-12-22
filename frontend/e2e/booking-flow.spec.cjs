@@ -42,6 +42,9 @@ test('guest signs in before booking and continues through studio review', async 
   await page.goto('/register');
   await page.getByLabel('Họ tên').fill(client.name);
   await page.getByLabel('Tên đăng nhập').fill(client.username);
+  await page
+    .getByLabel('Email nhận thông báo', { exact: true })
+    .fill(`${client.username}@example.test`);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(client.password);
   await page.getByLabel('Nhập lại mật khẩu').fill(client.password);
   await page.getByRole('button', { name: 'Đăng ký' }).click();
