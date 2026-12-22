@@ -1,7 +1,7 @@
 import { studioDay } from '../services/conceptCalendar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { DepositCheckout } from '../components/customer/DepositCheckout';
 import {
   conceptBookingPath,
@@ -371,14 +371,98 @@ export default function ConceptOrderPage() {
     );
   }
 
-  const shootDetails = (
-    <section className={customer ? 'customer-order-surface' : 'concept-card'}>
-      <h2 className={customer ? 'customer-section-title' : undefined}>Buổi chụp</h2>
-      {!customer && (
-        <p>
-          {order.contactName} · {order.phone} · {order.people} người
-        </p>
+  const wardrobeLabel =
+    (
+      {
+        pending: 'Chờ chuẩn bị',
+        prepared: 'Đã chuẩn bị',
+        returned: 'Đã thu hồi',
+      } as Record<string, string>
+    )[order.wardrobe] || '—';
+  const staffShootDetails = (
+    <section className="concept-card shoot-card" aria-labelledby="shoot-card-title">
+      <div className="shoot-card__head">
+        <h2 id="shoot-card-title">Buổi chụp</h2>
+        <span className="shoot-card__badge" data-state={order.wardrobe}>
+          Trang phục: {wardrobeLabel}
+        </span>
+      </div>
+      <dl className="shoot-card__facts">
+        <div>
+          <dt>Người liên hệ</dt>
+          <dd>{order.contactName || '—'}</dd>
+        </div>
+        <div>
+          <dt>Điện thoại</dt>
+          <dd>{order.phone ? <a href={`tel:${order.phone}`}>{order.phone}</a> : '—'}</dd>
+        </div>
+        <div>
+          <dt>Số người</dt>
+          <dd>{order.people} người</dd>
+        </div>
+      </dl>
+      <div className="shoot-card__block">
+        <h3>Yêu cầu của khách</h3>
+        <p className="shoot-card__brief">{order.brief || 'Chưa có yêu cầu riêng.'}</p>
+        {!!order.references.length && (
+          <ul className="shoot-card__links" aria-label="Ảnh mẫu tham khảo">
+            {order.references.map((url, i) => (
+              <li key={url}>
+                <a href={url} target="_blank" rel="noreferrer">
+                  Ảnh mẫu tham khảo{order.references.length > 1 ? ` ${i + 1}` : ''}
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {!!order.wardrobeMeasurements?.length && (
+        <div className="shoot-card__block" aria-label="Số đo chuẩn bị trang phục" role="group">
+          <h3>Số đo chuẩn bị trang phục</h3>
+          <div className="shoot-card__table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Người</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Chiều cao</th>
+                  <th scope="col">Cân nặng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.wardrobeMeasurements.map((row, i) => (
+                  <tr key={i}>
+                    <th scope="row">Người {i + 1}</th>
+                    <td>{row.size}</td>
+                    <td>{row.heightCm} cm</td>
+                    <td>{row.weightKg} kg</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
+      {!!order.costumes.length && (
+        <div className="shoot-card__block">
+          <h3>Trang phục đã chọn</h3>
+          <ul className="shoot-card__chips">
+            {order.costumes.map((c) => (
+              <li key={`${c.costumeId}:${c.size}`}>
+                {c.name} · size {c.size} × {c.quantity}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+  const shootDetails = !customer ? (
+    staffShootDetails
+  ) : (
+    <section className="customer-order-surface">
+      <h2 className="customer-section-title">Buổi chụp</h2>
       <p className="whitespace-pre-wrap break-words">{order.brief || 'Chưa có yêu cầu riêng.'}</p>
       {order.references.map((url) => (
         <p key={url}>
@@ -543,7 +627,7 @@ export default function ConceptOrderPage() {
                 : { title: terminal ? conceptStatus[order.status] : 'Theo dõi lịch chụp' }
           }
           events={events}
-          scheduleDetails={<div className="concept-workspace">{shootDetails}</div>}
+          scheduleDetails={<div className="admin-concept-page">{shootDetails}</div>}
           delivery={
             albumAvailable ? (
               <ConceptDeliveryWorkspace order={order} onOrderChange={() => void load()} />
