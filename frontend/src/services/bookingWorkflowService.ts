@@ -26,6 +26,7 @@ export type BookingWorkflowAction =
   | 'payment.record'
   | 'resources.confirm'
   | 'resources.costumes'
+  | 'costumes.shortage.resolve'
   | 'progress.update'
   | 'revision.request'
   | 'delivery.accept'
@@ -248,6 +249,24 @@ export interface BookingWorkflowDto {
       }>;
     };
     allowedCostumes: AllowedWorkflowCostume[];
+    costumeAllocationPlan?: null | {
+      shootDate: string | null;
+      totalNeeded: number;
+      totalAllocated: number;
+      totalShortage: number;
+      shortageResolved: boolean;
+      shortageResolvedAt?: string;
+      items: Array<{
+        costumeId: string;
+        costumeName: string;
+        typeName: string;
+        size: string;
+        needed: number;
+        available: number;
+        allocated: number;
+        shortage: number;
+      }>;
+    };
     members: WorkflowMember[];
     progress: null | {
       status: 'not_started' | 'shooting' | 'editing' | 'delivered';

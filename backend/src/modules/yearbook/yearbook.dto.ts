@@ -21,6 +21,7 @@ import {
   yearbookRoster,
   type YearbookRow,
 } from './yearbook.repository';
+import { computeYearbookCostumePlan } from './yearbookCostumePlan';
 
 /** Trả về thông tin hướng dẫn chuyển khoản ngân hàng từ biến môi trường. */
 export function paymentInstructions() {
@@ -291,6 +292,9 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
         ({ sqlId: _sql, requestFingerprint: _fingerprint, ...member }: any) => member,
       ),
       allowedCostumes: monetary ? await allowedYearbookCostumes(unit, row) : [],
+      costumeAllocationPlan: access.operator
+        ? (await computeYearbookCostumePlan(unit, row, members, schedule, events))?.dto || null
+        : null,
       progress: row.workflow_created_at
         ? {
             status: row.progress_status || 'not_started',

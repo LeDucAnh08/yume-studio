@@ -28,6 +28,7 @@ import {
   yearbookQuote,
   type YearbookRow,
 } from './yearbook.repository';
+import { autoAllocatePackageCostumes } from './yearbookCostumePlan';
 import { enqueueOrderStateEmail } from '../notifications/email.service';
 
 export { saveYearbookCrew };
@@ -247,6 +248,9 @@ export async function updateYearbookSchedule(
   });
   row.lifecycle = 'confirmed';
   if (row.package_reservation_status) row.package_reservation_status = 'confirmed';
+  if (!costumes.length) {
+    await autoAllocatePackageCostumes(unit, row, user);
+  }
   await yearbookEvent(
     unit,
     row,

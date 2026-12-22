@@ -818,13 +818,6 @@ export default function BookingWorkflowDetailPage({
       current.map((member, row) => (row === index ? { ...member, ...patch } : member)),
     );
   };
-  const setMemberCostumeSize = (index: number, costumeId: string, size: string) => {
-    const member = memberDraft[index];
-    if (!member) return;
-    const costumeSizes = member.costumeSizes.filter((item) => item.costumeId !== costumeId);
-    if (size) costumeSizes.push({ costumeId, size });
-    updateMember(index, { costumeSizes });
-  };
   const updateAllocation = (index: number, patch: Partial<AllocationInput>) => {
     setAllocationRows((current) =>
       current.map((row, rowIndex) =>
@@ -2064,6 +2057,128 @@ export default function BookingWorkflowDetailPage({
                   : 'Chưa giữ lịch'}
             </span>
           </div>
+          {!customer && workflow.costumeAllocationPlan && (
+            <div className="space-y-3 rounded-xl border bg-background p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">Phân bổ trang phục tự động theo gói chụp</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Tổng cần: <strong>{workflow.costumeAllocationPlan.totalNeeded}</strong> bộ · Tự
+                    phân bổ từ kho:{' '}
+                    <strong>{workflow.costumeAllocationPlan.totalAllocated}</strong> bộ · Thiếu:{' '}
+                    <strong
+                      className={
+                        workflow.costumeAllocationPlan.totalShortage > 0 &&
+                        !workflow.costumeAllocationPlan.shortageResolved
+                          ? 'text-destructive'
+                          : 'text-emerald-700'
+                      }
+                    >
+                      {workflow.costumeAllocationPlan.totalShortage}
+                    </strong>{' '}
+                    bộ
+                  </p>
+                </div>
+                {workflow.costumeAllocationPlan.totalShortage === 0 && (
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
+                    Kho đủ trang phục
+                  </span>
+                )}
+              </div>
+
+              {workflow.costumeAllocationPlan.totalShortage > 0 &&
+                !workflow.costumeAllocationPlan.shortageResolved && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        Cảnh báo thiếu {workflow.costumeAllocationPlan.totalShortage} bộ trang phục
+                        trong kho
+                      </p>
+                      <p className="text-xs text-amber-900">
+                        Tồn kho hiện không đủ cho danh sách thành viên lớp. Admin vui lòng thuê
+                        ngoài các mẫu/size thiếu bên dưới, sau đó bấm xác nhận khi đã chuẩn bị xong.
+                      </p>
+                    </div>
+                    {isAdmin &&
+                      ['confirmed', 'shooting'].includes(workflow.lifecycle) && (
+                        <Button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void runAction('costumes.shortage.resolve', {})}
+                        >
+                          Đã chuẩn bị đồ thiếu
+                        </Button>
+                      )}
+                  </div>
+                )}
+
+              {workflow.costumeAllocationPlan.totalShortage > 0 &&
+                workflow.costumeAllocationPlan.shortageResolved && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
+                  >
+                    <strong>✓ Đã chuẩn bị đồ thiếu</strong> — Admin đã xác nhận chuẩn bị đủ{' '}
+                    {workflow.costumeAllocationPlan.totalShortage} bộ trang phục thuê ngoài
+                    {workflow.costumeAllocationPlan.shortageResolvedAt
+                      ? ` lúc ${formatDateTime(workflow.costumeAllocationPlan.shortageResolvedAt)}`
+                      : ''}
+                    .
+                  </div>
+                )}
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Trang phục</th>
+                      <th className="py-2 pr-3 font-medium">Loại</th>
+                      <th className="py-2 pr-3 font-medium">Size</th>
+                      <th className="py-2 pr-3 text-right font-medium">Cần</th>
+                      <th className="py-2 pr-3 text-right font-medium">Kho khả dụng</th>
+                      <th className="py-2 pr-3 text-right font-medium">Tự phân bổ</th>
+                      <th className="py-2 text-right font-medium">Thiếu (thuê ngoài)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workflow.costumeAllocationPlan.items.map((item) => (
+                      <tr
+                        key={`${item.costumeId}-${item.size}`}
+                        className="border-b last:border-b-0"
+                      >
+                        <td className="py-2 pr-3 font-medium">{item.costumeName}</td>
+                        <td className="py-2 pr-3 text-muted-foreground">{item.typeName || '—'}</td>
+                        <td className="py-2 pr-3">{item.size}</td>
+                        <td className="py-2 pr-3 text-right">{item.needed}</td>
+                        <td className="py-2 pr-3 text-right">{item.available}</td>
+                        <td className="py-2 pr-3 text-right">{item.allocated}</td>
+                        <td className="py-2 text-right font-semibold">
+                          {item.shortage > 0 ? (
+                            <span
+                              className={
+                                workflow.costumeAllocationPlan?.shortageResolved
+                                  ? 'text-emerald-700'
+                                  : 'text-destructive'
+                              }
+                            >
+                              {workflow.costumeAllocationPlan?.shortageResolved
+                                ? `${item.shortage} (đã chuẩn bị)`
+                                : `Thiếu ${item.shortage}`}
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700">Đủ</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {canEditMembers && (
             <div
               className={
@@ -2124,11 +2239,6 @@ export default function BookingWorkflowDetailPage({
                         <th scope="col">Cân nặng (kg)</th>
                         <th scope="col">Size quần</th>
                         <th scope="col">Size áo</th>
-                        {workflow.allowedCostumes.map((costume) => (
-                          <th scope="col" key={costume.costumeId}>
-                            Size · {costume.name}
-                          </th>
-                        ))}
                         <th scope="col">Thao tác</th>
                       </tr>
                     </thead>
@@ -2215,30 +2325,6 @@ export default function BookingWorkflowDetailPage({
                               }
                             />
                           </td>
-                          {workflow.allowedCostumes.map((costume) => (
-                            <td key={costume.costumeId}>
-                              <OrderSelect
-                                aria-label={`Size · ${costume.name} học sinh ${index + 1}`}
-                                className="min-h-11 w-full rounded-lg border bg-background px-3"
-                                value={
-                                  member.costumeSizes.find(
-                                    (item) => item.costumeId === costume.costumeId,
-                                  )?.size ?? ''
-                                }
-                                onChange={(event) =>
-                                  setMemberCostumeSize(index, costume.costumeId, event.target.value)
-                                }
-                              >
-                                <option value="">Chưa chọn</option>
-                                {costume.sizes.map((size) => (
-                                  <option key={size} value={size}>
-                                    {size}
-                                  </option>
-                                ))}
-                              </OrderSelect>
-                            </td>
-                          ))}
-
                           <td>
                             <Button
                               type="button"
@@ -2296,11 +2382,6 @@ export default function BookingWorkflowDetailPage({
                     <th scope="col">Size quần</th>
                     <th scope="col">Size áo</th>
                     {adminWorkspace && <th scope="col">Ghi chú</th>}
-                    {workflow.allowedCostumes.map((costume) => (
-                      <th scope="col" key={costume.costumeId}>
-                        Size · {costume.name}
-                      </th>
-                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -2323,12 +2404,6 @@ export default function BookingWorkflowDetailPage({
                       <td>{member.pantsSize || '—'}</td>
                       <td>{member.shirtSize || '—'}</td>
                       {adminWorkspace && <td>{member.notes || '—'}</td>}
-                      {workflow.allowedCostumes.map((costume) => (
-                        <td key={costume.costumeId}>
-                          {member.costumeSizes.find((size) => size.costumeId === costume.costumeId)
-                            ?.size || '—'}
-                        </td>
-                      ))}
                     </tr>
                   ))}
                 </tbody>
