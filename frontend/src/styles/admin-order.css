@@ -256,6 +256,55 @@
   font-size: 0.875rem;
 }
 
+.admin-order__class-info h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.admin-order__class-info .admin-order__facts dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-order__class-info .admin-order__facts a {
+  color: var(--order-accent);
+  text-decoration: none;
+}
+
+.admin-order__class-info .admin-order__facts a:hover,
+.admin-order__class-info .admin-order__facts a:focus-visible {
+  text-decoration: underline;
+}
+
+.admin-order__request {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid hsl(var(--border));
+  border-left: 3px solid var(--order-accent);
+  border-radius: 8px;
+  background: var(--order-tint);
+}
+
+.admin-order__request h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.admin-order__request p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
 .admin-order__side {
   padding: 0;
 }

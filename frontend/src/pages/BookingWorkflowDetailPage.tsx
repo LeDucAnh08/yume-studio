@@ -10,7 +10,15 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  GraduationCap,
+  MessageSquareText,
+  Package,
+  Phone,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { bookingDraftFromOrder, writeBookingDraft } from '../services/bookingDraft';
 import { toast } from 'react-toastify';
 import {
@@ -2976,24 +2984,53 @@ export default function BookingWorkflowDetailPage({
           events={timeline.filter((event) => !event.action.startsWith('payment'))}
           scheduleDetails={
             <>
-              <section className="admin-order__card space-y-3">
-                <h2>Thông tin lớp</h2>
-                <p>
-                  {booking.packageName} · {booking.members} thành viên
-                </p>
-                {booking.contactName && <p>Người liên hệ · {booking.contactName}</p>}
-                {booking.phone && (
-                  <p>
-                    Điện thoại · <a href={`tel:${booking.phone}`}>{booking.phone}</a>
-                  </p>
-                )}
+              <section className="admin-order__card admin-order__class-info">
+                <h2>
+                  <GraduationCap size={21} aria-hidden="true" /> Thông tin lớp
+                </h2>
+                <dl className="admin-order__facts">
+                  <div>
+                    <dt>
+                      <Package size={17} aria-hidden="true" /> Gói dịch vụ
+                    </dt>
+                    <dd>{booking.packageName}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <Users size={17} aria-hidden="true" /> Quy mô
+                    </dt>
+                    <dd>{booking.members} thành viên</dd>
+                  </div>
+                  {booking.contactName && (
+                    <div>
+                      <dt>
+                        <UserRound size={17} aria-hidden="true" /> Người liên hệ
+                      </dt>
+                      <dd>{booking.contactName}</dd>
+                    </div>
+                  )}
+                  {booking.phone && (
+                    <div>
+                      <dt>
+                        <Phone size={17} aria-hidden="true" /> Điện thoại
+                      </dt>
+                      <dd>
+                        <a href={`tel:${booking.phone}`}>{booking.phone}</a>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
                 {(booking.note || legacyBooking?.note) && (
-                  <div className="border-t pt-3">
-                    <h3 className="font-semibold">Yêu cầu của lớp</h3>
-                    <p className="whitespace-pre-wrap">{booking.note || legacyBooking?.note}</p>
+                  <div className="admin-order__request">
+                    <h3>
+                      <MessageSquareText size={17} aria-hidden="true" /> Yêu cầu của lớp
+                    </h3>
+                    <p>{booking.note || legacyBooking?.note}</p>
                   </div>
                 )}
-                {terminal && booking.cancellationReason && <p>{booking.cancellationReason}</p>}
+                {terminal && booking.cancellationReason && (
+                  <p className="admin-order__note">{booking.cancellationReason}</p>
+                )}
               </section>
               {photographerSchedule}
               {!!workflow.resources?.costumes.length && crewPanel}
