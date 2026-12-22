@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
+import { SqlProblem } from '../../mysql/database';
 import { sendResponse } from '../../utils/response';
 import {
   deleteCostume,
@@ -14,6 +15,7 @@ import {
   saveCostume,
   saveCostumeType,
   savePackage,
+  uploadConceptImage,
 } from './catalog.service';
 
 /** Lấy danh sách tất cả loại trang phục. */
@@ -85,4 +87,15 @@ export const getConceptsCatalog = (manage: boolean) =>
 export const postConceptCatalogItem = handle(async (req: SqlRequest, res: Response) => {
   await saveConceptCatalogItem(actor(req), req.params.kind, req.body, req.get('Idempotency-Key'));
   sendResponse(res, 200, true, 'Đã lưu.');
+});
+
+/** Tải ảnh concept từ máy tính lên và trả về URL công khai để lưu vào concept. */
+export const uploadConceptImageFile = handle(async (req: SqlRequest, res: Response) => {
+  if (!req.file) throw new SqlProblem(400, 'Vui lòng chọn tệp ảnh.');
+  const origin = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(
+    /\/+$/,
+    '',
+  );
+  const url = await uploadConceptImage(req.file, origin);
+  sendResponse(res, 201, true, 'Đã tải ảnh lên.', { url });
 });

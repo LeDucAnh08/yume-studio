@@ -35,7 +35,7 @@ export function text(value: unknown, max: number, required = true): string {
   return value.trim();
 }
 
-/** Kiểm tra URL ảnh concept (/images/concepts/*.webp hoặc HTTPS không kèm credentials, ném 400 nếu sai). */
+/** Kiểm tra URL ảnh concept (/images/concepts/*.webp, HTTPS không kèm credentials, hoặc ảnh tải lên local ngoài production; ném 400 nếu sai). */
 export function conceptImage(value: unknown): string {
   if (typeof value === 'string' && /^\/images\/concepts\/[a-z0-9][a-z0-9-]*\.webp$/.test(value))
     return value;
@@ -43,6 +43,16 @@ export function conceptImage(value: unknown): string {
   try {
     const url = new URL(raw);
     if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+    // Ảnh tải lên khi chạy local (http://localhost) chỉ được chấp nhận ngoài production.
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      /^\/api\/media\/concepts\/[a-f0-9-]{36}\.webp$/.test(url.pathname)
+    )
+      return url.href;
   } catch {}
   throw new SqlProblem(400, 'Dùng đường dẫn HTTPS hợp lệ.');
 }

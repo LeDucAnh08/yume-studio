@@ -22,7 +22,7 @@ import { saleProposalRoutes } from '../modules/sale/saleProposals.routes';
 import { paymentRoutes } from '../modules/payments/sepay.routes';
 import { backgroundRoutes, queuedAlbumRoutes } from '../modules/jobs/jobs.routes';
 import { sqlError } from './http';
-import { packageMediaDirectory } from '../modules/catalog/packageMedia';
+import { conceptMediaDirectory, packageMediaDirectory } from '../modules/catalog/packageMedia';
 import { printCatalogMediaDirectory } from '../modules/print/printStorage';
 import { sqlPrintCatalogRoutes } from '../modules/print/printCatalog.routes';
 import { sqlPrintOrderRoutes } from '../modules/print/printOrders.routes';
@@ -56,6 +56,15 @@ export function createSqlApp() {
   app.use(
     '/api/media/packages',
     express.static(packageMediaDirectory(), {
+      dotfiles: 'deny',
+      index: false,
+      maxAge: '1y',
+      immutable: true,
+    }),
+  );
+  app.use(
+    '/api/media/concepts',
+    express.static(conceptMediaDirectory(), {
       dotfiles: 'deny',
       index: false,
       maxAge: '1y',

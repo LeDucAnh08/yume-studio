@@ -308,6 +308,14 @@ export const conceptService = {
   catalog: (signal?: AbortSignal) =>
     guestApi.get<{ data: Catalog }>('/concepts', { signal }).then((r) => r.data.data),
   manage: () => api.get<{ data: ManagedCatalog }>('/concepts/manage').then((r) => r.data.data),
+  /** Tải ảnh concept từ máy tính; trả về URL công khai để lưu vào concept. */
+  uploadImage: (file: File) => {
+    const form = new FormData();
+    form.append('image', file, file.name);
+    return api
+      .post<{ data: { url: string } }>('/concepts/upload-image', form)
+      .then((r) => r.data.data.url);
+  },
   save: (kind: string, body: unknown, key: string) =>
     api.post(`/concepts/${kind}`, body, { headers: { 'Idempotency-Key': key } }),
   availability: (packageId: string, day: string, signal?: AbortSignal) =>

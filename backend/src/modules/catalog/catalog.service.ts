@@ -9,6 +9,7 @@ import {
 } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest } from '../../mysql/commands';
+import { storeConceptImage } from './packageMedia';
 import { readCostumeInput, type CostumeInventoryInput } from '../../utils/costumeInput';
 import { lockActor } from '../auth/auth.service';
 import {
@@ -555,4 +556,15 @@ export async function saveConceptCatalogItem(
       await replaceConceptCostumeTypes(unit, target, body.costumeTypes);
     }
   }, true);
+}
+
+/** Lưu ảnh concept tải từ máy và trả về đường dẫn công khai (ném 400 nếu ảnh không hợp lệ). */
+export async function uploadConceptImage(file: Express.Multer.File, origin: string) {
+  let id: string;
+  try {
+    id = await storeConceptImage(file.buffer);
+  } catch (error) {
+    throw new SqlProblem(400, error instanceof Error ? error.message : 'Ảnh không hợp lệ.');
+  }
+  return `${origin}/api/media/concepts/${id}`;
 }

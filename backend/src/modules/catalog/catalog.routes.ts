@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { sqlProtect } from '../auth/auth.service';
 import { roles } from '../../mysql/http';
 import {
@@ -14,7 +15,13 @@ import {
   saveCostumeItem,
   savePackageItem,
   saveType,
+  uploadConceptImageFile,
 } from './catalog.controller';
+
+const conceptImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+});
 
 /** Khởi tạo các Express Router cho danh mục loại trang phục, trang phục, gói kỷ yếu và concept kèm middleware phân quyền. */
 export function catalogRoutes() {
@@ -47,6 +54,12 @@ export function catalogRoutes() {
   concepts.use(sqlProtect);
   concepts.get('/', getConceptsCatalog(false));
   concepts.get('/manage', roles(1), getConceptsCatalog(true));
+  concepts.post(
+    '/upload-image',
+    roles(1),
+    conceptImageUpload.single('image'),
+    uploadConceptImageFile,
+  );
   concepts.post('/:kind', roles(1), postConceptCatalogItem);
 
   return { types, costumes, packages, concepts };
