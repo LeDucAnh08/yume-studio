@@ -147,7 +147,7 @@ describe('Drive album UI', () => {
     );
     expect(mocks.client).toHaveBeenCalledWith(false, 'album_public_id', 'guest-secret');
     expect(screen.getByText(/toàn bộ ảnh gốc qua Google Drive/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Thư mục' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Chọn thư mục ảnh' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Tải lại album' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Có yêu cầu (1)' }));
     expect(screen.queryByRole('button', { name: 'Xem IMG_002.jpg' })).not.toBeInTheDocument();
@@ -240,9 +240,11 @@ describe('Drive album UI', () => {
     expect(await screen.findByRole('img', { name: 'IMG_001.jpg' })).toBeVisible();
     expect(screen.getByRole('img', { name: 'IMG_002.jpg' })).toBeVisible();
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Thư mục' }), {
-      target: { value: 'classroom' },
-    });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Chọn thư mục ảnh' })).getByRole('button', {
+        name: 'Trong lớp',
+      }),
+    );
     expect(await screen.findByRole('img', { name: 'IMG_002.jpg' })).toBeVisible();
     expect(mocks.image).toHaveBeenCalledTimes(2);
   });
