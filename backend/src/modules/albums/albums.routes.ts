@@ -25,10 +25,9 @@ export function albumRoutes(service: AlbumService) {
   return router;
 }
 
-/** Khởi tạo router truy cập album chia sẻ công khai kèm middleware sqlProtect và rate limit. */
+/** Khởi tạo router truy cập album chia sẻ công khai (yearbook cho phép xem/tải ảnh không cần đăng nhập qua X-Album-Token). */
 export function sharedAlbumRoutes(service: AlbumService) {
   const router = Router({ mergeParams: true });
-  router.use(sqlProtect);
   router.use(
     createRateLimit({
       limit: service === 'yearbook' ? 3000 : 300,
@@ -36,8 +35,15 @@ export function sharedAlbumRoutes(service: AlbumService) {
       message: 'Quá nhiều yêu cầu album. Thử lại sau.',
     }),
   );
-  router.get('/', getPublicSharedAlbum(service));
-  router.get('/photos/:photoId', getPublicSharedAlbumPhoto(service));
-  router.post('/:operation', postSharedAlbumOperation(service));
+  if (service === 'yearbook') {
+    router.get('/', getPublicSharedAlbum(service));
+    router.get('/photos/:photoId', getPublicSharedAlbumPhoto(service));
+    router.post('/:operation', sqlProtect, postSharedAlbumOperation(service));
+  } else {
+    router.use(sqlProtect);
+    router.get('/', getPublicSharedAlbum(service));
+    router.get('/photos/:photoId', getPublicSharedAlbumPhoto(service));
+    router.post('/:operation', postSharedAlbumOperation(service));
+  }
   return router;
 }

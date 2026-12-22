@@ -193,13 +193,29 @@ export default function ConceptOrderPage() {
         : previewHours >= 24
           ? Math.ceil(order.snapshot.deposit / 2)
           : order.snapshot.deposit;
+  const isAdminStaff = !customer && !!user?.roles?.some((r) => r === 0 || r === 1);
+  const visiblePaymentRequests = order.paymentRequests.filter((p) => {
+    if ((depositOnly && p.kind !== 'deposit') || (order.isOwner && p.kind === 'deposit'))
+      return false;
+    const isInactive =
+      p.status === 'expired' ||
+      p.status === 'void' ||
+      (p.status === 'pending' && Date.parse(p.expiresAt) <= now);
+    if (isInactive) {
+      const hasNewerActiveOrPaid = order.paymentRequests.some(
+        (other) =>
+          other.id !== p.id &&
+          other.kind === p.kind &&
+          (other.status === 'paid' ||
+            (other.status === 'pending' && Date.parse(other.expiresAt) > now)),
+      );
+      if (hasNewerActiveOrPaid) return false;
+    }
+    return true;
+  });
   const paymentCards = (
     <div className="concept-payments">
-      {order.paymentRequests
-        .filter(
-          (p) => (!depositOnly || p.kind === 'deposit') && !(order.isOwner && p.kind === 'deposit'),
-        )
-        .map((p) => (
+      {visiblePaymentRequests.map((p) => (
           <article
             className={
               customer && !depositOnly
@@ -268,6 +284,17 @@ export default function ConceptOrderPage() {
                       }}
                     >
                       Giả lập thanh toán
+                    </Button>
+                  )}
+                  {isAdminStaff && p.kind !== 'deposit' && (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        void command('manual-payment', { paymentId: p.id, method: 'cash' })
+                      }
+                    >
+                      Ghi nhận thu tiền mặt
                     </Button>
                   )}
                 </>

@@ -52,20 +52,24 @@ const UsersPage = () => {
   const openCreate = () => {
     setEditing(null);
     setSelectedRoles([]);
-    reset({ isActive: true });
+    reset({ username: '', name: '', password: '', isActive: true });
     setModalOpen(true);
   };
 
   const openEdit = (u: User) => {
     setEditing(u);
     setSelectedRoles((u.roles ?? []).slice(0, 1).map((r) => (r === 0 ? 1 : r)));
-    reset({ username: u.username, name: u.name, isActive: u.isActive });
+    reset({ username: u.username, name: u.name ?? '', password: '', isActive: u.isActive });
     setModalOpen(true);
   };
 
   const onSubmit = async (data: FormValues) => {
     if (selectedRoles.length !== 1) {
       toast.error('Chọn đúng một vai trò cho tài khoản.');
+      return;
+    }
+    if (data.password && data.password.length < 8) {
+      toast.error('Mật khẩu phải có ít nhất 8 ký tự.');
       return;
     }
     const payload = {
@@ -91,8 +95,11 @@ const UsersPage = () => {
       }
       setModalOpen(false);
       dispatch(fetchUsers());
-    } catch {
-      toast.error('Có lỗi xảy ra, vui lòng thử lại.');
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          'Có lỗi xảy ra, vui lòng thử lại.',
+      );
     }
   };
 
@@ -227,6 +234,7 @@ const UsersPage = () => {
               id="password"
               type="password"
               autoComplete="new-password"
+              placeholder="Ít nhất 8 ký tự"
               {...register('password', { required: !editing })}
             />
           </FormField>

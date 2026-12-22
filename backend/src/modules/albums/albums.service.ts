@@ -48,6 +48,7 @@ import {
   findSelectionRoundByNumber,
   findSharedAlbumRow,
   findStagedAlbumPhotos,
+  findVisibleAlbumPhotos,
   hasAvailableDraftPhoto,
   hasOpenPaidRevisions,
   hasPaidBalancePaymentRequest,
@@ -158,7 +159,7 @@ async function sharedAccess(
   service: AlbumService,
   publicId: string,
   token: string,
-  _user: SqlActor,
+  _user?: SqlActor,
   write = false,
 ) {
   if (!/^[\w-]{24,64}$/.test(publicId) || !/^[\w-]{43}$/.test(token))
@@ -775,6 +776,9 @@ export async function executeAlbumCommand(
         throw new SqlProblem(403, 'Chưa thể chia sẻ.');
       a.token_hash = hash(token!);
       a.shared = true;
+      if (service === 'yearbook' && a.status === 'draft' && Number(a.delivery_version || 0) > 0) {
+        a.status = 'open';
+      }
       if (service === 'concept') {
         a.public_id = randomBytes(16).toString('hex');
         a.share_expires_at = new Date(Date.now() + 7 * 86400000);
@@ -943,6 +947,64 @@ export async function getAlbumForOrder(service: AlbumService, orderId: string, u
   });
 }
 
+type PreviewPhotoEntry = { drive: DriveImage; name: string };
+const PHOTO_PREVIEW_CACHE_TTL_MS = 30_000;
+const PHOTO_PREVIEW_CACHE_LIMIT = 30;
+const photoPreviewCache = new Map<
+  string,
+  { photos: Map<string, PreviewPhotoEntry>; expiresAt: number }
+>();
+const photoPreviewInFlight = new Map<string, Promise<Map<string, PreviewPhotoEntry>>>();
+
+function loadAlbumPreviewMap(
+  key: string,
+  service: AlbumService,
+  orderId: string,
+  user: SqlActor,
+): Promise<Map<string, PreviewPhotoEntry>> {
+  const now = Date.now();
+  const cached = photoPreviewCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return Promise.resolve(cached.photos);
+  }
+  const existing = photoPreviewInFlight.get(key);
+  if (existing) return existing;
+  const pending = readSql(async (unit) => {
+    const access = await albumAccess(unit, service, orderId, user);
+    const a = await findAlbumByOrderId(unit, access.orderId);
+    if (!a || (!access.staff && (a.status === 'draft' || !access.open)))
+      throw new SqlProblem(404, 'Album chưa mở.');
+    const rows = await findVisibleAlbumPhotos(unit, a.id, access.orderId, access.staff);
+    const availableRows = rows.filter((p) => Boolean(p.available));
+    const extMap = await unit.externalMany(
+      'album_photos',
+      availableRows.map((p) => String(p.id)),
+    );
+    const map = new Map<string, PreviewPhotoEntry>();
+    for (const p of availableRows) {
+      const meta = readJson<Record<string, any>>(p.drive_metadata, {});
+      const entry: PreviewPhotoEntry = {
+        drive: meta as DriveImage,
+        name: String(meta.name || ''),
+      };
+      const internal = String(p.id);
+      const external = extMap.get(internal) || internal;
+      map.set(internal, entry);
+      if (external !== internal) map.set(external, entry);
+    }
+    if (photoPreviewCache.size >= PHOTO_PREVIEW_CACHE_LIMIT) {
+      const oldest = photoPreviewCache.keys().next().value;
+      if (oldest !== undefined) photoPreviewCache.delete(oldest);
+    }
+    photoPreviewCache.set(key, { photos: map, expiresAt: Date.now() + PHOTO_PREVIEW_CACHE_TTL_MS });
+    return map;
+  }).finally(() => {
+    photoPreviewInFlight.delete(key);
+  });
+  photoPreviewInFlight.set(key, pending);
+  return pending;
+}
+
 /** Truy xuất thông tin ảnh trong album đơn hàng để xem hoặc tải xuống. */
 export async function getOrderAlbumPhoto(
   service: AlbumService,
@@ -951,6 +1013,12 @@ export async function getOrderAlbumPhoto(
   user: SqlActor,
   download: boolean,
 ) {
+  if (!download && !photoId.startsWith('local-') && process.env.NODE_ENV !== 'test') {
+    const cacheKey = `${user.sqlId}:${user.roles.join(',')}:${service}:${orderId}`;
+    const previewMap = await loadAlbumPreviewMap(cacheKey, service, orderId, user);
+    const hit = previewMap.get(photoId);
+    if (hit) return hit;
+  }
   return readSql(async (unit) => {
     const access = await albumAccess(unit, service, orderId, user);
     const a = await findAlbumByOrderId(unit, access.orderId);
@@ -1064,12 +1132,59 @@ export async function getSharedAlbum(
   service: AlbumService,
   publicId: string,
   token: string,
-  user: SqlActor,
+  user?: SqlActor,
 ) {
   return readSql(async (unit) => {
     const { a, access } = await sharedAccess(unit, service, publicId, token, user);
     return albumDto(unit, a, access, true);
   });
+}
+
+function loadSharedPreviewMap(
+  key: string,
+  service: AlbumService,
+  publicId: string,
+  token: string,
+  user?: SqlActor,
+): Promise<Map<string, PreviewPhotoEntry>> {
+  const now = Date.now();
+  const cached = photoPreviewCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return Promise.resolve(cached.photos);
+  }
+  const existing = photoPreviewInFlight.get(key);
+  if (existing) return existing;
+  const pending = readSql(async (unit) => {
+    const { a, access } = await sharedAccess(unit, service, publicId, token, user);
+    const rows = await findVisibleAlbumPhotos(unit, a.id, access.orderId, false);
+    const availableRows = rows.filter((p) => Boolean(p.available));
+    const extMap = await unit.externalMany(
+      'album_photos',
+      availableRows.map((p) => String(p.id)),
+    );
+    const map = new Map<string, PreviewPhotoEntry>();
+    for (const p of availableRows) {
+      const meta = readJson<Record<string, any>>(p.drive_metadata, {});
+      const entry: PreviewPhotoEntry = {
+        drive: meta as DriveImage,
+        name: String(meta.name || ''),
+      };
+      const internal = String(p.id);
+      const external = extMap.get(internal) || internal;
+      map.set(internal, entry);
+      if (external !== internal) map.set(external, entry);
+    }
+    if (photoPreviewCache.size >= PHOTO_PREVIEW_CACHE_LIMIT) {
+      const oldest = photoPreviewCache.keys().next().value;
+      if (oldest !== undefined) photoPreviewCache.delete(oldest);
+    }
+    photoPreviewCache.set(key, { photos: map, expiresAt: Date.now() + PHOTO_PREVIEW_CACHE_TTL_MS });
+    return map;
+  }).finally(() => {
+    photoPreviewInFlight.delete(key);
+  });
+  photoPreviewInFlight.set(key, pending);
+  return pending;
 }
 
 /** Truy xuất thông tin ảnh thuộc album chia sẻ công khai theo token hợp lệ. */
@@ -1078,12 +1193,18 @@ export async function getSharedAlbumPhoto(
   publicId: string,
   token: string,
   photoId: string,
-  user: SqlActor,
+  user: SqlActor | undefined,
   downloadFlag: boolean,
   hasDownloadQuery: boolean,
 ) {
   if (service === 'concept' && hasDownloadQuery)
     throw new SqlProblem(403, 'Link chia sẻ chỉ cho xem.');
+  if (!downloadFlag && !photoId.startsWith('local-') && process.env.NODE_ENV !== 'test') {
+    const cacheKey = `shared:${service}:${publicId}:${hash(token)}`;
+    const previewMap = await loadSharedPreviewMap(cacheKey, service, publicId, token, user);
+    const hit = previewMap.get(photoId);
+    if (hit) return hit;
+  }
   return readSql(async (unit) => {
     const { a, access } = await sharedAccess(unit, service, publicId, token, user);
     return photoFor(unit, a, access, photoId, downloadFlag, true);

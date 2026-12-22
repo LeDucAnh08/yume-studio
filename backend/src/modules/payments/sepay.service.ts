@@ -13,6 +13,7 @@ import type { SqlActor } from '../../mysql/http';
 import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { conceptEvent } from '../conceptOrders/conceptOrders.dto';
+import { autoPublishDraftConceptAlbum } from '../conceptOrders/conceptOrders.repository';
 import {
   confirmConceptOrder,
   loadConceptOrder,
@@ -358,6 +359,7 @@ async function applyReceipt(unit: SqlUnit, receipt: any) {
   const complete = integer(received!.amount) + integer(receipt.amount) === integer(request.amount);
   if (concept) {
     if (complete && request.kind === 'deposit') await confirmConceptOrder(unit, concept);
+    if (complete && request.kind === 'balance') await autoPublishDraftConceptAlbum(unit, orderId);
     if (complete && request.kind === 'extra') await requeueAwaitingExtraAlbum(unit, orderId);
     if (complete && request.kind === 'revision')
       await markRevisionRequestPaid(unit, orderId, request.id);

@@ -83,31 +83,46 @@ export function yearbookStageSql(y = 'y', s = 's') {
 /** Map danh sách ảnh trong một lần bàn giao (local hoặc Drive) sang DTO trả về client. */
 export async function photoList(unit: SqlUnit, deliveryId: string, orderId: string) {
   const rows = await findYearbookDeliveryItems(unit, deliveryId);
-  return Promise.all(
-    rows.map(async (item) => {
-      if (item.uploaded_file_id)
-        return {
-          id: await unit.external('uploaded_delivery_files', item.uploaded_file_id),
-          source: 'local',
-          name: item.name,
-          width: item.width,
-          height: item.height,
-          ...(item.original_photo_id
-            ? { originalPhotoId: await unit.external('album_photos', item.original_photo_id) }
-            : {}),
-        };
-      const drive = readJson<Record<string, any>>(item.drive_metadata, {});
+  if (!rows.length) return [];
+  const orderPublicId = await unit.external('orders', orderId, 'bookings');
+  const uploadedIds = rows.filter((i) => i.uploaded_file_id).map((i) => i.uploaded_file_id);
+  const albumPhotoIds = rows
+    .flatMap((i) => [i.original_photo_id, i.album_photo_id])
+    .filter(Boolean);
+  const [uploadedMap, albumPhotoMap] = await Promise.all([
+    unit.externalMany('uploaded_delivery_files', uploadedIds),
+    unit.externalMany('album_photos', albumPhotoIds),
+  ]);
+  return rows.map((item) => {
+    if (item.uploaded_file_id) {
+      const id = uploadedMap.get(String(item.uploaded_file_id)) || String(item.uploaded_file_id);
       return {
-        id: await unit.external('album_photos', item.album_photo_id),
-        source: 'drive',
-        name: drive.name || '',
-        width: drive.width,
-        height: drive.height,
-        version: item.photo_version,
-        photoUrl: `/api/bookings/${await unit.external('orders', orderId, 'bookings')}/album/photos/${await unit.external('album_photos', item.album_photo_id)}`,
+        id,
+        source: 'local',
+        name: item.name,
+        width: item.width,
+        height: item.height,
+        ...(item.original_photo_id
+          ? {
+              originalPhotoId:
+                albumPhotoMap.get(String(item.original_photo_id)) ||
+                String(item.original_photo_id),
+            }
+          : {}),
       };
-    }),
-  );
+    }
+    const drive = readJson<Record<string, any>>(item.drive_metadata, {});
+    const photoId = albumPhotoMap.get(String(item.album_photo_id)) || String(item.album_photo_id);
+    return {
+      id: photoId,
+      source: 'drive',
+      name: drive.name || '',
+      width: drive.width,
+      height: drive.height,
+      version: item.photo_version,
+      photoUrl: `/api/bookings/${orderPublicId}/album/photos/${photoId}`,
+    };
+  });
 }
 
 /** Tổng hợp dữ liệu booking và workflow kỷ yếu thành DTO chi tiết theo quyền người dùng. */
