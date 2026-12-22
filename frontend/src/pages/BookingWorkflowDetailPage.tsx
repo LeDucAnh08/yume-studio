@@ -55,6 +55,8 @@ import {
   createWorkflowRequestId,
 } from '../services/bookingWorkflowService';
 import { AdminYearbookOrder } from '../components/AdminYearbookOrder';
+import { OrderDeadlineBanner } from '../components/OrderDeadlineBanner';
+import { getYearbookDeadline } from '../utils/orderDeadline';
 import { PhotographerOrder } from '../components/PhotographerOrder';
 import { PhotographerDeliveryWorkspace } from '../components/PhotographerDeliveryWorkspace';
 import { isPersonalPhotographer } from '../utils/staffRole';
@@ -3149,6 +3151,16 @@ export default function BookingWorkflowDetailPage({
     );
   }
 
+  const yearbookDeadline = getYearbookDeadline(
+    workflow.lifecycle,
+    workflow.resources?.scheduleDetails?.shootDate ??
+      workflow.shootWindow?.startAt ??
+      workflow.quote?.proposedSchedule?.shootDate ??
+      booking.startAt,
+    workflow.quote?.delivery?.targetDate,
+    now,
+  );
+
   if (customer && isClient) {
     const schedule = workflow.resources?.scheduleDetails;
     return (
@@ -3166,7 +3178,12 @@ export default function BookingWorkflowDetailPage({
         backState={backState}
         busy={busy !== ''}
         onReload={() => void load()}
-        progress={<BookingOrderProgress record={record!} />}
+        progress={
+          <>
+            <OrderDeadlineBanner deadline={yearbookDeadline} />
+            <BookingOrderProgress record={record!} />
+          </>
+        }
         facts={[
           {
             label: schedule
@@ -3310,7 +3327,9 @@ export default function BookingWorkflowDetailPage({
       )}
 
       {adminWorkspace ? (
-        <AdminYearbookOrder
+        <>
+          <OrderDeadlineBanner deadline={yearbookDeadline} />
+          <AdminYearbookOrder
           record={record}
           tab={adminTab.orderId === booking._id ? adminTab.value : 'overview'}
           onTabChange={(value) => setAdminTab({ orderId: booking._id, value })}
@@ -3348,6 +3367,7 @@ export default function BookingWorkflowDetailPage({
             history: historyPanel,
           }}
         />
+        </>
       ) : (
         <>
           <header

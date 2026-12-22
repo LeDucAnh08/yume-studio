@@ -3,6 +3,7 @@ import { Menu } from 'lucide-react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Breadcrumbs from './Breadcrumbs';
+import { AdminNotificationsBell } from './AdminNotificationsBell';
 import { Logo } from '../atoms';
 
 const Layout = () => {
@@ -36,7 +37,12 @@ const Layout = () => {
       </div>
 
       <main id="staff-main-content" className="staff-main" tabIndex={-1}>
-        <Breadcrumbs />
+        <div className="mb-2 flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <Breadcrumbs />
+          </div>
+          <AdminNotificationsBell />
+        </div>
         <Outlet />
       </main>
     </div>

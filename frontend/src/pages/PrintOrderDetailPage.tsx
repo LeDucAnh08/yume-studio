@@ -12,6 +12,8 @@ import { OrderButton } from '@/components/customer/CustomerOrderControls';
 import { printApiError, printService, type PrintOrderDto } from '@/services/printService';
 import { paymentService } from '@/services/paymentService';
 import { vietnamDisplayDate } from '@/utils/vietnamCalendarDate';
+import { OrderDeadlineBanner } from '@/components/OrderDeadlineBanner';
+import { getPrintDeadline } from '@/utils/orderDeadline';
 
 const money = (value: number) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const paymentStateLabels = {
@@ -151,10 +153,17 @@ export default function PrintOrderDetailPage() {
   const activePaymentOpen =
     order.activePayment?.status === 'pending' &&
     Date.parse(order.activePayment.expiresAt || '') > now;
+  const deadline = getPrintDeadline(
+    order.status,
+    order.shipping?.estimatedDeliveryAt,
+    order.confirmedAt,
+    order.createdAt,
+    now,
+  );
   return (
     <CustomerOrderProfile
       title="Hồ sơ đơn in ảnh"
-      status={order.statusLabel}
+      status={deadline ? `${order.statusLabel} · ${deadline.badge}` : order.statusLabel}
       subtitle={`${sourceLabel} · ${order.items.length} ảnh · ${order.pricing.totalCopies} bản in`}
       backTo={backTo}
       busy={cancelling || simulating}
@@ -162,7 +171,12 @@ export default function PrintOrderDetailPage() {
         setError('');
         void load().catch((err) => setError(printApiError(err, 'Không tải được đơn in.')));
       }}
-      progress={<PrintOrderProgress order={order} />}
+      progress={
+        <>
+          <OrderDeadlineBanner deadline={deadline} />
+          <PrintOrderProgress order={order} />
+        </>
+      }
       facts={[
         {
           label: 'Ngày đặt',
