@@ -91,7 +91,10 @@ function PageTitleManager() {
 function SessionAccessGuard({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const path = pathname.replace(/\/+$/, '') || '/';
-  if (['/', '/portfolio', '/login', '/register', '/staff/login', '/staff-register'].includes(path))
+  if (
+    ['/', '/portfolio', '/login', '/register', '/staff/login', '/staff-register'].includes(path) ||
+    /^\/albums\/[^/]+$/.test(path)
+  )
     return <>{children}</>;
   return <ProtectedRoute>{children}</ProtectedRoute>;
 }

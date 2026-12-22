@@ -32,10 +32,14 @@ export async function drivePhotoDto(
   p: Record<string, any>,
   service: AlbumService,
   guest = false,
+  externalIds?: Map<string, string>,
 ) {
   const drive = readJson<Record<string, any>>(p.drive_metadata, {});
+  const id = externalIds
+    ? externalIds.get(String(p.id)) || String(p.id)
+    : await externalAlbumPhotoId(unit, p.id);
   return {
-    id: await externalAlbumPhotoId(unit, p.id),
+    id,
     source: 'drive',
     name: drive.name,
     driveId: p.drive_id,
@@ -132,6 +136,10 @@ export async function albumDto(
     })),
   );
   const revisions = service === 'concept' ? await revisionDtos(unit, access.orderId) : [];
+  const photoExternalIds = await unit.externalMany(
+    'album_photos',
+    photos.map((p) => p.id),
+  );
   const common = {
     publicId: a.public_id,
     title: a.title,
@@ -139,7 +147,9 @@ export async function albumDto(
     version: a.version,
     limit: a.selection_limit || 0,
     coverId: a.cover_drive_id,
-    photos: await Promise.all(photos.map((p) => drivePhotoDto(unit, p, service, guest))),
+    photos: await Promise.all(
+      photos.map((p) => drivePhotoDto(unit, p, service, guest, photoExternalIds)),
+    ),
     ...(replacements.length ? { replacements } : {}),
   };
   if (service === 'yearbook')

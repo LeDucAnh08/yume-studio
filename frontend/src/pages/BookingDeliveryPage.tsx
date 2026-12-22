@@ -87,19 +87,28 @@ export default function BookingDeliveryPage() {
           setRecordIdentity(identity);
           setSelectedVersion(requestedVersion);
           const progress = value.workflow.progress;
-          const openPhotoAlbum =
-            requestedTab === 'selection' ||
-            (customer &&
+          if (customer) {
+            // Khách không còn thấy tab; trước khi bàn giao, hoặc khi bản chỉnh nằm ở đúng ô ảnh gốc,
+            // vẫn mở album ảnh gốc để gửi/xem yêu cầu chỉnh sửa.
+            const replacesOriginals =
               !requestedTab &&
               !requestedVersion &&
-              progress?.photos?.some((photo) => photo.originalPhotoId));
-          setPhotoSection(
-            openPhotoAlbum
-              ? 'selection'
-              : requestedTab === 'delivery' || progress?.deliveryVersion
-                ? 'delivery'
-                : 'selection',
-          );
+              progress?.photos?.some((photo) => photo.originalPhotoId);
+            setPhotoSection(
+              requestedTab === 'selection' || replacesOriginals || !progress?.deliveryVersion
+                ? 'selection'
+                : 'delivery',
+            );
+          } else {
+            const openPhotoAlbum = requestedTab === 'selection';
+            setPhotoSection(
+              openPhotoAlbum
+                ? 'selection'
+                : requestedTab === 'delivery' || progress?.deliveryVersion
+                  ? 'delivery'
+                  : 'selection',
+            );
+          }
           setHasDrive(null);
         }
       })
@@ -303,32 +312,30 @@ export default function BookingDeliveryPage() {
               </div>
             )}
           </header>
-          <div
-            className={`delivery-page__tabs${customer ? ' delivery-page__tabs--customer' : ''}`}
-            role="tablist"
-            aria-label="Các phần album"
-          >
-            <button
-              id="delivery-selection-tab"
-              type="button"
-              role="tab"
-              aria-selected={photoSection === 'selection'}
-              aria-controls="delivery-content"
-              onClick={() => setPhotoSection('selection')}
-            >
-              {customer ? (hasReplacements ? 'Album ảnh' : 'Ảnh gốc') : 'Ảnh chọn'}
-            </button>
-            <button
-              id="delivery-edited-tab"
-              type="button"
-              role="tab"
-              aria-selected={photoSection === 'delivery'}
-              aria-controls="delivery-content"
-              onClick={() => setPhotoSection('delivery')}
-            >
-              Ảnh đã chỉnh
-            </button>
-          </div>
+          {!customer && (
+            <div className="delivery-page__tabs" role="tablist" aria-label="Các phần album">
+              <button
+                id="delivery-selection-tab"
+                type="button"
+                role="tab"
+                aria-selected={photoSection === 'selection'}
+                aria-controls="delivery-content"
+                onClick={() => setPhotoSection('selection')}
+              >
+                Ảnh chọn
+              </button>
+              <button
+                id="delivery-edited-tab"
+                type="button"
+                role="tab"
+                aria-selected={photoSection === 'delivery'}
+                aria-controls="delivery-content"
+                onClick={() => setPhotoSection('delivery')}
+              >
+                Ảnh đã chỉnh
+              </button>
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

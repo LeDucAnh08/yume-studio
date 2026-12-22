@@ -32,6 +32,7 @@ import { BookingCostumeDetails } from '../components/customer/BookingCostumeDeta
 import '../styles/customer-orders.css';
 import { useAuth } from '../context/AuthContext';
 import { bookingService, type Booking } from '../services/bookingService';
+import { albumClient, albumError } from '../services/bookingAlbumService';
 import {
   bookingWorkflowService,
   bookingOrderStatusLabel,
@@ -312,7 +313,41 @@ export default function BookingWorkflowDetailPage({
   const [memberError, setMemberError] = useState('');
   const [allocationRows, setAllocationRows] = useState<AllocationInput[]>([]);
   const [selectedPhotographerIds, setSelectedPhotographerIds] = useState<string[]>([]);
+  const [classShareUrl, setClassShareUrl] = useState('');
+  const [sharingAlbum, setSharingAlbum] = useState(false);
   const mutationKeys = useRef(new Map<string, string>());
+
+  const handleCreateClassShareLink = async () => {
+    if (!id || sharingAlbum) return;
+    setSharingAlbum(true);
+    try {
+      const client = albumClient(true, id);
+      const currentAlbum = await client.get();
+      if (!currentAlbum) {
+        toast.error('Chưa có album ảnh cho lớp này. Vào "Xem ảnh bàn giao" để tạo album trước.');
+        return;
+      }
+      const key =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const res = await client.command('share', { expectedVersion: currentAlbum.version }, key);
+      if ('publicId' in res && res.token) {
+        const url = `${window.location.origin}/albums/${res.publicId}#access=${res.token}`;
+        setClassShareUrl(url);
+        try {
+          await navigator.clipboard.writeText(url);
+          toast.success('Đã tạo và sao chép link xem ảnh bàn giao cho cả lớp.');
+        } catch {
+          toast.success('Đã tạo link xem ảnh bàn giao cho cả lớp.');
+        }
+      }
+    } catch (err) {
+      toast.error(albumError(err));
+    } finally {
+      setSharingAlbum(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!id) {
@@ -2592,13 +2627,51 @@ export default function BookingWorkflowDetailPage({
             )}
           </div>
           <div className="space-y-2">
-            {!customer && (
-              <Button asChild>
-                <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {!customer && (
+                <Button asChild>
+                  <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
+                </Button>
+              )}
+              {isAdmin && workflow.progress.deliveryVersion > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={sharingAlbum}
+                  onClick={() => void handleCreateClassShareLink()}
+                >
+                  {sharingAlbum ? 'Đang tạo link…' : 'Tạo link xem ảnh cho cả lớp'}
+                </Button>
+              )}
+            </div>
+            {isAdmin && classShareUrl && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Link xem ảnh bàn giao cho cả lớp (không cần đăng nhập)
+                  </p>
+                  <Input readOnly value={classShareUrl} className="text-xs" />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(classShareUrl);
+                      toast.success('Đã sao chép link xem ảnh.');
+                    } catch {
+                      toast.info('Vui lòng chọn và sao chép link trong ô bên cạnh.');
+                    }
+                  }}
+                >
+                  Sao chép link
+                </Button>
+              </div>
             )}
             <p className="text-sm text-muted-foreground">
-              Chọn ảnh, xem ảnh đã chỉnh và theo dõi phản hồi trong cùng một màn.
+              {customer
+                ? 'Xem ảnh đã chỉnh, tải ảnh và gửi phản hồi cho toàn bộ album.'
+                : 'Xem ảnh bàn giao, tạo link chia sẻ cho cả lớp và theo dõi phản hồi.'}
             </p>
           </div>
           {workflow.progress.deliveredAt && (

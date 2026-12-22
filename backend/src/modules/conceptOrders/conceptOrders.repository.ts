@@ -468,6 +468,14 @@ export async function requeueAwaitingExtraAlbum(unit: SqlUnit, orderId: string) 
   );
 }
 
+/** Tự động mở album concept đang ở trạng thái nháp (đã có ảnh gốc) sang trạng thái chọn ảnh khi khách thanh toán đủ phần còn lại. */
+export async function autoPublishDraftConceptAlbum(unit: SqlUnit, orderId: string) {
+  await unit.execute(
+    "UPDATE albums a SET a.status='selecting',a.finalized_at=NULL,a.version=a.version+1,a.updated_at=? WHERE a.order_id=? AND a.service_type='concept' AND a.status='draft' AND EXISTS (SELECT 1 FROM album_photos p WHERE p.album_id=a.id AND p.version=0 AND p.available=1)",
+    [new Date(), orderId],
+  );
+}
+
 /** Đánh dấu yêu cầu chỉnh sửa đã được thanh toán theo mã yêu cầu thu tiền. */
 export async function markRevisionRequestPaidByPayment(
   unit: SqlUnit,

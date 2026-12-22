@@ -82,7 +82,7 @@ export const getPublicSharedAlbum = (service: AlbumService) =>
       service,
       req.params.publicId,
       req.get('X-Album-Token') || '',
-      actor(req),
+      req.actor,
     );
     res
       .set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
@@ -97,7 +97,7 @@ export const getPublicSharedAlbumPhoto = (service: AlbumService) =>
       req.params.publicId,
       req.get('X-Album-Token') || '',
       req.params.photoId,
-      actor(req),
+      req.actor,
       req.query.download === 'true',
       req.query.download !== undefined,
     );

@@ -33,6 +33,7 @@ import {
   ownerConcept,
 } from './conceptOrders.dto';
 import {
+  autoPublishDraftConceptAlbum,
   countActivePendingConceptOrders,
   countConceptOrders,
   findActiveConceptCalendarHoldOrderIds,
@@ -868,6 +869,47 @@ export async function conceptCommandSql(
           await updateRevisionPaymentRequestId(unit, order._sqlId, id, next.id);
         break;
       }
+      case 'manual-payment': {
+        assert(adminConcept(by), 'Chỉ quản trị viên được ghi nhận thanh toán thủ công.', 403);
+        assert(!['cancelled', 'expired'].includes(order.status), 'Đơn không còn hiệu lực.');
+        const requestId = await unit.resolve('payment_requests', body.paymentId),
+          request = await lockPaymentRequestWithReceived(unit, requestId, order._sqlId);
+        assert(
+          request && request.kind !== 'deposit' && request.status === 'pending',
+          'Chỉ ghi nhận thu thủ công cho khoản thu còn hiệu lực sau bước đặt cọc.',
+        );
+        const remaining = integer(request.amount) - integer(request.received);
+        assert(remaining > 0, 'Khoản thu này đã được thanh toán đủ.');
+        const amount =
+          body.amount !== undefined && body.amount !== ''
+            ? integer(body.amount, 'Số tiền', 1, remaining)
+            : remaining;
+        const method =
+          body.method === 'bank_transfer' || body.method === 'other' ? body.method : 'cash';
+        await postPayment(unit, {
+          orderId: order._sqlId,
+          kind: request.kind,
+          amount,
+          method,
+          source: 'manual',
+          recordedBy: by.sqlId,
+          requestId,
+          receivedAt: now,
+        });
+        if (integer(request.received) + amount === integer(request.amount)) {
+          if (request.kind === 'balance') await autoPublishDraftConceptAlbum(unit, order._sqlId);
+          if (request.kind === 'extra') await requeueAwaitingExtraAlbum(unit, order._sqlId);
+          if (request.kind === 'revision')
+            await markRevisionRequestPaidByPayment(unit, order._sqlId, requestId);
+        }
+        conceptEvent(
+          order,
+          operation,
+          `Ghi nhận thu ${method === 'cash' ? 'tiền mặt' : 'thủ công'} ${amount.toLocaleString('vi-VN')} đ.`,
+          by,
+        );
+        break;
+      }
       case 'reconcile': {
         assert(adminConcept(by), 'Chỉ quản trị viên đối soát.', 403);
         const id = await unit.resolve('sepay_receipts', body.receiptId, ['sepayreceipts']),
@@ -931,6 +973,7 @@ export async function conceptCommandSql(
             receivedAt: receipt.transaction_at,
           });
           if (integer(request.received) + integer(receipt.amount) === integer(request.amount)) {
+            if (request.kind === 'balance') await autoPublishDraftConceptAlbum(unit, order._sqlId);
             if (request.kind === 'extra') await requeueAwaitingExtraAlbum(unit, order._sqlId);
             if (request.kind === 'revision')
               await markRevisionRequestPaidByPayment(unit, order._sqlId, requestId);
@@ -985,14 +1028,16 @@ export async function conceptCommandSql(
     }
     if (['cancelled', 'expired'].includes(order.status))
       await voidPendingPaymentRequests(unit, order._sqlId);
-    conceptEvent(
-      order,
-      operation,
-      operation === 'shot'
-        ? 'Buổi chụp hoàn tất; mời thanh toán phần còn lại.'
-        : 'Đã cập nhật hồ sơ đơn.',
-      by,
-    );
+    if (operation !== 'manual-payment') {
+      conceptEvent(
+        order,
+        operation,
+        operation === 'shot'
+          ? 'Buổi chụp hoàn tất; mời thanh toán phần còn lại.'
+          : 'Đã cập nhật hồ sơ đơn.',
+        by,
+      );
+    }
     await saveConceptOrder(unit, order);
     return conceptOrderDto(unit, await loadConceptOrder(unit, order._sqlId, by), by);
   }, true);

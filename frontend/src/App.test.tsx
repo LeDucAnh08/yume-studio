@@ -125,7 +125,6 @@ describe('Public discovery and customer workspace', () => {
     '/feedback/class-1',
     '/form/class-1?access=link',
     '/member-intake/token-1',
-    '/albums/album-1#access=share',
     '/concept-albums/album-1#access=share',
     '/concept-booking',
     '/concept-booking/packages/package-1/book/costumes',
@@ -134,6 +133,11 @@ describe('Public discovery and customer workspace', () => {
     expect(window.location.pathname).toBe('/login');
     expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
     expect(screen.getByTestId('return-to')).toHaveTextContent(path);
+  });
+  it('keeps the class share album link (/albums/:id) reachable without a session', () => {
+    open('/albums/album-1#access=share');
+    expect(window.location.pathname).toBe('/albums/album-1');
+    expect(screen.queryByRole('heading', { name: 'Đăng nhập' })).not.toBeInTheDocument();
   });
   it.each([true, false])(
     'redirects the old staff login to the shared customer login with portal %s',

@@ -187,19 +187,24 @@ export async function driveMetadata(id: string, resourceKey?: string) {
 export async function listDriveFolders(input: unknown) {
   if (!Array.isArray(input) || !input.length || input.length > 10)
     throw new WorkflowProblem(400, 'Thêm từ 1 đến 10 thư mục.');
-  const folders = input.map(parseDriveFolder);
-  if (new Set(folders.map((x) => x.id)).size !== folders.length)
+  const inputFolders = input.map(parseDriveFolder);
+  if (new Set(inputFolders.map((x) => x.id)).size !== inputFolders.length)
     throw new WorkflowProblem(400, 'Thư mục bị trùng.');
+  const folders: DriveFolder[] = [];
   const images: DriveImage[] = [],
     skipped: string[] = [];
   const seen = new Set<string>();
-  for (const folder of folders) {
+  const seenFolderIds = new Set<string>();
+
+  async function scanFolder(folder: DriveFolder, allowSubfolders: boolean) {
     const meta = await driveMetadata(folder.id, folder.resourceKey);
     if (meta.trashed || meta.mimeType !== 'application/vnd.google-apps.folder')
       throw new WorkflowProblem(409, 'Link phải trỏ đến thư mục Drive đang chia sẻ.');
     folder.name = meta.name;
     let nextPageToken: string | undefined;
     const pages = new Set<string>();
+    const childFolders: DriveFolder[] = [];
+    let directImages = 0;
     do {
       const url = apiUrl();
       url.searchParams.set('q', `'${folder.id}' in parents and trashed = false`);
@@ -223,6 +228,21 @@ export async function listDriveFolders(input: unknown) {
           'Drive chưa trả đủ danh sách ảnh. Danh sách cũ được giữ nguyên.',
         );
       for (const file of data.files) {
+        if (
+          allowSubfolders &&
+          file.mimeType === 'application/vnd.google-apps.folder' &&
+          validId(file.id) &&
+          !seenFolderIds.has(file.id) &&
+          childFolders.length < 20
+        ) {
+          seenFolderIds.add(file.id);
+          childFolders.push({
+            id: file.id,
+            name: file.name,
+            ...(file.resourceKey ? { resourceKey: file.resourceKey } : {}),
+          });
+          continue;
+        }
         if (!imageTypes.includes(file.mimeType)) {
           skipped.push(file.name);
           continue;
@@ -231,6 +251,7 @@ export async function listDriveFolders(input: unknown) {
           throw new WorkflowProblem(503, 'Drive trả thông tin ảnh chưa đầy đủ.');
         if (!seen.has(file.id)) {
           seen.add(file.id);
+          directImages++;
           images.push({
             id: file.id,
             resourceKey: file.resourceKey,
@@ -245,13 +266,23 @@ export async function listDriveFolders(input: unknown) {
           });
         }
       }
-      if (images.length + skipped.length > 10_000)
-        throw new WorkflowProblem(400, 'Album tối đa 10.000 tệp. Chia nhỏ thư mục để tiếp tục.');
       nextPageToken = data.nextPageToken;
       if (nextPageToken && pages.has(nextPageToken))
         throw new WorkflowProblem(503, 'Drive trả trang dữ liệu lặp. Thử lại sau.');
       if (nextPageToken) pages.add(nextPageToken);
     } while (nextPageToken);
+
+    if (directImages > 0 || !childFolders.length) {
+      folders.push(folder);
+    }
+    for (const child of childFolders) {
+      await scanFolder(child, false);
+    }
+  }
+
+  for (const folder of inputFolders) {
+    seenFolderIds.add(folder.id);
+    await scanFolder(folder, true);
   }
   return { folders, images, skipped };
 }
@@ -291,9 +322,39 @@ async function readResponseBytes(response: globalThis.Response, maximum: number)
   }
   return Buffer.concat(chunks);
 }
+const THUMB_CACHE_LIMIT = 400;
+const THUMB_CACHE_TTL_MS = 15 * 60 * 1000;
+const driveThumbCache = new Map<string, { bytes: Buffer; type: string; expiresAt: number }>();
+
+function getCachedThumb(key: string) {
+  const entry = driveThumbCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    driveThumbCache.delete(key);
+    return null;
+  }
+  driveThumbCache.delete(key);
+  driveThumbCache.set(key, entry);
+  return { bytes: entry.bytes, type: entry.type };
+}
+
+function setCachedThumb(key: string, bytes: Buffer, type: string) {
+  if (driveThumbCache.has(key)) driveThumbCache.delete(key);
+  driveThumbCache.set(key, { bytes, type, expiresAt: Date.now() + THUMB_CACHE_TTL_MS });
+  if (driveThumbCache.size > THUMB_CACHE_LIMIT) {
+    const oldest = driveThumbCache.keys().next().value;
+    if (oldest !== undefined) driveThumbCache.delete(oldest);
+  }
+}
+
 // No remote URL is accepted here: only an ID captured by the server's folder sync.
 /** Tải và xác thực dữ liệu ảnh gốc hoặc ảnh thu nhỏ từ Google Drive. */
 export async function readDriveImage(image: DriveImage, thumbnail: boolean) {
+  const thumbKey = `${image.id}:${image.checksum || image.version || ''}`;
+  if (thumbnail) {
+    const cached = getCachedThumb(thumbKey);
+    if (cached) return cached;
+  }
   const meta = await driveMetadata(image.id, image.resourceKey);
   if (
     meta.trashed ||
@@ -316,6 +377,7 @@ export async function readDriveImage(image: DriveImage, thumbnail: boolean) {
       thumbResponse.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || '';
     if (!imageTypes.includes(thumbType))
       throw new WorkflowProblem(409, 'Ảnh thu nhỏ Drive không hợp lệ.');
+    setCachedThumb(thumbKey, thumbBytes, thumbType);
     return { bytes: thumbBytes, type: thumbType };
   }
   const url = apiUrl(image.id);

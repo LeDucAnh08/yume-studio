@@ -357,8 +357,36 @@ function StaffBookingAlbum({
               </>
             )}
             {album && (!embedded || section === 'delivery') && (
-              <div className="album-panel">
-                <h2>Giao ảnh đã chỉnh</h2>
+              <>
+                <div className="album-panel">
+                  <h2>Link xem ảnh bàn giao cho cả lớp (không cần đăng nhập)</h2>
+                  <p className="album-hint">
+                    Gửi link này cho toàn bộ học sinh trong lớp để xem và tải ảnh bàn giao mà không
+                    cần tạo tài khoản.
+                  </p>
+                  <div className="album-actions">
+                    <button disabled={busy} onClick={() => void command('share')}>
+                      {album.shared
+                        ? 'Tạo link mới (thu hồi link cũ)'
+                        : 'Tạo link xem ảnh cho cả lớp'}
+                    </button>
+                    <button
+                      disabled={busy || !album.shared}
+                      onClick={() => void command('revoke')}
+                    >
+                      Thu hồi link
+                    </button>
+                  </div>
+                  {shareUrl && (
+                    <label>
+                      Link xem ảnh bàn giao · sao chép gửi cho lớp
+                      <input readOnly value={shareUrl} />
+                      <button onClick={() => void copy(shareUrl)}>Sao chép link</button>
+                    </label>
+                  )}
+                </div>
+                <div className="album-panel">
+                  <h2>Giao ảnh đã chỉnh</h2>
                 <label>
                   Thư mục bản bàn giao · mỗi link một dòng
                   <textarea
@@ -427,7 +455,8 @@ function StaffBookingAlbum({
                     </button>
                   </>
                 )}
-              </div>
+                </div>
+              </>
             )}
           </section>
           {album &&

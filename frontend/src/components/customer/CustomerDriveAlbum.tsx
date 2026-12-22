@@ -21,6 +21,7 @@ import {
   GalleryHorizontalEnd,
   Images,
   MessageSquare,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import Logo from '@/components/atoms/Logo';
@@ -117,9 +118,12 @@ export function CustomerDriveAlbum({
     () => [...(album?.deliveryVersions ?? [])].sort((a, b) => b - a),
     [album?.deliveryVersions],
   );
+  const hasDeliveryVersions = versions.length > 0;
   const original = embedded
     ? section !== 'delivery'
-    : !(edited ?? versions.includes(album?.latestDeliveryVersion ?? 0));
+    : hasDeliveryVersions
+      ? false
+      : !(edited ?? versions.includes(album?.latestDeliveryVersion ?? 0));
   const tab = original ? 'original' : 'edited';
   const editedVersion = embedded
     ? deliveryVersion
@@ -148,7 +152,7 @@ export function CustomerDriveAlbum({
     focusTab.current = true;
     setEdited(nextEdited);
   };
-  const navigation = !embedded && (
+  const navigation = !embedded && !hasDeliveryVersions && (
     <nav className="customer-drive-album__tabs" aria-label="Các phần của album">
       <button type="button" aria-pressed={original} onClick={() => selectSection(false)}>
         <Images size={18} aria-hidden="true" />{' '}
@@ -217,6 +221,7 @@ export function CustomerDriveAlbum({
                   session={session}
                   client={client}
                   thumbnailCache={thumbnailCache}
+                  account={account}
                   embedded={embedded}
                   visible={panel.tab === tab}
                   version={panel.version}
@@ -239,6 +244,7 @@ function CustomerDriveAlbumPanel({
   session,
   client,
   thumbnailCache,
+  account,
   embedded,
   visible,
   version,
@@ -253,6 +259,7 @@ function CustomerDriveAlbumPanel({
   session: AlbumSession;
   client: Props['client'];
   thumbnailCache?: Map<string, Blob>;
+  account: boolean;
   embedded: boolean;
   visible: boolean;
   version: number | undefined;
@@ -270,6 +277,11 @@ function CustomerDriveAlbumPanel({
   const [activeId, setActiveId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [downloadIds, setDownloadIds] = useState<string[]>([]);
+  const [downloadingSelected, setDownloadingSelected] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const [columns, setColumns] = useState(() => (window.matchMedia(mobileGallery).matches ? 2 : 4));
   const [ratios, setRatios] = useState<Record<string, number>>({});
   const noteId = useId();
@@ -297,10 +309,30 @@ function CustomerDriveAlbumPanel({
   const canRequest = original && album.canSelect;
   const annotated = (photo: AlbumPhoto) => original && photo.available && photo.selected;
   const matchingCount = photos.filter(annotated).length;
+  const panelFolders = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const photo of photos) {
+      if (photo.folderId) counts.set(photo.folderId, (counts.get(photo.folderId) || 0) + 1);
+    }
+    const known = new Map(album.folders.map((item) => [item.id, item.name]));
+    const ordered: Array<{ id: string; name: string; count: number }> = [];
+    const seen = new Set<string>();
+    for (const item of album.folders) {
+      const count = counts.get(item.id) || 0;
+      if (original || count > 0) {
+        ordered.push({ id: item.id, name: item.name, count });
+        seen.add(item.id);
+      }
+    }
+    for (const [id, count] of counts.entries()) {
+      if (!seen.has(id)) {
+        ordered.push({ id, name: known.get(id) || id, count });
+      }
+    }
+    return ordered;
+  }, [album.folders, photos, original]);
   const filtered = photos.filter(
-    (photo) =>
-      (original ? !folder || photo.folderId === folder : true) &&
-      (!annotatedOnly || annotated(photo)),
+    (photo) => (!folder || photo.folderId === folder) && (!annotatedOnly || annotated(photo)),
   );
   const active = photos.find((photo) => photo.id === activeId);
   const viewing = !!active;
@@ -323,6 +355,59 @@ function CustomerDriveAlbumPanel({
     photos.find(
       (photo) => photo.driveId === album.coverId && (photo.available || photo.replacement),
     );
+
+  const downloadSet = useMemo(() => new Set(downloadIds), [downloadIds]);
+  const selectedDownloadPhotos = useMemo(
+    () => photos.filter((photo) => photo.available && downloadSet.has(photo.id)),
+    [photos, downloadSet],
+  );
+  const toggleDownloadSelection = (photoId: string) => {
+    setDownloadIds((current) =>
+      current.includes(photoId) ? current.filter((id) => id !== photoId) : [...current, photoId],
+    );
+  };
+  const downloadSelectedPhotos = async () => {
+    if (!selectedDownloadPhotos.length || downloadingSelected) return;
+    setError('');
+    setDownloadingSelected(true);
+    setDownloadProgress({ done: 0, total: selectedDownloadPhotos.length });
+    const controller = new AbortController();
+    let failed = 0;
+    try {
+      for (let i = 0; i < selectedDownloadPhotos.length; i++) {
+        const photo = selectedDownloadPhotos[i];
+        const targetId = photo.replacement ? 'local-' + photo.replacement.id : photo.id;
+        const filename = photo.replacement
+          ? photo.name.replace(/\.[^.]+$/, '') + '.jpg'
+          : photo.name;
+        try {
+          const blob = await client.image(targetId, false, controller.signal);
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+          if (i < selectedDownloadPhotos.length - 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+          }
+        } catch {
+          failed++;
+        }
+        setDownloadProgress({ done: i + 1, total: selectedDownloadPhotos.length });
+      }
+      if (failed > 0) {
+        setError(`Không thể tải ${failed}/${selectedDownloadPhotos.length} ảnh. Vui lòng thử lại.`);
+      } else {
+        setDownloadIds([]);
+      }
+    } finally {
+      setDownloadingSelected(false);
+      setDownloadProgress(null);
+    }
+  };
 
   useEffect(() => {
     const media = window.matchMedia(mobileGallery);
@@ -489,7 +574,7 @@ function CustomerDriveAlbumPanel({
             )}
           </div>
           <div className="customer-drive-album__tools">
-            {original && !!album.folders.length && (
+            {!!panelFolders.length && (
               <CustomerSelect
                 aria-label="Thư mục"
                 value={folder}
@@ -499,7 +584,7 @@ function CustomerDriveAlbumPanel({
                 }}
               >
                 <option value="">Tất cả thư mục</option>
-                {album.folders.map(({ id, name }) => (
+                {panelFolders.map(({ id, name }) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
@@ -522,6 +607,35 @@ function CustomerDriveAlbumPanel({
             )}
           </div>
         </div>
+        {!!panelFolders.length && (
+          <div className="customer-drive-album__folder-pills" role="group" aria-label="Chọn thư mục ảnh">
+            <button
+              type="button"
+              className={`customer-drive-album__folder-pill${folder === '' ? ' is-active' : ''}`}
+              aria-pressed={folder === ''}
+              onClick={() => {
+                setFolder('');
+                setShown(pageSize);
+              }}
+            >
+              Tất cả
+            </button>
+            {panelFolders.map(({ id, name }) => (
+              <button
+                key={id}
+                type="button"
+                className={`customer-drive-album__folder-pill${folder === id ? ' is-active' : ''}`}
+                aria-pressed={folder === id}
+                onClick={() => {
+                  setFolder(id);
+                  setShown(pageSize);
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="customer-drive-album__grid" role="group" aria-label="Danh sách ảnh">
           {Array.from(
             { length: Math.ceil(Math.min(shown, filtered.length) / columns) },
@@ -543,23 +657,55 @@ function CustomerDriveAlbumPanel({
                 >
                   {row.map((photo) => {
                     const hasNote = annotated(photo);
+                    const isDownloadSelected = downloadSet.has(photo.id);
                     return (
                       <li key={photo.id}>
-                        <button
-                          type="button"
-                          className="customer-drive-album__photo"
-                          style={{ '--photo-ratio': ratioOf(photo) } as CSSProperties}
-                          aria-label={'Xem ' + photo.name}
-                          onClick={(event) => openPhoto(photo, event)}
-                          onLoadCapture={(event) => measureImage(photo, event)}
+                        <div
+                          className={
+                            'customer-drive-album__photo-frame' +
+                            (isDownloadSelected ? ' is-download-selected' : '')
+                          }
                         >
-                          <AlbumImage
-                            client={client}
-                            photo={photo.replacement ?? photo}
-                            thumbnail
-                            thumbnailCache={thumbnailCache}
-                          />
-                        </button>
+                          <button
+                            type="button"
+                            className="customer-drive-album__photo"
+                            style={{ '--photo-ratio': ratioOf(photo) } as CSSProperties}
+                            aria-label={'Xem ' + photo.name}
+                            onClick={(event) => openPhoto(photo, event)}
+                            onLoadCapture={(event) => measureImage(photo, event)}
+                          >
+                            <AlbumImage
+                              client={client}
+                              photo={photo.replacement ?? photo}
+                              thumbnail
+                              thumbnailCache={thumbnailCache}
+                            />
+                          </button>
+                          {(photo.available || photo.replacement) && (
+                            <button
+                              type="button"
+                              className={
+                                'customer-drive-album__download-toggle' +
+                                (isDownloadSelected ? ' is-selected' : '')
+                              }
+                              aria-pressed={isDownloadSelected}
+                              aria-label={
+                                (isDownloadSelected ? 'Bỏ chọn tải ' : 'Chọn tải ') + photo.name
+                              }
+                              title={isDownloadSelected ? 'Bỏ chọn tải ảnh này' : 'Chọn ảnh để tải'}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleDownloadSelection(photo.id);
+                              }}
+                            >
+                              {isDownloadSelected ? (
+                                <Check size={16} aria-hidden="true" />
+                              ) : (
+                                <Download size={16} aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                        </div>
                         <div className="customer-drive-album__caption">
                           <span className="customer-drive-album__filename" title={photo.name}>
                             {photo.name}
@@ -621,6 +767,38 @@ function CustomerDriveAlbumPanel({
           >
             Xem thêm ảnh ({filtered.length - shown})
           </CustomerButton>
+        )}
+        {visible && !viewing && selectedDownloadPhotos.length > 0 && (
+          <div
+            className="customer-drive-album__download-bar"
+            role="region"
+            aria-label="Tải ảnh đã chọn"
+          >
+            <span className="customer-drive-album__download-bar-count" aria-live="polite">
+              {downloadProgress
+                ? `Đang tải ${downloadProgress.done}/${downloadProgress.total} ảnh…`
+                : `Đã chọn ${selectedDownloadPhotos.length} ảnh để tải`}
+            </span>
+            <button
+              type="button"
+              className="customer-drive-album__download-bar-clear"
+              disabled={downloadingSelected}
+              onClick={() => setDownloadIds([])}
+            >
+              <X size={15} aria-hidden="true" /> Bỏ chọn
+            </button>
+            <button
+              type="button"
+              className="customer-drive-album__download-bar-submit"
+              disabled={downloadingSelected}
+              onClick={() => void downloadSelectedPhotos()}
+            >
+              <Download size={16} aria-hidden="true" />{' '}
+              {downloadingSelected
+                ? 'Đang tải…'
+                : `Tải xuống ${selectedDownloadPhotos.length} ảnh`}
+            </button>
+          </div>
         )}
         {visible && canRequest && !viewing && (
           <footer className="customer-drive-album__send">
@@ -899,7 +1077,7 @@ function CustomerDriveAlbumPanel({
                   </div>
                 )}
               </aside>
-            ) : (
+            ) : account ? (
               <aside className="customer-drive-album__feedback">
                 <h2>Phản hồi chung cho toàn album</h2>
                 <p>Quay lại trang bàn giao ảnh để gửi phản hồi về toàn bộ album của bản này.</p>
@@ -910,6 +1088,15 @@ function CustomerDriveAlbumPanel({
                     <Link to={feedbackHref}>Xem phản hồi album</Link>
                   )}
                 </CustomerButton>
+                {messages}
+              </aside>
+            ) : (
+              <aside className="customer-drive-album__feedback">
+                <h2>Ảnh bàn giao của lớp</h2>
+                <p>
+                  Bạn có thể tải từng ảnh bằng nút <strong>Tải ảnh</strong> ở trên, hoặc quay lại
+                  lưới ảnh để chọn nhiều ảnh tải xuống cùng lúc.
+                </p>
                 {messages}
               </aside>
             )}

@@ -173,6 +173,30 @@ export class SqlUnit {
     );
     return row?.source_id || String(id);
   }
+  /** Tra cứu hàng loạt mã nguồn từ `legacy_id_map` bằng truy vấn theo lô (tránh N+1). */
+  async externalMany(
+    table: string,
+    ids: Array<string | number>,
+    collection?: string,
+    sourcePath = '',
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.map((id) => String(id)))];
+    const map = new Map<string, string>();
+    if (!unique.length) return map;
+    const chunkSize = 1000;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const chunk = unique.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await this.rows<{ target_id: string; source_id: string }>(
+        `SELECT CAST(target_id AS CHAR) AS target_id, source_id FROM legacy_id_map WHERE target_table=? AND source_path=? AND target_id IN (${placeholders})${collection ? ' AND source_collection=?' : ''} ORDER BY id`,
+        [table, sourcePath, ...chunk, ...(collection ? [collection] : [])],
+      );
+      for (const row of rows) {
+        if (!map.has(row.target_id)) map.set(row.target_id, row.source_id);
+      }
+    }
+    return map;
+  }
   /** Lưu mapping vào `legacy_id_map` (idempotent nếu khớp `targetId`, ném 409 nếu xung đột). */
   async remember(
     collection: string,

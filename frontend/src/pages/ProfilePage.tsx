@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'react-toastify';
-import { KeyRound, User as UserIcon } from 'lucide-react';
+import { KeyRound, Mail, Pencil, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { customerEmailVerificationEnabled } from '../config/features';
 import { authService } from '../services/authService';
@@ -338,6 +338,21 @@ function SectionCard({
 const ProfilePage = () => {
   const isCustomer = useCustomerAppearance();
   const { user } = useAuth();
+  const editSectionRef = useRef<HTMLDivElement>(null);
+
+  const handleEditProfileClick = () => {
+    editSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const nameInput = document.getElementById('name') as HTMLInputElement | null;
+    if (nameInput) {
+      nameInput.focus();
+      nameInput.select();
+    }
+  };
+
+  const displayName = user?.name?.trim() || user?.username || 'Khách hàng';
+  const avatarInitial = displayName.charAt(0).toUpperCase();
+  const showEmailStatus =
+    !!user?.roles.includes(6) && customerEmailVerificationEnabled && !!user?.email;
 
   return (
     <div className={isCustomer ? 'customer-profile customer-form-stack' : 'space-y-6'}>
@@ -349,7 +364,76 @@ const ProfilePage = () => {
       ) : (
         <PageHeader title="Hồ sơ cá nhân" kicker={`${user?.username}`} />
       )}
+
+      {isCustomer && user && (
+        <CustomerSurface className="customer-profile-overview">
+          <div className="customer-profile-overview__top">
+            <div className="customer-profile-overview__identity">
+              <div className="customer-profile-overview__avatar" aria-hidden="true">
+                {avatarInitial}
+              </div>
+              <div className="customer-profile-overview__meta">
+                <div className="customer-profile-overview__name-row">
+                  <h2 className="customer-section-title">{displayName}</h2>
+                  {user.roles?.map((r) => (
+                    <CustomerStatusBadge key={r}>{ROLE_LABELS[r]}</CustomerStatusBadge>
+                  ))}
+                </div>
+                <p className="customer-caption">@{user.username}</p>
+              </div>
+            </div>
+            <CustomerButton
+              type="button"
+              variant="secondary"
+              onClick={handleEditProfileClick}
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              Sửa hồ sơ
+            </CustomerButton>
+          </div>
+          <dl className="customer-profile-overview__details">
+            <div className="customer-profile-overview__item">
+              <dt className="customer-profile-overview__label">
+                <UserIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                Tên đăng nhập
+              </dt>
+              <dd className="customer-profile-overview__value">{user.username}</dd>
+            </div>
+            <div className="customer-profile-overview__item">
+              <dt className="customer-profile-overview__label">
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                Email
+              </dt>
+              <dd className="customer-profile-overview__value">
+                {user.email || 'Chưa cập nhật'}
+                {showEmailStatus && (
+                  <span className="customer-profile-overview__badge">
+                    <CustomerStatusBadge
+                      tone={user.emailVerifiedAt ? 'neutral' : 'error'}
+                    >
+                      {user.emailVerifiedAt ? 'Đã xác minh' : 'Chưa xác minh'}
+                    </CustomerStatusBadge>
+                  </span>
+                )}
+              </dd>
+            </div>
+            <div className="customer-profile-overview__item">
+              <dt className="customer-profile-overview__label">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Trạng thái tài khoản
+              </dt>
+              <dd className="customer-profile-overview__value">
+                <CustomerStatusBadge tone={user.isActive !== false ? 'neutral' : 'error'}>
+                  {user.isActive !== false ? 'Đang hoạt động' : 'Đã khóa'}
+                </CustomerStatusBadge>
+              </dd>
+            </div>
+          </dl>
+        </CustomerSurface>
+      )}
+
       <div
+        ref={editSectionRef}
         className={
           isCustomer ? 'customer-profile-grid' : 'grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl'
         }
