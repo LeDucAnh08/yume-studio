@@ -53,7 +53,7 @@ export const albumError = (error: unknown) =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
   'Chưa thể xử lý album. Kiểm tra mạng rồi thử lại.';
 
-const imageRequestLimit = 6;
+export const imageRequestLimit = 6;
 let activeImageRequests = 0;
 const fullImageQueue: Array<() => Promise<void>> = [];
 const thumbnailQueue: Array<() => Promise<void>> = [];

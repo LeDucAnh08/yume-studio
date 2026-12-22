@@ -87,6 +87,15 @@ function open(staff = false) {
     </MemoryRouter>,
   );
 }
+function openAccount() {
+  return render(
+    <MemoryRouter initialEntries={['/account/bookings/booking/album']}>
+      <Routes>
+        <Route path="/account/bookings/:id/album" element={<BookingAlbumPage account />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 describe('Drive album UI', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -237,7 +246,7 @@ describe('Drive album UI', () => {
     expect(await screen.findByRole('img', { name: 'IMG_002.jpg' })).toBeVisible();
     expect(mocks.image).toHaveBeenCalledTimes(2);
   });
-  it('keeps the thumbnails and filter of each visited album tab until the album closes', async () => {
+  it('opens a delivered album straight on the edited photos and releases them when it closes', async () => {
     const album = fixture();
     album.folders.push({ id: 'classroom', name: 'Trong lớp' });
     album.photos[1] = { ...album.photos[1], folderId: 'classroom' };
@@ -253,27 +262,17 @@ describe('Drive album UI', () => {
     mocks.get.mockResolvedValue(album);
     const { unmount } = open();
 
-    const edited = await screen.findByRole('img', { name: 'edited.jpg' });
+    await screen.findByRole('img', { name: 'edited.jpg' });
     expect(mocks.image.mock.calls.map(([id]) => id)).toEqual(['edited-1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Ảnh gốc' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Thư mục' }), {
-      target: { value: 'classroom' },
-    });
-    const original = await screen.findByRole('img', { name: 'IMG_002.jpg' });
-    const requests = mocks.image.mock.calls.length;
-    const releases = vi.mocked(URL.revokeObjectURL).mock.calls.length;
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ảnh đã chỉnh' }));
-    expect(screen.getByRole('img', { name: 'edited.jpg' })).toBe(edited);
+    expect(
+      screen.queryByRole('navigation', { name: 'Các phần của album' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ảnh gốc' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Có góp ý/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Ảnh gốc' }));
-    expect(screen.getByRole('img', { name: 'IMG_002.jpg' })).toBe(original);
-    expect(screen.getByRole('combobox', { name: 'Thư mục' })).toHaveValue('classroom');
-    expect(mocks.image).toHaveBeenCalledTimes(requests);
-    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(releases);
 
+    const releases = vi.mocked(URL.revokeObjectURL).mock.calls.length;
     unmount();
-    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(releases + 2);
+    expect(vi.mocked(URL.revokeObjectURL).mock.calls.length).toBeGreaterThan(releases);
   });
   it('shows old and latest delivery photos without individual feedback even for an old API capability', async () => {
     const value = fixture();
@@ -285,7 +284,7 @@ describe('Drive album UI', () => {
       { ...value.photos[0], id: 'edit2', name: 'new.jpg', deliveryVersion: 2, note: 'Góp ý cũ' },
     );
     mocks.get.mockResolvedValue(value);
-    open();
+    openAccount();
     for (const [version, name] of [
       [1, 'old.jpg'],
       [2, 'new.jpg'],

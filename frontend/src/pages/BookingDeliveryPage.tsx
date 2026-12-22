@@ -88,7 +88,17 @@ export default function BookingDeliveryPage() {
           setSelectedVersion(requestedVersion);
           const progress = value.workflow.progress;
           if (customer) {
-            setPhotoSection('delivery');
+            // Khách không còn thấy tab; trước khi bàn giao, hoặc khi bản chỉnh nằm ở đúng ô ảnh gốc,
+            // vẫn mở album ảnh gốc để gửi/xem yêu cầu chỉnh sửa.
+            const replacesOriginals =
+              !requestedTab &&
+              !requestedVersion &&
+              progress?.photos?.some((photo) => photo.originalPhotoId);
+            setPhotoSection(
+              requestedTab === 'selection' || replacesOriginals || !progress?.deliveryVersion
+                ? 'selection'
+                : 'delivery',
+            );
           } else {
             const openPhotoAlbum = requestedTab === 'selection';
             setPhotoSection(
@@ -303,11 +313,7 @@ export default function BookingDeliveryPage() {
             )}
           </header>
           {!customer && (
-            <div
-              className="delivery-page__tabs"
-              role="tablist"
-              aria-label="Các phần album"
-            >
+            <div className="delivery-page__tabs" role="tablist" aria-label="Các phần album">
               <button
                 id="delivery-selection-tab"
                 type="button"

@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { albumClient, type AlbumPhoto } from '@/services/bookingAlbumService';
+import { albumClient, imageRequestLimit, type AlbumPhoto } from '@/services/bookingAlbumService';
 import { AlbumImage } from './BookingAlbumImage';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
@@ -16,7 +16,7 @@ describe('Drive album image requests', () => {
     vi.restoreAllMocks();
   });
 
-  it('limits both album clients to two requests, prioritizes full images and discards cancelled thumbnails', async () => {
+  it('limits both album clients to the shared request limit, prioritizes full images and discards cancelled thumbnails', async () => {
     const starts: string[] = [];
     const finish = new Map<string, (failure?: Error) => void>();
     const blob = new Blob(['image'], { type: 'image/webp' });
@@ -34,32 +34,32 @@ describe('Drive album image requests', () => {
 
     const studio = albumClient(true, 'booking');
     const customer = albumClient(false, 'shared-album', 'test-link');
-    const controllers = Array.from({ length: 5 }, () => new AbortController());
-    const [first, second, waiting, cancelled, opened] = [
-      studio.image('first', true, controllers[0].signal),
-      customer.image('second', true, controllers[1].signal),
-      customer.image('waiting', true, controllers[2].signal),
-      customer.image('cancelled', true, controllers[3].signal),
-      customer.image('opened', false, controllers[4].signal),
-    ];
-    const settled = Promise.allSettled([first, second, waiting, cancelled, opened]);
+    const busy = Array.from({ length: imageRequestLimit }, (_, index) => `busy-${index}`);
+    const controllers = Array.from({ length: busy.length + 3 }, () => new AbortController());
+    const running = busy.map((name, index) =>
+      (index === 0 ? studio : customer).image(name, true, controllers[index].signal),
+    );
+    const waiting = customer.image('waiting', true, controllers[busy.length].signal);
+    const cancelled = customer.image('cancelled', true, controllers[busy.length + 1].signal);
+    const opened = customer.image('opened', false, controllers[busy.length + 2].signal);
+    const settled = Promise.allSettled([...running, waiting, cancelled, opened]);
     try {
-      expect(starts).toEqual(['first', 'second']);
-      controllers[3].abort();
+      expect(starts).toEqual(busy);
+      controllers[busy.length + 1].abort();
       await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
 
-      finish.get('first')!(new Error('Drive busy'));
-      await expect(first).rejects.toThrow('Drive busy');
-      expect(starts).toEqual(['first', 'second', 'opened']);
+      finish.get('busy-0')!(new Error('Drive busy'));
+      await expect(running[0]).rejects.toThrow('Drive busy');
+      expect(starts).toEqual([...busy, 'opened']);
 
       finish.get('opened')!();
       await expect(opened).resolves.toBe(blob);
-      expect(starts).toEqual(['first', 'second', 'opened', 'waiting']);
+      expect(starts).toEqual([...busy, 'opened', 'waiting']);
 
       finish.get('waiting')!();
-      finish.get('second')!();
+      busy.slice(1).forEach((name) => finish.get(name)!());
       await expect(waiting).resolves.toBe(blob);
-      await expect(second).resolves.toBe(blob);
+      await expect(running[1]).resolves.toBe(blob);
     } finally {
       controllers.forEach((controller) => controller.abort());
       await settled;

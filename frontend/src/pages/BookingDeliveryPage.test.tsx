@@ -275,7 +275,7 @@ describe('Private delivery album and customer feedback', () => {
     mocks.albumGet.mockResolvedValue(album);
     open();
     await screen.findByText('Đã chỉnh');
-    expect(screen.getByRole('tab', { name: 'Album ảnh' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tablist', { name: 'Các phần album' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tất cả (2)' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Xem other.jpg' })).toBeVisible();
     expect(mocks.albumImage.mock.calls.map(([id]) => id)).toEqual(['other', 'local-corrected']);
@@ -332,7 +332,7 @@ describe('Private delivery album and customer feedback', () => {
     });
     open();
     const editRequest = await screen.findByRole('button', { name: 'Yêu cầu chỉnh sửa proof.jpg' });
-    expect(screen.getByRole('tab', { name: 'Ảnh gốc' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tablist', { name: 'Các phần album' })).not.toBeInTheDocument();
     expect(mocks.albumClient).toHaveBeenCalledWith(false, 'booking', '', true);
     expect(screen.queryByLabelText('Thư mục Drive · mỗi link một dòng')).not.toBeInTheDocument();
     fireEvent.click(editRequest);
@@ -364,11 +364,6 @@ describe('Private delivery album and customer feedback', () => {
     );
     const original = await screen.findByRole('img', { name: 'proof.jpg' });
     const imageRequests = mocks.albumImage.mock.calls.length;
-    fireEvent.click(screen.getByRole('tab', { name: 'Ảnh đã chỉnh' }));
-    expect(
-      screen.getByText('Studio chưa bàn giao ảnh. Vui lòng quay lại sau.'),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Ảnh gốc' }));
     expect(screen.getByRole('img', { name: 'proof.jpg' })).toBe(original);
     expect(mocks.albumImage).toHaveBeenCalledTimes(imageRequests);
   });
