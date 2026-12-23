@@ -183,8 +183,16 @@ export async function driveMetadata(id: string, resourceKey?: string) {
     capabilities?: { canDownload?: boolean };
   }>;
 }
+export interface DriveScanProgress {
+  foldersDone: number;
+  foldersTotal: number;
+  photosFound: number;
+}
 /** Duyệt danh sách thư mục Google Drive để thu thập danh sách ảnh và tệp bỏ qua. */
-export async function listDriveFolders(input: unknown) {
+export async function listDriveFolders(
+  input: unknown,
+  onProgress?: (progress: DriveScanProgress) => void,
+) {
   if (!Array.isArray(input) || !input.length || input.length > 10)
     throw new WorkflowProblem(400, 'Thêm từ 1 đến 10 thư mục.');
   const inputFolders = input.map(parseDriveFolder);
@@ -195,6 +203,9 @@ export async function listDriveFolders(input: unknown) {
     skipped: string[] = [];
   const seen = new Set<string>();
   const seenFolderIds = new Set<string>();
+  let foldersDone = 0;
+  let foldersTotal = inputFolders.length;
+  onProgress?.({ foldersDone, foldersTotal, photosFound: 0 });
 
   async function scanFolder(folder: DriveFolder, allowSubfolders: boolean) {
     const meta = await driveMetadata(folder.id, folder.resourceKey);
@@ -270,7 +281,12 @@ export async function listDriveFolders(input: unknown) {
       if (nextPageToken && pages.has(nextPageToken))
         throw new WorkflowProblem(503, 'Drive trả trang dữ liệu lặp. Thử lại sau.');
       if (nextPageToken) pages.add(nextPageToken);
+      onProgress?.({ foldersDone, foldersTotal, photosFound: images.length });
     } while (nextPageToken);
+
+    foldersDone++;
+    if (childFolders.length) foldersTotal += childFolders.length;
+    onProgress?.({ foldersDone, foldersTotal, photosFound: images.length });
 
     if (directImages > 0 || !childFolders.length) {
       folders.push(folder);

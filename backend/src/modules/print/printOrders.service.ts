@@ -4,6 +4,7 @@ import {
   entityId,
   integer,
   json,
+  mapWithConcurrency,
   readJson,
   readSql,
   runThrottledExpiry,
@@ -1083,7 +1084,7 @@ export async function listPrintOrders(a: SqlActor, query: Record<string, any>) {
   await runThrottledExpiry('print-orders', () => expireSqlPrintOrders());
   const page = Math.max(1, Number(query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
-  return readSql(async (unit) => {
+  const { total, rows } = await readSql(async (unit) => {
     const where: string[] = [];
     const args: unknown[] = [];
     if (!isStaff(a)) {
@@ -1129,27 +1130,27 @@ export async function listPrintOrders(a: SqlActor, query: Record<string, any>) {
       args.push(q, q, q, q);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const { total, rows } = await queryPrintOrders(unit, clause, args, limit, (page - 1) * limit);
-    const items = await Promise.all(
-      rows.map(async (row) => {
-        const full = await sqlPrintOrderDto(unit, row, a);
-        const firstPayment = full.payments.find((p) => p.kind === 'payment');
-        return {
-          ...full,
-          paymentMethod: firstPayment?.method || (row.payment_status === 'free' ? 'free' : null),
-        };
-      }),
-    );
-    return {
-      items: query.paymentMethod
-        ? items.filter((item) => item.paymentMethod === query.paymentMethod)
-        : items,
-      total,
-      page,
-      limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    };
+    return queryPrintOrders(unit, clause, args, limit, (page - 1) * limit);
   });
+  const items = await mapWithConcurrency(rows, 6, (row) =>
+    readSql(async (unit) => {
+      const full = await sqlPrintOrderDto(unit, row, a);
+      const firstPayment = full.payments.find((p) => p.kind === 'payment');
+      return {
+        ...full,
+        paymentMethod: firstPayment?.method || (row.payment_status === 'free' ? 'free' : null),
+      };
+    }),
+  );
+  return {
+    items: query.paymentMethod
+      ? items.filter((item) => item.paymentMethod === query.paymentMethod)
+      : items,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  };
 }
 
 /** Dọn đơn quá hạn nếu đến chu kỳ và lấy chi tiết đơn in ảnh theo ID sau khi kiểm tra quyền. */

@@ -2,6 +2,7 @@ import {
   externalAliases,
   integer,
   json,
+  mapWithConcurrency,
   readJson,
   readSql,
   runThrottledExpiry,
@@ -1054,32 +1055,34 @@ export async function listConceptOrders(by: SqlActor, query: Record<string, any>
         : query.status
           ? [String(query.status)]
           : undefined;
-  return readSql(async (unit) => {
-    const clauses = ["o.service_type='concept'"],
-      params: unknown[] = [];
-    if (!isOperator(by)) {
-      if (by.roles.includes(6)) {
-        clauses.push('o.client_id=?');
-        params.push(by.sqlId);
-      } else if (by.roles.includes(3)) {
-        clauses.push(
-          "EXISTS (SELECT 1 FROM order_crew c WHERE c.order_id=o.id AND c.phase='assigned' AND c.user_id=?)",
-        );
-        params.push(by.sqlId);
-      } else throw new SqlProblem(403, 'Không có quyền xem đơn concept.');
-    }
-    if (statuses) {
-      clauses.push(`c.status IN (${statuses.map(() => '?').join(',')})`);
-      params.push(...statuses);
-    }
-    const where = clauses.join(' AND '),
-      total = await countConceptOrders(unit, where, params),
-      rows = await findConceptOrderIds(unit, where, params, limit, (page - 1) * limit),
-      data = [];
-    for (const row of rows)
-      data.push(await conceptOrderDto(unit, await loadConceptOrder(unit, String(row.id), by), by));
-    return { data, pagination: { page, limit, total: integer(total!.count) } };
-  });
+  const clauses = ["o.service_type='concept'"],
+    params: unknown[] = [];
+  if (!isOperator(by)) {
+    if (by.roles.includes(6)) {
+      clauses.push('o.client_id=?');
+      params.push(by.sqlId);
+    } else if (by.roles.includes(3)) {
+      clauses.push(
+        "EXISTS (SELECT 1 FROM order_crew c WHERE c.order_id=o.id AND c.phase='assigned' AND c.user_id=?)",
+      );
+      params.push(by.sqlId);
+    } else throw new SqlProblem(403, 'Không có quyền xem đơn concept.');
+  }
+  if (statuses) {
+    clauses.push(`c.status IN (${statuses.map(() => '?').join(',')})`);
+    params.push(...statuses);
+  }
+  const where = clauses.join(' AND ');
+  const { total, rows } = await readSql(async (unit) => ({
+    total: await countConceptOrders(unit, where, params),
+    rows: await findConceptOrderIds(unit, where, params, limit, (page - 1) * limit),
+  }));
+  const data = await mapWithConcurrency(rows, 6, (row) =>
+    readSql(async (unit) =>
+      conceptOrderDto(unit, await loadConceptOrder(unit, String(row.id), by), by),
+    ),
+  );
+  return { data, pagination: { page, limit, total: integer(total!.count) } };
 }
 
 /** Lấy danh sách thợ chụp đang active kèm external ID cho nhân sự điều phối. */

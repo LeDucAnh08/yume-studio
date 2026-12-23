@@ -58,9 +58,13 @@
   margin: 2px 2px 0;
   border-radius: 11px;
   overflow: hidden;
+  aspect-ratio: 4 / 5;
 }
 .concept-catalog-card > .customer-image img {
-  object-position: center top;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
 }
 .concept-catalog-card__body {
   padding: 10px 16px 16px;
@@ -159,6 +163,13 @@
 .concept-package-hero > .customer-image {
   overflow: hidden;
   border-radius: 12px;
+  aspect-ratio: 4 / 5;
+}
+.concept-package-hero > .customer-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
 }
 .concept-package-eyebrow {
   margin: 0 0 12px;
@@ -321,8 +332,13 @@
 .concept-inspiration-grid .customer-image {
   overflow: hidden;
   border-radius: 10px;
+  aspect-ratio: 4 / 5;
 }
 .concept-inspiration-grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
   transition: transform 180ms ease;
 }
 .concept-inspiration-grid button:hover img {

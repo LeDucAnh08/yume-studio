@@ -15,10 +15,13 @@ import {
 import type { SqlActor } from '../../mysql/http';
 import { loadUser, userDto } from '../accounts/accounts.service';
 import { lockActor } from '../auth/auth.service';
-import { albumAccess } from '../albums/albums.service';
+import { albumAccess, executeAlbumCommand, type SyncSaveProgress } from '../albums/albums.service';
 import { type AlbumService } from '../albums/albums.dto';
-import { executeAlbumCommand } from '../albums/albums.service';
-import { listDriveFolders, parseDriveFolder } from '../albums/albumTransport';
+import {
+  listDriveFolders,
+  parseDriveFolder,
+  type DriveScanProgress,
+} from '../albums/albumTransport';
 import { text } from '../catalog/catalog.dto';
 import { jobsHealthDto, operationDto } from './jobs.dto';
 import {
@@ -37,7 +40,22 @@ import {
   insertBackgroundOperation,
   markOperationFailedFromQueue,
   renewOperationLease,
+  updateRunningOperationMessage,
 } from './jobs.repository';
+
+/** Tạo thông điệp tiến độ quét Google Drive theo số thư mục và số ảnh tìm thấy. */
+function formatScanningMessage({ foldersDone, foldersTotal, photosFound }: DriveScanProgress) {
+  return foldersTotal > 1
+    ? `Đang quét Google Drive · ${foldersDone}/${foldersTotal} thư mục · ${photosFound} ảnh`
+    : `Đang quét Google Drive · ${photosFound} ảnh`;
+}
+
+/** Tạo thông điệp tiến độ lưu ảnh vào album kèm tỷ lệ phần trăm hoàn thành. */
+function formatSavingMessage({ photosDone, photosTotal }: SyncSaveProgress) {
+  const percent =
+    photosTotal > 0 ? Math.min(100, Math.round((photosDone / photosTotal) * 100)) : 100;
+  return `Đang lưu ảnh vào album · ${photosDone}/${photosTotal} ảnh (${percent}%)`;
+}
 
 /** Đọc và validate cấu hình BACKGROUND_JOBS_MODE, namespace theo DB fingerprint và REDIS_URL. */
 export function sqlJobConfig() {
@@ -286,6 +304,30 @@ export async function executeSqlAlbumOperation(
     30000,
   );
   timer.unref();
+  let lastPhase = '',
+    lastSentAt = 0,
+    stopped = false,
+    pendingWrite: Promise<void> = Promise.resolve();
+  const reportProgress = (phase: string, message: string, force = false) => {
+    if (stopped) return;
+    const now = Date.now();
+    if (!force && phase === lastPhase && now - lastSentAt < 800) return;
+    lastPhase = phase;
+    lastSentAt = now;
+    pendingWrite = pendingWrite
+      .then(() =>
+        stopped
+          ? undefined
+          : readSql((unit) => updateRunningOperationMessage(unit, row.id, token, message)).then(
+              () => undefined,
+            ),
+      )
+      .catch(() => {});
+  };
+  const flushProgress = async () => {
+    stopped = true;
+    await pendingWrite;
+  };
   try {
     if (row.attempts > 5)
       throw new SqlProblem(409, 'Tác vụ đã vượt số lần thử. Vui lòng gửi yêu cầu mới.');
@@ -302,7 +344,9 @@ export async function executeSqlAlbumOperation(
       if (!folders) {
         folders = await readSql((unit) => findAlbumFolderUrls(unit, row.order_id));
       }
-      source = await listDriveFolders(folders);
+      source = await listDriveFolders(folders, (info) =>
+        reportProgress('scanning', formatScanningMessage(info)),
+      );
     }
     await executeAlbumCommand(
       row.service_type,
@@ -313,13 +357,22 @@ export async function executeSqlAlbumOperation(
       row.command_key,
       source,
       async (unit) => {
+        await flushProgress();
         await assertSqlRuntime(unit);
         if (!(await completeOperationLease(unit, row.id, config.namespace, token)))
           throw new SqlProblem(409, 'Tác vụ đã mất quyền xử lý.');
       },
+      undefined,
+      (info) =>
+        reportProgress(
+          'saving',
+          formatSavingMessage(info),
+          info.photosDone === 0 || info.photosDone === info.photosTotal,
+        ),
     );
     return 'done';
   } catch (error) {
+    await flushProgress();
     if (error instanceof SqlProblem && error.code === 'COMMIT_UNKNOWN') throw error;
     const terminal = (error instanceof SqlProblem && error.status < 500) || row.attempts >= 5;
     await transaction((unit) =>

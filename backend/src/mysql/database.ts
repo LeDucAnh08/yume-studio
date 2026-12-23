@@ -13,6 +13,28 @@ export class SqlProblem extends Error {
   }
 }
 
+/** Thực thi hàm bất đồng bộ theo giới hạn đồng thời `concurrency` và giữ nguyên thứ tự kết quả. */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  work: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.min(Math.max(1, concurrency), items.length) },
+    async () => {
+      while (next < items.length) {
+        const idx = next++;
+        results[idx] = await work(items[idx], idx);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 /** Kiểm tra tên bảng/cột hợp lệ và escape bằng backtick (`) để tránh SQL injection. */
 export const identifier = (value: string): string => {
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(value)) throw new Error('Invalid SQL identifier');

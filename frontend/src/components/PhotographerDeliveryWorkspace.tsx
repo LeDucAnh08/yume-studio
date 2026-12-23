@@ -24,6 +24,7 @@ import { AlbumImage } from './BookingAlbumImage';
 import { DeliveryPhotoGallery, DeliveryThumbnail } from './customer/DeliveryPhotoGallery';
 import { DeliveryPhotoUpload } from './customer/DeliveryPhotoUpload';
 import { useBookingAlbum } from '@/hooks/useBookingAlbum';
+import { AlbumSyncProgress } from './AlbumSyncProgress';
 import { albumClient, type AlbumPhoto, type BookingAlbum } from '@/services/bookingAlbumService';
 import { bookingDeliveryService, deliveryError } from '@/services/bookingDeliveryService';
 import {
@@ -1262,17 +1263,14 @@ export function PhotographerDeliveryWorkspace({
             {notice}
           </p>
         )}
-        {background.message && (
-          <p
-            className={
-              background.pending || background.failed ? 'photographer-delivery__message' : 'sr-only'
-            }
-            data-tone={background.failed ? 'error' : undefined}
-            role={background.failed ? 'alert' : 'status'}
-          >
-            {background.message}
-          </p>
-        )}
+        <AlbumSyncProgress
+          pending={background.pending}
+          failed={background.failed}
+          message={background.message}
+          progress={background.progress}
+          className="photographer-delivery__message"
+          srOnlyWhenSettled
+        />
         {loaded &&
           (loadFailed && step !== 'review' ? (
             <Button type="button" variant="outline" disabled={busy} onClick={() => void refresh()}>

@@ -99,6 +99,19 @@ export async function renewOperationLease(unit: SqlUnit, id: string, token: stri
   );
 }
 
+/** Cập nhật thông điệp tiến độ hiện hành cho tác vụ đồng bộ đang chạy khớp id và lease_token. */
+export async function updateRunningOperationMessage(
+  unit: SqlUnit,
+  id: string,
+  token: string,
+  message: string,
+) {
+  return unit.execute(
+    "UPDATE background_operations SET message=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND lease_token=? AND status='running'",
+    [message, id, token],
+  );
+}
+
 /** Lấy danh sách URL thư mục Google Drive từ albums và album_folders theo order_id (lỗi 404 nếu chưa có album). */
 export async function findAlbumFolderUrls(unit: SqlUnit, orderId: string) {
   const album = await unit.one('SELECT id FROM albums WHERE order_id=?', [orderId]);

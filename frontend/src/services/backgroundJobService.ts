@@ -1,11 +1,22 @@
 import api from './api';
 
+export interface AlbumOperationProgress {
+  phase: 'queued' | 'scanning' | 'saving' | 'done';
+  percent: number | null;
+  foldersDone?: number;
+  foldersTotal?: number;
+  photosFound?: number;
+  photosDone?: number;
+  photosTotal?: number;
+}
+
 export interface BackgroundOperation {
   id: string;
   service: 'yearbook' | 'concept';
   orderId: string;
   status: 'pending' | 'running' | 'succeeded' | 'failed';
   message: string;
+  progress?: AlbumOperationProgress | null;
 }
 export interface QueuedAlbum {
   backgroundOperation: BackgroundOperation;

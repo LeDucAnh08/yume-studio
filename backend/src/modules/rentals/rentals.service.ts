@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   integer,
   json,
+  mapWithConcurrency,
   readSql,
   runThrottledExpiry,
   SqlProblem,
@@ -1349,31 +1350,32 @@ export async function listRentals(by: SqlActor, query: Record<string, any>) {
     400,
   );
   await runThrottledExpiry('rental-orders', () => expireRentalOrdersSql());
-  return readSql(async (unit) => {
-    const status = view ? rentalViewStatuses(view) : undefined,
-      clauses = ["o.service_type='rental'"],
-      params: unknown[] = [];
-    if (!isOperator(by)) {
-      clauses.push('o.client_id=?');
-      params.push(by.sqlId);
-    }
-    if (status) {
-      clauses.push(`r.status IN (${status.map(() => '?').join(',')})`);
-      params.push(...status);
-    }
-    const where = clauses.join(' AND '),
-      count = await countRentals(unit, where, params),
-      rows = await findRentalOrderIds(unit, where, params, limit, (page - 1) * limit),
-      data = [];
-    for (const row of rows) {
+  const status = view ? rentalViewStatuses(view) : undefined,
+    clauses = ["o.service_type='rental'"],
+    params: unknown[] = [];
+  if (!isOperator(by)) {
+    clauses.push('o.client_id=?');
+    params.push(by.sqlId);
+  }
+  if (status) {
+    clauses.push(`r.status IN (${status.map(() => '?').join(',')})`);
+    params.push(...status);
+  }
+  const where = clauses.join(' AND ');
+  const { count, rows } = await readSql(async (unit) => ({
+    count: await countRentals(unit, where, params),
+    rows: await findRentalOrderIds(unit, where, params, limit, (page - 1) * limit),
+  }));
+  const data = await mapWithConcurrency(rows, 6, (row) =>
+    readSql(async (unit) => {
       const order = await loadRental(unit, String(row.id), by),
         dto = await rentalDto(unit, order, by),
         first = (order.quote?.lines || order.requestedLines)[0],
         image = first ? await findCostumeImageUrl(unit, first.costumeSqlId) : null;
-      data.push({ ...dto, thumbnailUrl: image?.image_url || undefined });
-    }
-    return { data, pagination: { total: integer(count!.total), page, limit } };
-  });
+      return { ...dto, thumbnailUrl: image?.image_url || undefined };
+    }),
+  );
+  return { data, pagination: { total: integer(count!.total), page, limit } };
 }
 
 /** Lấy chi tiết một đơn thuê trang phục sau khi kiểm tra hết hạn giữ hàng. */
