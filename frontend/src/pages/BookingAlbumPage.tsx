@@ -1,5 +1,6 @@
 import { useBookingAlbum } from '../hooks/useBookingAlbum';
 import { AlbumImage } from '../components/BookingAlbumImage';
+import { AlbumSyncProgress } from '../components/AlbumSyncProgress';
 import { CustomerDriveAlbum } from '@/components/customer/CustomerDriveAlbum';
 import { CustomerTextarea } from '@/components/customer/CustomerFields';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -196,9 +197,12 @@ function StaffBookingAlbum({
           </p>
         )}
         {notice && <p role="status">{notice}</p>}
-        {background.message && (
-          <p role={background.failed ? 'alert' : 'status'}>{background.message}</p>
-        )}
+        <AlbumSyncProgress
+          pending={background.pending}
+          failed={background.failed}
+          message={background.message}
+          progress={background.progress}
+        />
       </div>
       {!loaded ? (
         <p role="status">Đang mở album…</p>
@@ -370,10 +374,7 @@ function StaffBookingAlbum({
                         ? 'Tạo link mới (thu hồi link cũ)'
                         : 'Tạo link xem ảnh cho cả lớp'}
                     </button>
-                    <button
-                      disabled={busy || !album.shared}
-                      onClick={() => void command('revoke')}
-                    >
+                    <button disabled={busy || !album.shared} onClick={() => void command('revoke')}>
                       Thu hồi link
                     </button>
                   </div>
@@ -387,74 +388,74 @@ function StaffBookingAlbum({
                 </div>
                 <div className="album-panel">
                   <h2>Giao ảnh đã chỉnh</h2>
-                <label>
-                  Thư mục bản bàn giao · mỗi link một dòng
-                  <textarea
-                    value={deliveryFolders}
-                    onChange={(e) => setDeliveryFolders(e.target.value)}
-                    rows={3}
-                  />
-                </label>
-                <p className="album-hint">
-                  Dùng thư mục riêng cho mỗi phiên bản. Giữ nguyên ảnh đã giao để khách xem lại.
-                </p>
-                <div className="album-actions">
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      void command('delivery-sync', { folders: splitFolders(deliveryFolders) })
-                    }
-                  >
-                    Lấy ảnh đã chỉnh
-                  </button>
-                  <button
-                    disabled={
-                      busy || !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
-                    }
-                    onClick={() => setTab(-1)}
-                  >
-                    Xem bản chuẩn bị giao
-                  </button>
-                  <button
-                    disabled={
-                      busy ||
-                      (lifecycle ?? album.lifecycle) !== 'editing' ||
-                      !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
-                    }
-                    onClick={() =>
-                      void workflowAction('progress.update', {
-                        status: 'delivered',
-                        driveAlbum: true,
-                        albumVersion: album.version,
-                      })
-                    }
-                  >
-                    Gửi bản bàn giao mới
-                  </button>
-                </div>
-                {(lifecycle ?? album.lifecycle) === 'delivered' && (
-                  <>
-                    <label>
-                      Lý do bắt đầu chỉnh lại
-                      <textarea
-                        value={revisionNote}
-                        maxLength={2000}
-                        onChange={(e) => setRevisionNote(e.target.value)}
-                      />
-                    </label>
+                  <label>
+                    Thư mục bản bàn giao · mỗi link một dòng
+                    <textarea
+                      value={deliveryFolders}
+                      onChange={(e) => setDeliveryFolders(e.target.value)}
+                      rows={3}
+                    />
+                  </label>
+                  <p className="album-hint">
+                    Dùng thư mục riêng cho mỗi phiên bản. Giữ nguyên ảnh đã giao để khách xem lại.
+                  </p>
+                  <div className="album-actions">
                     <button
-                      disabled={busy || !revisionNote.trim()}
+                      disabled={busy}
                       onClick={() =>
-                        void workflowAction('delivery.revision.start', {
-                          deliveryVersion: album.latestDeliveryVersion,
-                          note: revisionNote,
+                        void command('delivery-sync', { folders: splitFolders(deliveryFolders) })
+                      }
+                    >
+                      Lấy ảnh đã chỉnh
+                    </button>
+                    <button
+                      disabled={
+                        busy || !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
+                      }
+                      onClick={() => setTab(-1)}
+                    >
+                      Xem bản chuẩn bị giao
+                    </button>
+                    <button
+                      disabled={
+                        busy ||
+                        (lifecycle ?? album.lifecycle) !== 'editing' ||
+                        !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
+                      }
+                      onClick={() =>
+                        void workflowAction('progress.update', {
+                          status: 'delivered',
+                          driveAlbum: true,
+                          albumVersion: album.version,
                         })
                       }
                     >
-                      Bắt đầu chỉnh lại
+                      Gửi bản bàn giao mới
                     </button>
-                  </>
-                )}
+                  </div>
+                  {(lifecycle ?? album.lifecycle) === 'delivered' && (
+                    <>
+                      <label>
+                        Lý do bắt đầu chỉnh lại
+                        <textarea
+                          value={revisionNote}
+                          maxLength={2000}
+                          onChange={(e) => setRevisionNote(e.target.value)}
+                        />
+                      </label>
+                      <button
+                        disabled={busy || !revisionNote.trim()}
+                        onClick={() =>
+                          void workflowAction('delivery.revision.start', {
+                            deliveryVersion: album.latestDeliveryVersion,
+                            note: revisionNote,
+                          })
+                        }
+                      >
+                        Bắt đầu chỉnh lại
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -663,9 +664,12 @@ function StaffBookingAlbum({
                         </p>
                       )}
                       {notice && <p role="status">{notice}</p>}
-                      {background.message && (
-                        <p role={background.failed ? 'alert' : 'status'}>{background.message}</p>
-                      )}
+                      <AlbumSyncProgress
+                        pending={background.pending}
+                        failed={background.failed}
+                        message={background.message}
+                        progress={background.progress}
+                      />
                       <button disabled={busy} onClick={() => void refresh()}>
                         Tải lại album
                       </button>

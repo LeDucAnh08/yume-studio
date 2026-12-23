@@ -623,3 +623,65 @@ select:not([multiple]) {
   animation: yume-pulse 3.6s ease-in-out infinite;
   transform-origin: center;
 }
+
+@keyframes album-sync-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.album-sync-progress {
+  display: grid;
+  gap: 0.45rem;
+  margin-block: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.55);
+}
+
+.album-sync-progress__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.album-sync-progress__text {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+
+.album-sync-progress__percent {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+.album-sync-progress__track {
+  position: relative;
+  height: 0.45rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: hsl(var(--secondary));
+}
+
+.album-sync-progress__fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  transition: width 280ms ease;
+}
+
+.album-sync-progress__fill--indeterminate {
+  width: 30%;
+  animation: album-sync-indeterminate 1.4s ease-in-out infinite;
+}

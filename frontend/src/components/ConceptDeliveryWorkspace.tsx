@@ -27,6 +27,7 @@ import {
   ConceptReplacementUpload,
 } from './ConceptAlbumMedia';
 import { useAlbumOperation } from '@/hooks/useAlbumOperation';
+import { AlbumSyncProgress } from './AlbumSyncProgress';
 import { isQueuedAlbum } from '@/services/backgroundJobService';
 import {
   conceptError,
@@ -1369,17 +1370,14 @@ export function ConceptDeliveryWorkspace({
             {notice}
           </p>
         )}
-        {background.message && (
-          <p
-            className={
-              background.pending || background.failed ? 'photographer-delivery__message' : 'sr-only'
-            }
-            data-tone={background.failed ? 'error' : undefined}
-            role={background.failed ? 'alert' : 'status'}
-          >
-            {background.message}
-          </p>
-        )}
+        <AlbumSyncProgress
+          pending={background.pending}
+          failed={background.failed}
+          message={background.message}
+          progress={background.progress}
+          className="photographer-delivery__message"
+          srOnlyWhenSettled
+        />
         {loaded && panel}
         {album && order.canManage && (
           <details className="photographer-delivery__details">

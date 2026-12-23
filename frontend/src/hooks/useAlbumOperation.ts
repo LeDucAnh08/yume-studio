@@ -110,13 +110,19 @@ export function useAlbumOperation(
   const pending = !!job && ['pending', 'running'].includes(job.status);
   const message =
     job?.status === 'pending'
-      ? 'Đang chờ đồng bộ ảnh. Bạn có thể quay lại trang sau.'
+      ? job.message || 'Đang chờ đồng bộ ảnh. Bạn có thể quay lại trang sau.'
       : job?.status === 'running'
-        ? 'Đang đồng bộ ảnh. Danh sách hiện tại được giữ nguyên.'
+        ? job.message || 'Đang đồng bộ ảnh. Danh sách hiện tại được giữ nguyên.'
         : job?.status === 'failed'
           ? `${job.message} Kiểm tra thông tin rồi nhấn Đồng bộ để gửi yêu cầu mới.`
           : job?.status === 'succeeded'
             ? 'Đã đồng bộ ảnh.'
             : '';
-  return { watch, pending, message, failed: job?.status === 'failed' };
+  return {
+    watch,
+    pending,
+    message,
+    failed: job?.status === 'failed',
+    progress: job?.progress ?? null,
+  };
 }

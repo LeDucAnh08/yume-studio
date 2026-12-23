@@ -38,6 +38,59 @@ describe('album operation tracking', () => {
     expect(complete).toHaveBeenCalledOnce();
     unmount();
   });
+  it('exposes real scanning and saving percentage progress updates', async () => {
+    const complete = vi.fn().mockResolvedValue(undefined);
+    mocks.get
+      .mockResolvedValueOnce({
+        ...pending,
+        status: 'running',
+        message: 'Đang quét Google Drive · 2/5 thư mục · 120 ảnh',
+        progress: {
+          phase: 'scanning',
+          percent: null,
+          foldersDone: 2,
+          foldersTotal: 5,
+          photosFound: 120,
+        },
+      })
+      .mockResolvedValueOnce({
+        ...pending,
+        status: 'running',
+        message: 'Đang lưu ảnh vào album · 60/120 ảnh (50%)',
+        progress: {
+          phase: 'saving',
+          percent: 50,
+          photosDone: 60,
+          photosTotal: 120,
+        },
+      })
+      .mockResolvedValueOnce({
+        ...pending,
+        status: 'succeeded',
+        message: 'Đã đồng bộ ảnh.',
+        progress: { phase: 'done', percent: 100 },
+      });
+    const { result, unmount } = renderHook(() =>
+      useAlbumOperation('yearbook', 'order-1', true, complete),
+    );
+    await act(async () => {});
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(result.current.message).toBe('Đang quét Google Drive · 2/5 thư mục · 120 ảnh');
+    expect(result.current.progress).toEqual({
+      phase: 'scanning',
+      percent: null,
+      foldersDone: 2,
+      foldersTotal: 5,
+      photosFound: 120,
+    });
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(result.current.message).toBe('Đang lưu ảnh vào album · 60/120 ảnh (50%)');
+    expect(result.current.progress?.percent).toBe(50);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(result.current.pending).toBe(false);
+    expect(result.current.progress?.percent).toBe(100);
+    unmount();
+  });
   it('keeps a failed operation visible without discarding the current album', async () => {
     mocks.get.mockResolvedValue({ ...pending, status: 'failed', message: 'Album đã thay đổi.' });
     const complete = vi.fn();

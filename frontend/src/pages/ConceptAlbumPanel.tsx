@@ -1,5 +1,6 @@
 import { isQueuedAlbum } from '../services/backgroundJobService';
 import { useAlbumOperation } from '../hooks/useAlbumOperation';
+import { AlbumSyncProgress } from '../components/AlbumSyncProgress';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useParams } from 'react-router-dom';
@@ -374,9 +375,12 @@ export default function ConceptAlbumPanel({
           </Button>
         </p>
       )}
-      {background.message && (
-        <p role={background.failed ? 'alert' : 'status'}>{background.message}</p>
-      )}
+      <AlbumSyncProgress
+        pending={background.pending}
+        failed={background.failed}
+        message={background.message}
+        progress={background.progress}
+      />
       {order.canEdit && (
         <details className="concept-card" open={!album}>
           <summary>Nguồn ảnh Google Drive</summary>

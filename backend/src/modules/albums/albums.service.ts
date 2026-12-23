@@ -188,6 +188,11 @@ async function sharedAccess(
   };
 }
 
+export interface SyncSaveProgress {
+  photosDone: number;
+  photosTotal: number;
+}
+
 /** Đồng bộ ảnh và thư mục từ Drive vào album_photos theo version (chặn ghi đè ảnh concept đang chọn nếu đổi checksum). */
 async function syncPhotos(
   unit: SqlUnit,
@@ -195,6 +200,7 @@ async function syncPhotos(
   source: Source,
   version: number,
   service: AlbumService,
+  onProgress?: (progress: SyncSaveProgress) => void,
 ) {
   if (
     version === 0 &&
@@ -203,6 +209,8 @@ async function syncPhotos(
   )
     throw new SqlProblem(409, 'Mở lại lựa chọn trước khi cập nhật ảnh.');
   await markAlbumPhotosUnavailable(unit, a.id, version);
+  const photosTotal = source.images.length;
+  onProgress?.({ photosDone: 0, photosTotal });
   for (const [position, image] of source.images.entries()) {
     const p = await findAlbumPhotoByDriveId(unit, a.id, version, image.id);
     const old = p && readJson<Record<string, any>>(p.drive_metadata, {});
@@ -236,6 +244,7 @@ async function syncPhotos(
         created_at: new Date(),
         updated_at: new Date(),
       });
+    onProgress?.({ photosDone: position + 1, photosTotal });
   }
   if (version === 0) {
     await replaceAlbumFolders(unit, a.id, source.folders);
@@ -553,6 +562,7 @@ export async function executeAlbumCommand(
   suppliedSource?: Source,
   beforeCommit?: (unit: SqlUnit) => Promise<void>,
   shared?: { publicId: string; token: string },
+  onProgress?: (progress: SyncSaveProgress) => void,
 ) {
   commandKey(key);
   if (
@@ -707,7 +717,14 @@ export async function executeAlbumCommand(
         a.title = text(b.title || a.title, 160);
         if (b.limit !== undefined) a.selection_limit = integer(b.limit, 'Giới hạn chọn', 0, 10000);
       }
-      await syncPhotos(unit, a, source!, operation === 'delivery-sync' ? -1 : 0, service);
+      await syncPhotos(
+        unit,
+        a,
+        source!,
+        operation === 'delivery-sync' ? -1 : 0,
+        service,
+        onProgress,
+      );
       const count = await countSelectedAvailablePhotos(unit, a.id);
       if (service === 'yearbook' && a.selection_limit && count > a.selection_limit)
         throw new SqlProblem(409, 'Số ảnh đã chọn vượt giới hạn album.');
