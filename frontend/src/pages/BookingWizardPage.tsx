@@ -47,7 +47,13 @@ import { useAuth } from '../context/AuthContext';
 import { safeBookingReturnTo } from '../utils/returnTo';
 import type { Package } from '../types';
 import AdminYearbookOrderForm from '../components/AdminYearbookOrderForm';
-import { Input as StaffInput } from '../components/ui';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Input as StaffInput,
+} from '../components/ui';
 
 const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const parseVietnamDateTime = (value: string) => new Date(`${value}:00+07:00`).getTime();
@@ -102,6 +108,7 @@ const errorText = (error: unknown) =>
   (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
   'Chưa gửi được yêu cầu. Thông tin của bạn vẫn được lưu, hãy thử lại.';
 const MAX_REQUEST_DURATION = 7 * 24 * 60 * 60 * 1000;
+const MIN_YEARBOOK_MEMBERS = 20;
 
 type WizardErrors = Partial<
   Record<
@@ -168,7 +175,11 @@ function validatePhone(value: string): string | undefined {
   }
 }
 
-function validateStepTwo(draft: BookingDraft, automaticEnd = false): WizardErrors {
+function validateStepTwo(
+  draft: BookingDraft,
+  automaticEnd = false,
+  enforceMinMembers = true,
+): WizardErrors {
   const errors: WizardErrors = {};
   if (!draft.className.trim()) errors.className = 'Nhập tên lớp hoặc nhóm.';
   else if (draft.className.length > 120) errors.className = 'Tên lớp / nhóm tối đa 120 ký tự.';
@@ -181,6 +192,8 @@ function validateStepTwo(draft: BookingDraft, automaticEnd = false): WizardError
   const members = Number(draft.members);
   if (!/^\d+$/.test(draft.members.trim()) || members < 1 || members > 1000) {
     errors.members = 'Nhập số thành viên là số nguyên từ 1 đến 1.000.';
+  } else if (enforceMinMembers && members < MIN_YEARBOOK_MEMBERS) {
+    errors.members = `Dịch vụ chụp kỷ yếu chỉ nhận lớp có từ ${MIN_YEARBOOK_MEMBERS} thành viên trở lên.`;
   } else if (draft.students.slice(members).some(hasStudentDetails)) {
     errors.members =
       'Các hàng ngoài số lượng mới vẫn có thông tin. Tăng lại số thành viên để kiểm tra và xóa nội dung các hàng đó trước khi giảm.';
@@ -394,6 +407,7 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
   const [errors, setErrors] = useState<WizardErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [minMembersModalOpen, setMinMembersModalOpen] = useState(false);
   const submittedRef = useRef(false);
   const [minimumTime] = useState(() => vietnamDateTimeInput(new Date(Date.now() + 5 * 60_000)));
   const minimumShootDay =
@@ -596,10 +610,20 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
       step === 1
         ? validateStepOne(draft, packages)
         : step === 2
-          ? validateStepTwo(draft, !!shootingHours)
+          ? validateStepTwo(draft, !!shootingHours, !staff)
           : validateStudents(draft);
     setErrors(nextErrors);
     const nativeValid = validateCustomerContainer(wizardContainer.current);
+    if (
+      step === 2 &&
+      !staff &&
+      /^\d+$/.test(draft.members.trim()) &&
+      Number(draft.members) >= 1 &&
+      Number(draft.members) < MIN_YEARBOOK_MEMBERS
+    ) {
+      setMinMembersModalOpen(true);
+      return;
+    }
     if (Object.keys(nextErrors).length || !nativeValid) {
       document.getElementById(Object.keys(nextErrors)[0])?.focus();
       return;
@@ -633,7 +657,7 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
     if (loadingPackages || submitting || (staff && excelBusy)) return;
     const validation = {
       ...validateStepOne(draft, packages),
-      ...validateStepTwo(draft, !!shootingHours),
+      ...validateStepTwo(draft, !!shootingHours, !staff),
       ...validateStudents(draft),
     };
     if (Object.keys(validation).length) {
@@ -644,7 +668,16 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
           ? 2
           : 3;
       updateDraft({ step: firstStep });
-      window.setTimeout(() => document.getElementById(Object.keys(validation)[0])?.focus(), 0);
+      if (
+        !staff &&
+        /^\d+$/.test(draft.members.trim()) &&
+        Number(draft.members) >= 1 &&
+        Number(draft.members) < MIN_YEARBOOK_MEMBERS
+      ) {
+        setMinMembersModalOpen(true);
+      } else {
+        window.setTimeout(() => document.getElementById(Object.keys(validation)[0])?.focus(), 0);
+      }
       return;
     }
     if (!user) {
@@ -1168,13 +1201,17 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
                   }}
                 />
               </Field>
-              <Field id="members" label="Số thành viên dự kiến" error={errors.members}>
+              <Field
+                id="members"
+                label={`Số thành viên dự kiến (tối thiểu ${MIN_YEARBOOK_MEMBERS} người)`}
+                error={errors.members}
+              >
                 <Input
                   id="members"
                   required
                   type="text"
                   inputMode="numeric"
-                  placeholder="Ví dụ: 40"
+                  placeholder={`Ví dụ: 40 (tối thiểu ${MIN_YEARBOOK_MEMBERS})`}
                   value={draft.members}
                   aria-invalid={!!errors.members}
                   onChange={(event) => updateDraft({ members: event.target.value })}
@@ -1597,6 +1634,35 @@ export default function BookingWizardPage({ staff = false }: { staff?: boolean }
           </section>
         )}
       </ContentTag>
+      <Dialog open={minMembersModalOpen} onOpenChange={setMinMembersModalOpen}>
+        <DialogContent className="max-w-md bg-white text-neutral-900">
+          <DialogTitle>Chưa đủ số lượng thành viên tối thiểu</DialogTitle>
+          <DialogDescription className="text-sm text-neutral-600">
+            Dịch vụ chụp kỷ yếu của Yume Studio chỉ nhận lớp có từ{' '}
+            <strong>{MIN_YEARBOOK_MEMBERS} thành viên trở lên</strong> (bạn đang nhập{' '}
+            <strong>{draft.members || 0}</strong> thành viên).
+          </DialogDescription>
+          <p className="text-sm text-neutral-600">
+            Nếu nhóm của bạn dưới {MIN_YEARBOOK_MEMBERS} người, bạn có thể tham khảo dịch vụ{' '}
+            <strong>Chụp concept</strong> để có gói chụp linh hoạt và tiết kiệm hơn.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setMinMembersModalOpen(false);
+                window.setTimeout(() => document.getElementById('members')?.focus(), 0);
+              }}
+            >
+              Điều chỉnh sĩ số
+            </Button>
+            <Button asChild>
+              <Link to="/concept-booking">Xem dịch vụ Chụp concept</Link>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

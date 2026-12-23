@@ -325,7 +325,31 @@ export default function BookingWorkflowDetailPage({
   const [selectedPhotographerIds, setSelectedPhotographerIds] = useState<string[]>([]);
   const [classShareUrl, setClassShareUrl] = useState('');
   const [sharingAlbum, setSharingAlbum] = useState(false);
+  const [memberIntakeLink, setMemberIntakeLink] = useState('');
   const mutationKeys = useRef(new Map<string, string>());
+
+  const handleOpenMemberLink = async () => {
+    const updated = await runAction('member-link.open', {});
+    const token = updated?.workflow?.memberEntry?.token;
+    if (token) {
+      const url = `${window.location.origin}/member-intake/${encodeURIComponent(token)}`;
+      setMemberIntakeLink(url);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success('Đã tạo và sao chép link nhập thông tin thành viên lớp.');
+      } catch {
+        toast.success('Đã tạo link nhập thông tin thành viên lớp.');
+      }
+    }
+  };
+
+  const handleCloseMemberLink = async () => {
+    const updated = await runAction('member-link.close', {});
+    if (updated) {
+      setMemberIntakeLink('');
+      toast.success('Đã đóng link nhập thông tin thành viên.');
+    }
+  };
 
   const handleCreateClassShareLink = async () => {
     if (!id || sharingAlbum) return;
@@ -2065,6 +2089,81 @@ export default function BookingWorkflowDetailPage({
                   : 'Chưa giữ lịch'}
             </span>
           </div>
+          {(isAdmin || isClient) &&
+            quoteAccepted &&
+            (booking.packageAgreement
+              ? workflow.lifecycle === 'confirmed'
+              : !workflow.resources?.scheduleId) && (
+              <div
+                className={
+                  customer
+                    ? 'customer-order-inset customer-order-stack'
+                    : 'space-y-3 rounded-xl border bg-muted/20 p-4'
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className={customer ? 'customer-order-title' : 'font-semibold'}>
+                      Link cho học sinh tự nhập thông tin thành viên lớp
+                    </h3>
+                    <p className={customer ? 'customer-caption' : 'text-xs text-muted-foreground'}>
+                      {workflow.memberEntry?.opened
+                        ? 'Link đang mở. Gửi cho các bạn trong lớp để tự điền họ tên, chiều cao, cân nặng và size đồ.'
+                        : 'Sau khi chốt gói xong, tạo link gửi vào nhóm lớp để học sinh tự điền thông tin thành viên.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant={workflow.memberEntry?.opened ? 'outline' : 'default'}
+                      disabled={busy !== ''}
+                      onClick={() => void handleOpenMemberLink()}
+                    >
+                      {busy === 'member-link.open'
+                        ? 'Đang tạo link…'
+                        : workflow.memberEntry?.opened
+                          ? 'Tạo link mới'
+                          : 'Tạo link nhập thông tin lớp'}
+                    </Button>
+                    {workflow.memberEntry?.opened && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy !== ''}
+                        onClick={() => void handleCloseMemberLink()}
+                      >
+                        Đóng link
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {memberIntakeLink && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Input
+                        readOnly
+                        value={memberIntakeLink}
+                        aria-label="Link nhập thông tin lớp"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(memberIntakeLink);
+                          toast.success('Đã sao chép link nhập thông tin lớp.');
+                        } catch {
+                          toast.info('Vui lòng chọn và sao chép link trong ô bên cạnh.');
+                        }
+                      }}
+                    >
+                      Sao chép link
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           {!customer && workflow.costumeAllocationPlan && (
             <div className="space-y-3 rounded-xl border bg-background p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
