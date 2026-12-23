@@ -460,7 +460,7 @@ export function PhotographerDeliveryWorkspace({
     review: accepted,
   };
   const activeWork = busy || uploadBusy;
-  const sourceDisabled = busy || !editing || album?.status === 'closed';
+  const sourceDisabled = busy || !editing || published;
   const archived = workflow.deliveryHistory.filter((item) => item.version !== latest);
   const deliveries =
     progress && latest
@@ -624,17 +624,19 @@ export function PhotographerDeliveryWorkspace({
                 >
                   Cập nhật từ Drive
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    if (album) setSource(sourceValues(album));
-                    setEditingSource('album');
-                  }}
-                >
-                  Sửa nguồn ảnh
-                </Button>
+                {!published && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      if (album) setSource(sourceValues(album));
+                      setEditingSource('album');
+                    }}
+                  >
+                    Sửa nguồn ảnh
+                  </Button>
+                )}
               </>
             )}
           </div>

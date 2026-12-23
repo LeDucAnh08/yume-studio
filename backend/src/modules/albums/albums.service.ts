@@ -22,11 +22,13 @@ import {
   type AlbumService,
   albumEvent,
   countSelectedAvailablePhotos,
+  deleteUnavailableAlbumPhotos,
   ensureAlbum,
   externalAlbumPhotoId,
   externalOrderId,
   findActiveOrderCrew,
   findAlbumByOrderId,
+  findAlbumFolders,
   findAlbumFoldersByOrder,
   findAlbumPhotoByDriveId,
   findAlbumPhotoByDriveIdAvailable,
@@ -208,6 +210,19 @@ async function syncPhotos(
       (service === 'concept' && !['draft', 'selecting'].includes(a.status)))
   )
     throw new SqlProblem(409, 'Mở lại lựa chọn trước khi cập nhật ảnh.');
+  if (version === 0 && a.status !== 'draft') {
+    const existingFolders = await findAlbumFolders(unit, a.id);
+    const folderKey = (id: string, resourceKey?: string | null) => `${id}:${resourceKey || ''}`;
+    const currentSet = existingFolders
+      .map((f) => folderKey(String(f.drive_folder_id), f.resource_key))
+      .sort();
+    const nextSet = source.folders.map((f) => folderKey(f.id, f.resourceKey)).sort();
+    if (
+      currentSet.length !== nextSet.length ||
+      currentSet.some((value, index) => value !== nextSet[index])
+    )
+      throw new SqlProblem(409, 'Chỉ được đổi nguồn ảnh khi album chưa xuất bản.');
+  }
   await markAlbumPhotosUnavailable(unit, a.id, version);
   const photosTotal = source.images.length;
   onProgress?.({ photosDone: 0, photosTotal });
@@ -246,6 +261,7 @@ async function syncPhotos(
       });
     onProgress?.({ photosDone: position + 1, photosTotal });
   }
+  await deleteUnavailableAlbumPhotos(unit, a.id, version);
   if (version === 0) {
     await replaceAlbumFolders(unit, a.id, source.folders);
     if (!source.images.some((p) => p.id === a.cover_drive_id))

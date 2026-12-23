@@ -526,7 +526,7 @@ export function ConceptDeliveryWorkspace({
               value={title}
               required
               maxLength={160}
-              disabled={busy || (!!album && !['draft', 'selecting'].includes(album.status))}
+              disabled={busy || (!!album && album.status !== 'draft')}
               onChange={(event) => setTitle(event.target.value)}
             />
             <label htmlFor={`${formId}-folders`}>Thư mục Google Drive</label>
@@ -537,7 +537,7 @@ export function ConceptDeliveryWorkspace({
                 placeholder="Dán link thư mục ảnh chỉnh màu trên Drive"
                 rows={3}
                 required
-                disabled={busy || (!!album && !['draft', 'selecting'].includes(album.status))}
+                disabled={busy || (!!album && album.status !== 'draft')}
                 aria-describedby={`${formId}-folder-hint`}
                 onChange={(event) => setFolders(event.target.value)}
               />
@@ -555,7 +555,7 @@ export function ConceptDeliveryWorkspace({
                 max={10000}
                 value={limit}
                 required
-                disabled={busy || (!!album && !['draft', 'selecting'].includes(album.status))}
+                disabled={busy || (!!album && album.status !== 'draft')}
                 onChange={(event) => setLimit(event.target.value)}
               />
               <span className="photographer-delivery__muted">
@@ -563,10 +563,7 @@ export function ConceptDeliveryWorkspace({
               </span>
             </div>
             <div className="photographer-delivery__actions photographer-delivery__form-actions">
-              <Button
-                type="submit"
-                disabled={busy || (!!album && !['draft', 'selecting'].includes(album.status))}
-              >
+              <Button type="submit" disabled={busy || (!!album && album.status !== 'draft')}>
                 Lưu và lấy ảnh
               </Button>
               {!!imported && (
@@ -610,14 +607,16 @@ export function ConceptDeliveryWorkspace({
                 >
                   Cập nhật từ Drive
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setEditingSource('album')}
-                >
-                  Sửa nguồn ảnh
-                </Button>
+                {album.status === 'draft' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setEditingSource('album')}
+                  >
+                    Sửa nguồn ảnh
+                  </Button>
+                )}
               </>
             )}
           </div>

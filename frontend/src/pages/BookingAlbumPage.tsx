@@ -225,14 +225,16 @@ function StaffBookingAlbum({
                     Thư mục Drive · mỗi link một dòng
                     <textarea
                       value={folders}
+                      disabled={busy || (!!album && album.status !== 'draft')}
                       onChange={(e) => setFolders(e.target.value)}
                       placeholder="https://drive.google.com/drive/folders/..."
                       rows={3}
                     />
                   </label>
                   <p className="album-hint">
-                    Bật “Bất kỳ ai có đường liên kết” trên Drive. Chỉ ảnh trực tiếp trong từng thư
-                    mục được đưa vào album.
+                    {album && album.status !== 'draft'
+                      ? 'Album đã xuất bản; không thể đổi nguồn ảnh (chỉ cập nhật lại từ thư mục hiện tại).'
+                      : 'Bật “Bất kỳ ai có đường liên kết” trên Drive. Chỉ ảnh trực tiếp trong từng thư mục được đưa vào album.'}
                   </p>
                   <label>
                     Số ảnh được chọn · 0 là không giới hạn
@@ -246,7 +248,7 @@ function StaffBookingAlbum({
                   </label>
                   <div className="album-actions">
                     <button
-                      disabled={busy}
+                      disabled={busy || (!!album && album.status !== 'draft')}
                       onClick={() =>
                         void command('configure', {
                           title,

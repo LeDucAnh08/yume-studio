@@ -398,7 +398,7 @@ export default function ConceptAlbumPanel({
           </label>
           <div className="concept-actions">
             <Button
-              disabled={busy || !folders.trim()}
+              disabled={busy || !folders.trim() || (!!album && album.status !== 'draft')}
               onClick={() =>
                 void command('sync', {
                   title,
