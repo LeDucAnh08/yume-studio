@@ -81,7 +81,10 @@ describe('Unified orders tabs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByText(/Chưa có đơn phù hợp với trạng thái này/);
     expect(mocks.bookings).toHaveBeenLastCalledWith(1, 20, 'active');
-    expect(screen.getByRole('tab', { name: 'Chụp ảnh' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Chụp kỉ yếu' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
   it('directly opens rentals without loading bookings', async () => {
     open('?tab=rentals');
@@ -582,7 +585,10 @@ describe('Unified orders tabs', () => {
     );
     open();
     const list = await screen.findByRole('list', { name: 'Danh sách đơn chụp ảnh' });
-    expect(screen.getByRole('tab', { name: 'Chụp ảnh' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Chụp kỉ yếu' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     fireEvent.click(within(list).getByRole('button', { name: /Sân trường/ }));
     const preview = await screen.findByRole('region', { name: 'Sân trường' });
     expect(await within(preview).findByRole('region', { name: 'Tiến độ đơn' })).toHaveTextContent(

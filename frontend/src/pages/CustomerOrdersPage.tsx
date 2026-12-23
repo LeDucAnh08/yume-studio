@@ -54,7 +54,7 @@ export default function CustomerOrdersPage() {
         onValueChange={(value) => setParams({ tab: value })}
       >
         <Tabs.List aria-label="Loại đơn" className="customer-order-tabs">
-          <Tabs.Trigger value="bookings">Chụp ảnh</Tabs.Trigger>
+          <Tabs.Trigger value="bookings">Chụp kỉ yếu</Tabs.Trigger>
           <Tabs.Trigger value="rentals">Thuê trang phục</Tabs.Trigger>
           <Tabs.Trigger value="concepts">Chụp concept</Tabs.Trigger>
           <Tabs.Trigger value="prints">In ảnh</Tabs.Trigger>

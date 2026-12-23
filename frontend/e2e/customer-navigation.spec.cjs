@@ -43,7 +43,7 @@ test('public pages and the signed-in orders workspace have independent navigatio
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(/\/account\/orders$/);
-  await expect(page.getByRole('tab', { name: 'Chụp ảnh', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Chụp kỉ yếu', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('main')).toHaveCount(1);
   const menu = header.getByRole('button', { name: 'Mở menu điều hướng' });
   await menu.click();
@@ -62,7 +62,7 @@ test('public pages and the signed-in orders workspace have independent navigatio
   await expect(page.getByText('Chưa có đơn thuê', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Thuê trang phục', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Chụp ảnh', exact: true }).focus();
+  await page.getByRole('tab', { name: 'Chụp kỉ yếu', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/tab=bookings/);
   await page.goBack();
