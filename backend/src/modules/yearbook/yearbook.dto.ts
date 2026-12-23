@@ -106,8 +106,7 @@ export async function photoList(unit: SqlUnit, deliveryId: string, orderId: stri
         ...(item.original_photo_id
           ? {
               originalPhotoId:
-                albumPhotoMap.get(String(item.original_photo_id)) ||
-                String(item.original_photo_id),
+                albumPhotoMap.get(String(item.original_photo_id)) || String(item.original_photo_id),
             }
           : {}),
       };
@@ -453,7 +452,11 @@ export function yearbookFeedDto(
       packageReservation: row.package_reservation_status
         ? { status: row.package_reservation_status, expiresAt: row.package_reservation_expires_at }
         : null,
-      thumbnailUrl: image ? '/api/media/packages/' + encodeURIComponent(image) : undefined,
+      thumbnailUrl: image
+        ? image.startsWith('/') || /^https?:\/\//i.test(image)
+          ? image
+          : '/api/media/packages/' + encodeURIComponent(image)
+        : undefined,
       ...(isOperator(user) || String(row.client_id) === user.sqlId
         ? {
             payment: {

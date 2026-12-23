@@ -57,7 +57,7 @@
 
 .customer-ui .customer-wizard__photo {
   width: 100%;
-  aspect-ratio: 8 / 7;
+  aspect-ratio: 3 / 2;
 }
 
 .customer-ui .customer-wizard__photo img {
@@ -666,7 +666,7 @@
 }
 
 .customer-ui .customer-wizard--account .customer-wizard__photo {
-  aspect-ratio: 1;
+  aspect-ratio: 3 / 2;
 }
 
 .customer-ui .customer-wizard--account .customer-wizard__intro {

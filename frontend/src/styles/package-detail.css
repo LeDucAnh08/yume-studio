@@ -48,13 +48,13 @@
   margin-bottom: 24px;
 }
 .package-detail__cover .customer-image {
-  aspect-ratio: 16 / 7;
+  aspect-ratio: 16 / 9;
 }
 .package-detail__cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 25%;
+  object-position: center;
 }
 .package-detail__layout {
   display: grid;
@@ -124,7 +124,7 @@
   text-align: left;
 }
 .package-detail__photo .customer-image {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
 }
 .package-detail__photo img {
   width: 100%;

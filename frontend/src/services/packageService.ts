@@ -33,4 +33,6 @@ export const packageService = {
 };
 
 export const packageImageUrl = (id: string) =>
-  `${(api.defaults.baseURL || '/api').replace(/\/$/, '')}/media/packages/${encodeURIComponent(id)}`;
+  id.startsWith('/') || /^https?:\/\//i.test(id)
+    ? id
+    : `${(api.defaults.baseURL || '/api').replace(/\/$/, '')}/media/packages/${encodeURIComponent(id)}`;
