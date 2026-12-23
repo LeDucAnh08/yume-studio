@@ -472,10 +472,15 @@ export default function BookingWorkflowDetailPage({
     !isClient &&
     typeof staffReturnTo === 'string' &&
     /^\/customers\/[A-Za-z0-9_-]+$/.test(staffReturnTo);
+  const returningToSchedules = !isClient && staffReturnTo === '/schedules';
   const backState = returningToClass
     ? { classListReturnTo: location.state?.classListReturnTo }
     : undefined;
-  const backLabel = returningToClass ? '← Chi tiết lớp' : '← Quay lại danh sách';
+  const backLabel = returningToClass
+    ? '← Chi tiết lớp'
+    : returningToSchedules
+      ? '← Lịch chụp'
+      : '← Quay lại danh sách';
   const backPath = isClient
     ? typeof ordersReturnTo === 'string' &&
       (ordersReturnTo === '/account/orders' || ordersReturnTo.startsWith('/account/orders?'))
@@ -483,6 +488,7 @@ export default function BookingWorkflowDetailPage({
       : '/account/orders?tab=bookings'
     : typeof staffReturnTo === 'string' &&
         (returningToClass ||
+          returningToSchedules ||
           staffReturnTo === '/' ||
           staffReturnTo.startsWith('/?') ||
           staffReturnTo === '/workflow-bookings' ||
@@ -2066,8 +2072,8 @@ export default function BookingWorkflowDetailPage({
                   <h3 className="font-semibold">Phân bổ trang phục tự động theo gói chụp</h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Tổng cần: <strong>{workflow.costumeAllocationPlan.totalNeeded}</strong> bộ · Tự
-                    phân bổ từ kho:{' '}
-                    <strong>{workflow.costumeAllocationPlan.totalAllocated}</strong> bộ · Thiếu:{' '}
+                    phân bổ từ kho: <strong>{workflow.costumeAllocationPlan.totalAllocated}</strong>{' '}
+                    bộ · Thiếu:{' '}
                     <strong
                       className={
                         workflow.costumeAllocationPlan.totalShortage > 0 &&
@@ -2104,16 +2110,15 @@ export default function BookingWorkflowDetailPage({
                         ngoài các mẫu/size thiếu bên dưới, sau đó bấm xác nhận khi đã chuẩn bị xong.
                       </p>
                     </div>
-                    {isAdmin &&
-                      ['confirmed', 'shooting'].includes(workflow.lifecycle) && (
-                        <Button
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => void runAction('costumes.shortage.resolve', {})}
-                        >
-                          Đã chuẩn bị đồ thiếu
-                        </Button>
-                      )}
+                    {isAdmin && ['confirmed', 'shooting'].includes(workflow.lifecycle) && (
+                      <Button
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void runAction('costumes.shortage.resolve', {})}
+                      >
+                        Đã chuẩn bị đồ thiếu
+                      </Button>
+                    )}
                   </div>
                 )}
 
@@ -3330,43 +3335,43 @@ export default function BookingWorkflowDetailPage({
         <>
           <OrderDeadlineBanner deadline={yearbookDeadline} />
           <AdminYearbookOrder
-          record={record}
-          tab={adminTab.orderId === booking._id ? adminTab.value : 'overview'}
-          onTabChange={(value) => setAdminTab({ orderId: booking._id, value })}
-          title={title}
-          now={now}
-          canEditMembers={canEditMembers}
-          canConfirmResources={canConfirmResources}
-          canQuote={canQuote}
-          timeline={timeline}
-          formatDate={formatDateOnly}
-          formatTime={formatDateTime}
-          panels={{
-            schedule: (
-              <>
-                {crewPanel}
-                {setupPanel}
-                {resourcesPanel}
-              </>
-            ),
-            students: studentsPanel,
-            payments: (
-              <>
-                {depositPanel}
-                {paymentsPanel}
-                {!workflow.quote && (
-                  <p className="text-sm text-muted-foreground">Chưa có báo giá để đối soát.</p>
-                )}
-              </>
-            ),
-            delivery: workflow.progress ? (
-              deliveryPanel
-            ) : (
-              <p className="text-sm text-muted-foreground">Chưa có thông tin bàn giao.</p>
-            ),
-            history: historyPanel,
-          }}
-        />
+            record={record}
+            tab={adminTab.orderId === booking._id ? adminTab.value : 'overview'}
+            onTabChange={(value) => setAdminTab({ orderId: booking._id, value })}
+            title={title}
+            now={now}
+            canEditMembers={canEditMembers}
+            canConfirmResources={canConfirmResources}
+            canQuote={canQuote}
+            timeline={timeline}
+            formatDate={formatDateOnly}
+            formatTime={formatDateTime}
+            panels={{
+              schedule: (
+                <>
+                  {crewPanel}
+                  {setupPanel}
+                  {resourcesPanel}
+                </>
+              ),
+              students: studentsPanel,
+              payments: (
+                <>
+                  {depositPanel}
+                  {paymentsPanel}
+                  {!workflow.quote && (
+                    <p className="text-sm text-muted-foreground">Chưa có báo giá để đối soát.</p>
+                  )}
+                </>
+              ),
+              delivery: workflow.progress ? (
+                deliveryPanel
+              ) : (
+                <p className="text-sm text-muted-foreground">Chưa có thông tin bàn giao.</p>
+              ),
+              history: historyPanel,
+            }}
+          />
         </>
       ) : (
         <>

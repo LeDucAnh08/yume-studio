@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PhotographerSchedulePage from './PhotographerSchedulePage';
 import type { PersonalSchedule } from '../services/scheduleService';
+
+function LocationEcho() {
+  const loc = useLocation();
+  return <output data-testid="location">{`${loc.pathname}:${JSON.stringify(loc.state)}`}</output>;
+}
 
 const mocks = vi.hoisted(() => ({
   calendar: vi.fn(),
@@ -37,7 +43,11 @@ afterEach(() => {
 
 describe('personal monthly shoot calendar', () => {
   it('loads the complete 42-day range, keeps every November day, and navigates months/today', async () => {
-    const { container } = render(<PhotographerSchedulePage />);
+    const { container } = render(
+      <MemoryRouter>
+        <PhotographerSchedulePage />
+      </MemoryRouter>,
+    );
     await screen.findByText('0 lịch được phân công');
     expect(mocks.calendar).toHaveBeenCalledWith(
       '2026-10-26',
@@ -76,7 +86,11 @@ describe('personal monthly shoot calendar', () => {
       event({ _id: 'first', title: 'Đầu tháng', shootDate: '2026-10-31T17:00:00Z' }),
       event({ _id: 'last', title: 'Cuối tháng', shootDate: '2026-11-30T16:59:59Z' }),
     ]);
-    const { container } = render(<PhotographerSchedulePage />);
+    const { container } = render(
+      <MemoryRouter>
+        <PhotographerSchedulePage />
+      </MemoryRouter>,
+    );
     await screen.findByText('5 lịch được phân công');
     expect(
       within(container.querySelector('[data-day="2026-11-01"]') as HTMLElement).getByText(
@@ -110,7 +124,11 @@ describe('personal monthly shoot calendar', () => {
           }),
       )
       .mockResolvedValue([]);
-    const { rerender } = render(<PhotographerSchedulePage />);
+    const { rerender } = render(
+      <MemoryRouter>
+        <PhotographerSchedulePage />
+      </MemoryRouter>,
+    );
     const oldSignal = mocks.calendar.mock.calls[0][2] as AbortSignal;
     fireEvent.click(screen.getByRole('button', { name: 'Tháng sau' }));
     await screen.findByText('0 lịch được phân công');
@@ -118,18 +136,64 @@ describe('personal monthly shoot calendar', () => {
     await act(async () => finishOld([event({ title: 'Dữ liệu cũ' })]));
     expect(screen.queryByText('Dữ liệu cũ')).not.toBeInTheDocument();
     mocks.user = { _id: 'photo-2', roles: [3], name: 'Người khác' };
-    rerender(<PhotographerSchedulePage />);
+    rerender(
+      <MemoryRouter>
+        <PhotographerSchedulePage />
+      </MemoryRouter>,
+    );
     await waitFor(() => expect(mocks.calendar).toHaveBeenCalledTimes(3));
     expect(screen.getByText('Người khác')).toBeInTheDocument();
   });
 
   it('shows a recoverable error instead of a misleading empty calendar', async () => {
     mocks.calendar.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([]);
-    render(<PhotographerSchedulePage />);
+    render(
+      <MemoryRouter>
+        <PhotographerSchedulePage />
+      </MemoryRouter>,
+    );
     await screen.findByRole('alert');
     expect(screen.queryByText('Chưa có lịch chụp')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
     await screen.findByText('0 lịch được phân công');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('navigates to concept or yearbook order detail when clicking the order title', async () => {
+    mocks.calendar.mockResolvedValue([
+      event({
+        _id: 's-concept',
+        shootDate: '2026-11-13T07:00:00Z',
+        title: 'Chân dung cá nhân · Vũ Ngọc Hà',
+        service: 'concept',
+        conceptOrder: 'concept-order-1',
+      }),
+      event({
+        _id: 's-yearbook',
+        shootDate: '2026-11-13T09:00:00Z',
+        startTime: '16:00',
+        title: 'Lớp 12A1',
+        service: 'yearbook',
+        workflowBooking: 'booking-1',
+      }),
+    ]);
+    render(
+      <MemoryRouter initialEntries={['/schedules']}>
+        <PhotographerSchedulePage />
+        <LocationEcho />
+      </MemoryRouter>,
+    );
+    const detail = screen.getByRole('complementary', { name: 'Chi tiết ngày đã chọn' });
+    const conceptTitleBtn = await within(detail).findByRole('button', {
+      name: 'Chân dung cá nhân · Vũ Ngọc Hà',
+    });
+    fireEvent.click(conceptTitleBtn);
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/concept-orders/concept-order-1:{"bookingOrdersReturnTo":"/schedules"}',
+    );
+    fireEvent.click(within(detail).getByRole('button', { name: 'Lớp 12A1' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/workflow-bookings/booking-1:{"bookingOrdersReturnTo":"/schedules"}',
+    );
   });
 });

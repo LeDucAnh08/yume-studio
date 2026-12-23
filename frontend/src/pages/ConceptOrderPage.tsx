@@ -65,6 +65,7 @@ export default function ConceptOrderPage() {
     typeof staffReturnTo === 'string' &&
     (staffReturnTo === '/' ||
       staffReturnTo.startsWith('/?') ||
+      staffReturnTo === '/schedules' ||
       staffReturnTo === '/workflow-bookings' ||
       staffReturnTo.startsWith('/workflow-bookings?'))
       ? staffReturnTo
@@ -218,101 +219,98 @@ export default function ConceptOrderPage() {
   const paymentCards = (
     <div className="concept-payments">
       {visiblePaymentRequests.map((p) => (
-          <article
-            className={
-              customer && !depositOnly
-                ? 'customer-order-inset concept-payment-card'
-                : 'concept-card'
+        <article
+          className={
+            customer && !depositOnly ? 'customer-order-inset concept-payment-card' : 'concept-card'
+          }
+          key={p.id}
+        >
+          <h3 className={customer ? 'font-semibold' : undefined}>
+            {
+              (
+                {
+                  deposit: 'Cọc 30%',
+                  balance: 'Phần còn lại',
+                  extra: 'Ảnh retouch thêm',
+                  revision: 'Yêu cầu chỉnh thêm',
+                } as Record<string, string>
+              )[p.kind]
             }
-            key={p.id}
-          >
-            <h3 className={customer ? 'font-semibold' : undefined}>
-              {
-                (
-                  {
-                    deposit: 'Cọc 30%',
-                    balance: 'Phần còn lại',
-                    extra: 'Ảnh retouch thêm',
-                    revision: 'Yêu cầu chỉnh thêm',
-                  } as Record<string, string>
-                )[p.kind]
-              }
-            </h3>
-            <p>
-              {money(p.amount)} còn thiếu ·{' '}
-              {p.status === 'paid'
-                ? 'Đã thanh toán'
-                : p.status === 'pending' && Date.parse(p.expiresAt) > now
-                  ? 'Chờ thanh toán'
-                  : 'Không còn hiệu lực'}
-            </p>
-            {p.status === 'pending' &&
-              (p.kind !== 'deposit' || order.status === 'awaiting_deposit') && (
-                <PaymentCountdown expiresAt={p.expiresAt} now={now} />
-              )}
-            {p.qrUrl &&
-              p.status === 'pending' &&
-              Date.parse(p.expiresAt) > now &&
-              (p.kind !== 'deposit' || order.status === 'awaiting_deposit') && (
-                <>
-                  <img
-                    className="concept-qr"
-                    src={p.qrUrl}
-                    alt={`QR thanh toán ${money(p.amount)}`}
-                  />
-                  <p>
-                    {p.bankName} · {p.accountNumber}
-                    <br />
-                    {p.accountName}
-                  </p>
-                  <p>
-                    Nội dung: <strong>{p.reference}</strong>
-                  </p>
-                  <p>Hạn: {vnTime(p.expiresAt)}</p>
-                  {p.demoSimulation && (
-                    <Button
-                      disabled={busy}
-                      onClick={async () => {
-                        if (Date.parse(p.expiresAt) <= Date.now()) return;
-                        setBusy(true);
-                        try {
-                          await paymentService.simulateDeposit(p.reference, `concept_${p.id}`);
-                          await load();
-                        } catch (e) {
-                          setError(conceptError(e));
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      Giả lập thanh toán
-                    </Button>
-                  )}
-                  {isAdminStaff && p.kind !== 'deposit' && (
-                    <Button
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void command('manual-payment', { paymentId: p.id, method: 'cash' })
+          </h3>
+          <p>
+            {money(p.amount)} còn thiếu ·{' '}
+            {p.status === 'paid'
+              ? 'Đã thanh toán'
+              : p.status === 'pending' && Date.parse(p.expiresAt) > now
+                ? 'Chờ thanh toán'
+                : 'Không còn hiệu lực'}
+          </p>
+          {p.status === 'pending' &&
+            (p.kind !== 'deposit' || order.status === 'awaiting_deposit') && (
+              <PaymentCountdown expiresAt={p.expiresAt} now={now} />
+            )}
+          {p.qrUrl &&
+            p.status === 'pending' &&
+            Date.parse(p.expiresAt) > now &&
+            (p.kind !== 'deposit' || order.status === 'awaiting_deposit') && (
+              <>
+                <img
+                  className="concept-qr"
+                  src={p.qrUrl}
+                  alt={`QR thanh toán ${money(p.amount)}`}
+                />
+                <p>
+                  {p.bankName} · {p.accountNumber}
+                  <br />
+                  {p.accountName}
+                </p>
+                <p>
+                  Nội dung: <strong>{p.reference}</strong>
+                </p>
+                <p>Hạn: {vnTime(p.expiresAt)}</p>
+                {p.demoSimulation && (
+                  <Button
+                    disabled={busy}
+                    onClick={async () => {
+                      if (Date.parse(p.expiresAt) <= Date.now()) return;
+                      setBusy(true);
+                      try {
+                        await paymentService.simulateDeposit(p.reference, `concept_${p.id}`);
+                        await load();
+                      } catch (e) {
+                        setError(conceptError(e));
+                      } finally {
+                        setBusy(false);
                       }
-                    >
-                      Ghi nhận thu tiền mặt
-                    </Button>
-                  )}
-                </>
-              )}
-            {(p.status === 'expired' ||
-              (p.status === 'pending' && Date.parse(p.expiresAt) <= now)) &&
-              p.kind !== 'deposit' && (
-                <Button
-                  disabled={busy}
-                  onClick={() => void command('renew-payment', { paymentId: p.id })}
-                >
-                  Tạo QR mới cho số còn thiếu
-                </Button>
-              )}
-          </article>
-        ))}
+                    }}
+                  >
+                    Giả lập thanh toán
+                  </Button>
+                )}
+                {isAdminStaff && p.kind !== 'deposit' && (
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void command('manual-payment', { paymentId: p.id, method: 'cash' })
+                    }
+                  >
+                    Ghi nhận thu tiền mặt
+                  </Button>
+                )}
+              </>
+            )}
+          {(p.status === 'expired' || (p.status === 'pending' && Date.parse(p.expiresAt) <= now)) &&
+            p.kind !== 'deposit' && (
+              <Button
+                disabled={busy}
+                onClick={() => void command('renew-payment', { paymentId: p.id })}
+              >
+                Tạo QR mới cho số còn thiếu
+              </Button>
+            )}
+        </article>
+      ))}
     </div>
   );
   if (depositOnly && order.isOwner) {
@@ -593,9 +591,11 @@ export default function ConceptOrderPage() {
             to={staffOrdersPath}
           >
             <ArrowLeft size={17} aria-hidden="true" />
-            {staffOrdersPath.startsWith('/workflow-bookings')
-              ? 'Đơn chụp ảnh'
-              : 'Quay lại Dashboard'}
+            {staffOrdersPath === '/schedules'
+              ? 'Lịch chụp'
+              : staffOrdersPath.startsWith('/workflow-bookings')
+                ? 'Đơn chụp ảnh'
+                : 'Quay lại Dashboard'}
           </Link>
           <Button
             variant="ghost"

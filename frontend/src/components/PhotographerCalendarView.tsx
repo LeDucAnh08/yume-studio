@@ -359,7 +359,19 @@ export default function PhotographerCalendarView({
                 <span className="pc-status" data-status={event.status}>
                   {SCHEDULE_CALENDAR_STATUS_LABELS[event.status]}
                 </span>
-                <h3>{event.title}</h3>
+                <h3>
+                  {onOpenOrder && (event.workflowBooking || event.conceptOrder) ? (
+                    <button
+                      type="button"
+                      className="pc-session-title-link"
+                      onClick={() => onOpenOrder(event)}
+                    >
+                      {event.title}
+                    </button>
+                  ) : (
+                    event.title
+                  )}
+                </h3>
                 <p className="pc-session-kind">
                   {event.service === 'concept' ? 'Chụp concept' : 'Chụp kỉ yếu'}
                 </p>
