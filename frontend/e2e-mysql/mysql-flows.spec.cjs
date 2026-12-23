@@ -47,7 +47,7 @@ test.describe('MySQL full-stack E2E flows', () => {
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await expect(page).toHaveURL(/\/account\/orders$/);
 
-    await expect(page.getByRole('tab', { name: 'Chụp ảnh', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('tab', { name: 'Chụp kỉ yếu', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
     );

@@ -369,6 +369,21 @@
   font-weight: 600;
   margin-bottom: 4px;
 }
+#yume-personal-calendar .pc-session-title-link {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+#yume-personal-calendar .pc-session-title-link:hover,
+#yume-personal-calendar .pc-session-title-link:focus-visible {
+  color: var(--pc-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #yume-personal-calendar .pc-session-kind {
   font-size: 11px;
   color: var(--pc-muted);

@@ -65,9 +65,14 @@ describe('photographer statistics', () => {
   it('retains recent dashboard data on focus and refreshes once it is a minute old', async () => {
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const addListener = vi.spyOn(window, 'addEventListener');
     try {
       open();
       const content = await screen.findByRole('button', { name: /Buổi chụp trong kỳ/ });
+      await waitFor(() => expect(addListener).toHaveBeenCalledWith('focus', expect.any(Function)));
+      await waitFor(() =>
+        expect(addListener).toHaveBeenCalledWith('focus', expect.any(Function)),
+      );
       fireEvent(window, new Event('focus'));
       expect(photographerDashboardService.get).toHaveBeenCalledOnce();
       expect(screen.getByRole('button', { name: /Buổi chụp trong kỳ/ })).toBe(content);
@@ -75,6 +80,7 @@ describe('photographer statistics', () => {
       fireEvent(window, new Event('focus'));
       await waitFor(() => expect(photographerDashboardService.get).toHaveBeenCalledTimes(2));
     } finally {
+      addListener.mockRestore();
       clock.mockRestore();
     }
   });

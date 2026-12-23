@@ -74,7 +74,7 @@ export async function scheduleDto(unit: SqlUnit, row: Record<string, any>) {
 export function photographerCalendarItemDto(
   dto: Awaited<ReturnType<typeof scheduleDto>>,
   role: string,
-  mine: boolean,
+  _mine?: boolean,
 ) {
   return {
     _id: dto._id,
@@ -89,6 +89,7 @@ export function photographerCalendarItemDto(
       ? dto.conceptTitle || 'Chụp concept'
       : dto.customer?.className || dto.package?.name || 'Chụp kỉ yếu',
     role,
-    ...(!mine ? { workflowBooking: dto.workflowBooking, conceptOrder: dto.conceptOrder } : {}),
+    ...(dto.workflowBooking ? { workflowBooking: dto.workflowBooking } : {}),
+    ...(dto.conceptOrder ? { conceptOrder: dto.conceptOrder } : {}),
   };
 }
