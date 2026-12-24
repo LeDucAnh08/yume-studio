@@ -18,11 +18,12 @@ import { cleanupSqlDeliveryPhotos } from '../modules/albums/deliveries.service';
 import { expireSqlPrintOrders } from '../modules/print/printOrders.service';
 import {
   dispatchSqlEmails,
+  enqueueYearbookPhotographerReminders,
   processSqlEmail,
   sqlEmailConfig,
 } from '../modules/notifications/email.service';
 
-/** Chạy chu kỳ hết hạn đơn (kỷ yếu, concept, thuê đồ, in ấn), dọn ảnh bàn giao cũ và gửi `email_outbox` ở chế độ `legacy`. */
+/** Chạy chu kỳ hết hạn đơn (kỷ yếu, concept, thuê đồ, in ấn), nhắc lịch thợ kỷ yếu, dọn ảnh bàn giao cũ và gửi `email_outbox` ở chế độ `legacy`. */
 export async function sqlMaintenance() {
   await assertSqlRuntime();
   await expireYearbookBookings(new Date());
@@ -30,6 +31,7 @@ export async function sqlMaintenance() {
   await expireRentalOrdersSql();
   await expireSqlPrintOrders();
   await cleanupSqlDeliveryPhotos();
+  await enqueueYearbookPhotographerReminders();
   if (sqlJobConfig().mode === 'legacy') await dispatchSqlEmails();
 }
 /** Xử lý một job đồng bộ album trên BullMQ và hoãn lại nếu tác vụ vẫn đang bận hoặc chờ thử lại. */

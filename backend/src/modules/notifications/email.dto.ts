@@ -192,6 +192,88 @@ export function verifyEmailPayloadDto(input: {
   };
 }
 
+/** Tính ngày lịch Việt Nam (YYYY-MM-DD) cách thời điểm hiện tại `daysAhead` ngày. */
+export function vietnamCalendarDateOffset(now: Date, daysAhead: number): string {
+  const vnMs = +now + 7 * 3600000 + daysAhead * 86400000;
+  return new Date(vnMs).toISOString().slice(0, 10);
+}
+
+/** Tạo payload email nhắc lịch chụp kỉ yếu cho thợ chụp trước ngày chụp 2 ngày. */
+export function crewShootReminderPayloadDto(input: {
+  from: string;
+  origin: string;
+  fingerprint: string;
+  namespace: string;
+  orderId: string;
+  externalOrderId: string;
+  scheduleId: string;
+  shootDate: string;
+  startAt?: Date | string | null;
+  endAt?: Date | string | null;
+  legacyStartTime?: string | null;
+  legacyEndTime?: string | null;
+  location?: string | null;
+  className?: string | null;
+  school?: string | null;
+  packageName?: string | null;
+  membersCount?: number | null;
+  photographerId: string;
+  photographerName: string;
+  photographerRole: string;
+  to: string;
+  crew: ReadonlyArray<Record<string, any>>;
+}) {
+  const [y, m, d] = input.shootDate.split('-');
+  const displayDate = y && m && d ? `${d}/${m}/${y}` : input.shootDate;
+  const roleLabel = input.photographerRole === 'lead' ? 'Thợ chính' : 'Thợ hỗ trợ';
+  const classLabel = [input.className, input.school].filter(Boolean).join(' · ');
+  const timeText =
+    input.startAt && input.endAt
+      ? `${new Date(input.startAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })} – ${new Date(input.endAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })} ngày ${displayDate} (giờ Việt Nam)`
+      : input.legacyStartTime && input.legacyEndTime
+        ? `${input.legacyStartTime} – ${input.legacyEndTime} ngày ${displayDate} (giờ Việt Nam)`
+        : `ngày ${displayDate} (giờ Việt Nam)`;
+
+  let text = `Xin chào ${input.photographerName},\nBạn có lịch chụp kỉ yếu sau 2 ngày tới với vai trò ${roleLabel}.`;
+  text += `\nMã đơn: ${input.externalOrderId}.`;
+  if (classLabel) text += `\nLớp / Trường: ${classLabel}.`;
+  if (input.packageName) text += `\nGói chụp: ${input.packageName}.`;
+  if (input.membersCount) text += `\nSĩ số dự kiến: ${input.membersCount} học sinh.`;
+  text += `\nThời gian: ${timeText}.`;
+  if (input.location) text += `\nĐịa điểm: ${input.location}.`;
+  if (input.crew.length) {
+    text += `\nEkip chụp: ${input.crew
+      .map(
+        (person) =>
+          `${person.name || person.username}${person.role === 'lead' ? ' (chính)' : ' (hỗ trợ)'}`,
+      )
+      .join(', ')}.`;
+  }
+  text +=
+    '\nVui lòng kiểm tra danh sách học sinh, trang phục và chuẩn bị thiết bị trước buổi chụp.';
+
+  return {
+    kind: 'crew_shoot_reminder',
+    userId: input.photographerId,
+    orderId: input.orderId,
+    to: input.to,
+    key: `mysql-${input.fingerprint}:crew_shoot_reminder:${input.orderId}:${input.photographerId}:${input.shootDate}`,
+    message: emailMessageDto(
+      input.from,
+      input.to,
+      `Nhắc lịch chụp kỉ yếu ngày ${displayDate} — Yume Studio`,
+      text,
+      `${input.origin}/workflow-bookings/${input.externalOrderId}`,
+      'Xem hồ sơ buổi chụp',
+    ),
+    event: {
+      service: 'yearbook',
+      shootDate: input.shootDate,
+      scheduleId: input.scheduleId,
+    },
+  };
+}
+
 /** Tạo DTO phản hồi kết quả yêu cầu gửi email xác minh. */
 export function verificationRequestDto(email: string, testMode: boolean) {
   return { email, emailVerifiedAt: null, testMode };
