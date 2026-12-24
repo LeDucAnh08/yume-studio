@@ -11,6 +11,8 @@ import {
 import { normalizedEmail } from '../auth/auth.service';
 import { assertSqlRuntime, sqlJobConfig, sqlQueue } from '../jobs/jobs.service';
 import {
+  clientRentalReminderPayloadDto,
+  clientShootReminderPayloadDto,
   crewShootReminderPayloadDto,
   orderStateEmailPayloadDto,
   serviceEmailPayloadDto,
@@ -31,13 +33,17 @@ import {
   findOrderDetailByServiceTable,
   findOrderForClient,
   findPendingDispatchEmailIds,
+  findRentalOrdersForClientReminder,
   findScheduleByOrderId,
   findScheduleCrewWithEmail,
   findScheduleCrewWithUsers,
+  findShootOrdersForClientReminder,
   findYearbookApprovalSnapshot,
   findYearbookSchedulesForCrewReminder,
   finishEmailOutboxJob,
   insertEmailOutbox,
+  isClientRentalReminderStillValid,
+  isClientShootReminderStillValid,
   isCrewShootReminderStillValid,
   isPhotoDeliveryStillCurrent,
   isYearbookApprovalStillValid,
@@ -346,6 +352,22 @@ export async function processSqlEmail(
         );
       const order = await findOrderForClient(unit, job.order_id, job.user_id);
       if (!order || order.service_type !== job.payload.service) return false;
+      if (job.kind === 'client_shoot_reminder')
+        return isClientShootReminderStillValid(
+          unit,
+          job.order_id,
+          job.user_id,
+          String(job.payload.service || ''),
+          String(job.payload.shootDate || ''),
+        );
+      if (job.kind === 'rental_pickup_reminder' || job.kind === 'rental_return_reminder')
+        return isClientRentalReminderStillValid(
+          unit,
+          job.order_id,
+          job.user_id,
+          job.kind === 'rental_pickup_reminder' ? 'pickup' : 'return',
+          String(job.payload.targetDate || ''),
+        );
       if (['schedule_confirmed', 'order_changed', 'order_cancelled'].includes(job.kind)) {
         const state = await orderNoticeState(unit, job.order_id);
         if (!state) return false;
@@ -481,6 +503,86 @@ export async function enqueueYearbookPhotographerReminders(now = new Date()) {
         enqueued += 1;
       }
     }
+    return enqueued;
+  });
+}
+
+/** Đưa email nhắc lịch chụp (kỉ yếu, concept) và lịch nhận/trả trang phục thuê (trước 1 ngày theo ngày lịch Việt Nam) cho khách hàng vào email_outbox. */
+export async function enqueueCustomerReminders(now = new Date()) {
+  const config = sqlEmailConfig();
+  if (!config) return 0;
+  const targetDate = vietnamCalendarDateOffset(now, 1);
+  return transaction(async (unit) => {
+    let enqueued = 0;
+
+    // 1. Nhắc lịch chụp (kỉ yếu & concept) trước 1 ngày
+    const shoots = await findShootOrdersForClientReminder(unit, targetDate);
+    for (const row of shoots) {
+      const service = row.service_type as 'yearbook' | 'concept';
+      const collection = service === 'yearbook' ? 'bookings' : 'conceptorders';
+      const externalOrderId = await unit.external('orders', String(row.order_id), collection);
+      const crew = await findScheduleCrewWithUsers(unit, String(row.schedule_id));
+      const conceptSnapshot =
+        service === 'concept' ? readJson<Record<string, any>>(row.concept_snapshot, {}) : {};
+      const title =
+        service === 'yearbook'
+          ? [row.class_name, row.school].filter(Boolean).join(' · ') || null
+          : conceptSnapshot.conceptName || conceptSnapshot.name || null;
+      const dto = clientShootReminderPayloadDto({
+        from: config.from,
+        origin: config.origin,
+        fingerprint: sqlIdentity().fingerprint,
+        orderId: String(row.order_id),
+        externalOrderId,
+        service,
+        scheduleId: String(row.schedule_id),
+        shootDate: targetDate,
+        startAt: row.start_at,
+        endAt: row.end_at,
+        legacyStartTime: row.legacy_start_time,
+        legacyEndTime: row.legacy_end_time,
+        location: row.location,
+        title,
+        clientId: String(row.client_id),
+        recipientName: row.name || row.username,
+        to: row.email,
+        crew,
+      });
+      await insertEmailOutbox(unit, {
+        ...dto,
+        mode: config.mode,
+        namespace: config.namespace,
+      });
+      enqueued += 1;
+    }
+
+    // 2. Nhắc lịch nhận đồ & trả đồ thuê trang phục trước 1 ngày
+    for (const phase of ['pickup', 'return'] as const) {
+      const rentals = await findRentalOrdersForClientReminder(unit, phase, targetDate);
+      for (const row of rentals) {
+        const externalOrderId = await unit.external('orders', String(row.order_id), 'rentalorders');
+        const dto = clientRentalReminderPayloadDto({
+          from: config.from,
+          origin: config.origin,
+          fingerprint: sqlIdentity().fingerprint,
+          orderId: String(row.order_id),
+          externalOrderId,
+          phase,
+          receiveDate: String(row.receive_date || targetDate),
+          returnDate: String(row.return_date || targetDate),
+          clientId: String(row.client_id),
+          recipientName: row.name || row.username,
+          to: row.email,
+        });
+        await insertEmailOutbox(unit, {
+          ...dto,
+          mode: config.mode,
+          namespace: config.namespace,
+        });
+        enqueued += 1;
+      }
+    }
+
     return enqueued;
   });
 }
