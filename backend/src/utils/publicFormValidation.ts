@@ -28,11 +28,22 @@ export function publicStudentError(body: Record<string, unknown>) {
 }
 /** Validate payload đánh giá từ public form (rating 1–5 sao, nhận xét ekip/album, SĐT), trả lỗi nếu sai. */
 export function publicFeedbackError(body: Record<string, unknown>) {
+  if (body.targetType !== undefined && !['studio', 'package', 'concept'].includes(String(body.targetType)))
+    return 'Loại feedback không hợp lệ.';
+  if (!isText(body.targetId, 64)) return 'Gói hoặc concept không hợp lệ.';
+  if (!isText(body.targetName, 255)) return 'Tên gói hoặc concept không hợp lệ.';
+  if (!isText(body.imageUrl, 2048)) return 'Đường dẫn ảnh feedback không hợp lệ.';
+  if (body.rating !== undefined && (!Number.isInteger(body.rating) || Number(body.rating) < 1 || Number(body.rating) > 5))
+    return 'Vui lòng chọn từ 1 đến 5 sao.';
+  if (!isText(body.comment, 4000)) return 'Nhận xét tổng tối đa 4.000 ký tự.';
+  if (body.crewFeedback === undefined && body.albumFeedback === undefined && !body.content && !body.imageUrl)
+    return 'Vui lòng nhập cảm nhận hoặc tải ảnh feedback.';
   for (const [key, label] of [
     ['crewFeedback', 'ekip'],
     ['albumFeedback', 'album'],
   ] as const) {
     const row = body[key] as { rating?: unknown; description?: unknown } | undefined;
+    if (row === undefined) continue;
     if (
       !row ||
       typeof row !== 'object' ||

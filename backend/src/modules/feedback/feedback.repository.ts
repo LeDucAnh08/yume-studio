@@ -42,3 +42,10 @@ export async function updateFeedbackById(unit: SqlUnit, id: string, row: Record<
 export async function deleteFeedbackById(unit: SqlUnit, id: string) {
   return unit.execute('DELETE FROM feedback WHERE id=?', [id]);
 }
+
+export async function findPublishedFeedbackRows(unit: SqlUnit, limit: number) {
+  return unit.rows(
+    'SELECT * FROM feedback WHERE is_published=1 ORDER BY display_order DESC,created_at DESC,id DESC LIMIT ?',
+    [limit],
+  );
+}

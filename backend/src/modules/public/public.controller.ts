@@ -2,6 +2,8 @@ import type { Response } from 'express';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
 import { rentalPolicy } from '../rentals/rentals.dto';
 import { sendResponse } from '../../utils/response';
+import { SqlProblem } from '../../mysql/database';
+import { storeFeedbackImage } from '../feedback/feedbackMedia';
 import {
   countPublicStudents,
   createPublicStudent,
@@ -15,6 +17,7 @@ import {
   listPublicPackageCostumes,
   listPublicPackages,
   submitPublicFeedback,
+  listPublishedFeedbacks,
 } from './public.service';
 
 /** Trả về thống kê số lượng lớp và trường học cho trang portfolio công khai. */
@@ -76,10 +79,31 @@ export const getPublicScheduleByCustomer = handle(async (req: SqlRequest, res: R
   sendResponse(res, 200, true, 'OK', result);
 });
 
+export const getPublishedFeedbacks = handle(async (_req: SqlRequest, res: Response) => {
+  sendResponse(res, 200, true, 'OK', await listPublishedFeedbacks());
+});
+
 /** Tiếp nhận đánh giá dịch vụ từ biểu mẫu phản hồi công khai. */
 export const postPublicFeedback = handle(async (req: SqlRequest, res: Response) => {
   const id = await submitPublicFeedback(actor(req), req.body);
   sendResponse(res, 201, true, 'Đã nhận đánh giá.', { _id: id });
+});
+
+export const uploadPublicFeedbackImage = handle(async (req: SqlRequest, res: Response) => {
+  if (!req.file) throw new SqlProblem(400, 'Vui lòng chọn ảnh feedback.');
+  let id: string;
+  try {
+    id = await storeFeedbackImage(req.file.buffer);
+  } catch (error) {
+    throw new SqlProblem(400, error instanceof Error ? error.message : 'Ảnh không hợp lệ.');
+  }
+  const origin = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(
+    /\/+$/,
+    '',
+  );
+  sendResponse(res, 201, true, 'Đã tải ảnh lên.', {
+    url: `${origin}/api/media/feedback/${encodeURIComponent(id)}`,
+  });
 });
 
 /** Kiểm tra tình trạng rảnh hoặc bận của các thợ chụp trong khoảng thời gian. */
