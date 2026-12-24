@@ -4,7 +4,12 @@ import type { SqlActor } from '../../mysql/http';
 import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { classRow, staffDate, staffPage } from './staffData.service';
-import { categoryDto, transactionDto, transactionSummaryDto } from './staffFinance.dto';
+import {
+  categoryDto,
+  isManualEditableTransaction,
+  transactionDto,
+  transactionSummaryDto,
+} from './staffFinance.dto';
 import {
   categoryRow,
   deleteFinanceCategory,
@@ -240,8 +245,11 @@ export async function mutateTransaction(
   return transaction(async (unit) => {
     await lockActor(unit, currentActor, [1]);
     const row = await loadTransaction(unit, transactionId, true);
-    if (row.payment_id)
-      throw new SqlProblem(409, 'Bản ghi thanh toán phải thay đổi qua luồng của đơn.');
+    if (!isManualEditableTransaction(row))
+      throw new SqlProblem(
+        409,
+        'Chỉ được phép sửa hoặc xóa các khoản thu chi nhập tay; các khoản chuyển khoản hoặc gắn với đơn hàng không thể tự chỉnh sửa.',
+      );
     if (method === 'delete') {
       await deleteFinanceTransaction(unit, row.id);
       return null;

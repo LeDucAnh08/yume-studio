@@ -73,9 +73,15 @@
 .customer-order-profile__main,
 .customer-order-profile__aside {
   min-width: 0;
+  max-width: 100%;
   display: grid;
   gap: 24px;
   overflow-wrap: anywhere;
+}
+.customer-order-profile__main > *,
+.customer-order-profile__aside > * {
+  min-width: 0;
+  max-width: 100%;
 }
 .customer-order-profile__facts {
   display: grid;

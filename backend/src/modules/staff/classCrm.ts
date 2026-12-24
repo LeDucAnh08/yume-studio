@@ -91,6 +91,13 @@ export interface ContractExtraService {
   note?: string;
 }
 
+export const STUDIO_CONTRACT_REPRESENTATIVE = {
+  representative: 'Phan Danh Hùng',
+  role: 'Đại diện Studio',
+  cccd: '002204001886',
+  phone: '0855022004',
+} as const;
+
 export interface ClassContractData {
   contractNumber: string;
   signedDate: string;
@@ -410,10 +417,10 @@ export function buildClassContractData(params: {
       address:
         String(rawPartyB.address || '').trim() ||
         'Căn 14TM5-5, KĐT The Manor Central Park, Nguyễn Xiển, Hoàng Mai, Hà Nội.',
-      representative: String(rawPartyB.representative || '').trim() || actorName || 'Yume Studio',
-      role: String(rawPartyB.role || '').trim() || 'Đại diện Studio',
-      cccd: String(rawPartyB.cccd || '').trim() || '002206000116',
-      phone: String(rawPartyB.phone || '').trim() || '0818.321.871',
+      representative: STUDIO_CONTRACT_REPRESENTATIVE.representative,
+      role: STUDIO_CONTRACT_REPRESENTATIVE.role,
+      cccd: STUDIO_CONTRACT_REPRESENTATIVE.cccd,
+      phone: STUDIO_CONTRACT_REPRESENTATIVE.phone,
       bankAccountName: String(rawPartyB.bankAccountName || '').trim() || 'Lê Đức Anh',
       bankAccountNumber: String(rawPartyB.bankAccountNumber || '').trim() || '3598702147',
       bankName: String(rawPartyB.bankName || '').trim() || 'MBBank - Ngân hàng TMCP Quân Đội',

@@ -23,6 +23,7 @@ import { dayString } from '../rentals/rentals.dto';
 import { ensureRentalStock, rentalStockAvailable } from '../rentals/rentals.service';
 import { isOperator, saleConceptActions } from '../sale/salePolicy';
 import {
+  activePhotographerEmergency,
   adminConcept,
   assignedConcept,
   cancellationConcept,
@@ -73,6 +74,7 @@ import {
   insertConceptPhotographerCrew,
   insertConfirmedConceptSchedule,
   insertOrderEvent,
+  insertPhotographerUnavailability,
   insertScheduleCostume,
   insertScheduleCrewLead,
   lockActivePhotographerById,
@@ -80,6 +82,7 @@ import {
   lockPaymentRequestWithReceived,
   lockSepayReceiptById,
   markRevisionRequestPaidByPayment,
+  replaceConceptOrderPhotographer,
   requeueAwaitingExtraAlbum,
   sumNetPaymentsForOrder,
   updateConceptCostumeReservations,
@@ -390,6 +393,66 @@ export async function loadConceptOrder(
       actor: e.actor_id ? await unit.external('users', e.actor_id, 'users') : undefined,
     })),
   );
+  const emergency = activePhotographerEmergency(result);
+  if (emergency) {
+    const unavailableUser = result.photographerSqlId
+      ? await findUserDisplayName(unit, result.photographerSqlId)
+      : null;
+    const conceptPhotographers = await availableConceptPhotographers(
+      unit,
+      result.conceptSqlId,
+      new Date(result.startAt),
+      new Date(result.endAt),
+      result._sqlId,
+    );
+    const seenIds = new Set<string>(result.photographerSqlId ? [result.photographerSqlId] : []);
+    const availablePhotographers: Array<{
+      _id: string;
+      name: string;
+      title?: string;
+      portraitUrl?: string;
+    }> = [];
+    for (const p of conceptPhotographers) {
+      if (seenIds.has(p.sqlId)) continue;
+      seenIds.add(p.sqlId);
+      availablePhotographers.push({
+        _id: p._id,
+        name: p.name,
+        title: p.title || undefined,
+        portraitUrl: p.portraitUrl || undefined,
+      });
+    }
+    const allActive = await findActivePhotographers(unit);
+    for (const user of allActive) {
+      const uid = String(user.id);
+      if (seenIds.has(uid)) continue;
+      if (
+        await photographerFree(
+          unit,
+          uid,
+          new Date(result.startAt),
+          new Date(result.endAt),
+          result._sqlId,
+        )
+      ) {
+        seenIds.add(uid);
+        availablePhotographers.push({
+          _id: await unit.external('users', user.id, 'users'),
+          name: user.name || user.username,
+        });
+      }
+    }
+    result.photographerEmergency = {
+      active: true,
+      at: emergency.at,
+      message: emergency.message,
+      unavailablePhotographerId: result.photographer,
+      unavailablePhotographerName: unavailableUser?.name || unavailableUser?.username || 'Thợ chụp',
+      availablePhotographers,
+    };
+  } else {
+    result.photographerEmergency = null;
+  }
   return result;
 }
 
@@ -400,8 +463,13 @@ export async function saveConceptOrder(unit: SqlUnit, order: any) {
       ? await findPreviousConceptOrderState(unit, order._sqlId)
       : null;
   const cancellationReason = order.events.find(
-    (event: any) => !event._sqlId && event.action === 'exception-cancel',
+    (event: any) =>
+      !event._sqlId && ['exception-cancel', 'emergency-refund'].includes(event.action),
   )?.message;
+  const emergencyNoticeEvent = order.events.find(
+    (event: any) =>
+      !event._sqlId && ['photographer-emergency', 'swap-photographer'].includes(event.action),
+  );
   await updateOrderVersion(unit, order._sqlId, order.version);
   await updateConceptOrderState(unit, order._sqlId, {
     status: order.status,
@@ -478,6 +546,14 @@ export async function saveConceptOrder(unit: SqlUnit, order: any) {
         'order_changed',
         `reschedule:${order.rescheduleCount}`,
         'Lịch chụp mới đã có hiệu lực.',
+      );
+    else if (emergencyNoticeEvent)
+      await enqueueOrderStateEmail(
+        unit,
+        order._sqlId,
+        'order_changed',
+        `${emergencyNoticeEvent.action}:${order.version}`,
+        emergencyNoticeEvent.message || 'Cập nhật thợ chụp buổi concept.',
       );
   }
 }
@@ -1004,6 +1080,106 @@ export async function conceptCommandSql(
           conceptEvent(order, operation, `Ngoại lệ hủy: ${reason}; cần hoàn ${refundDue} đ.`, by);
         }
         break;
+      case 'photographer-emergency': {
+        assert(adminConcept(by), 'Chỉ quản trị viên được báo thợ nghỉ đột xuất.', 403);
+        assert(
+          order.status === 'confirmed',
+          'Chỉ báo nghỉ đột xuất cho đơn concept đã xác nhận lịch chụp.',
+        );
+        const reason = text(body.note || '', 500, false);
+        const currentPhotographer = order.photographerSqlId
+          ? await findUserDisplayName(unit, order.photographerSqlId)
+          : null;
+        const photographerName =
+          currentPhotographer?.name || currentPhotographer?.username || 'Thợ chụp';
+        if (order.photographerSqlId) {
+          await insertPhotographerUnavailability(
+            unit,
+            order.photographerSqlId,
+            new Date(order.startAt),
+            new Date(order.endAt),
+            reason || `Nghỉ đột xuất buổi chụp concept ${order.snapshot.conceptName || ''}`.trim(),
+          );
+        }
+        conceptEvent(
+          order,
+          operation,
+          `Thợ chụp ${photographerName} có việc nghỉ đột xuất${reason ? ` (${reason})` : ''}. Mời bạn vào chi tiết đơn để chọn đổi thợ trống lịch buổi này hoặc hủy đơn và được hoàn tiền 100%.`,
+          by,
+        );
+        break;
+      }
+      case 'swap-photographer': {
+        assert(
+          ownerConcept(order, by) || adminConcept(by),
+          'Chỉ chủ đơn hoặc quản trị viên được đổi thợ chụp.',
+          403,
+        );
+        assert(
+          order.status === 'confirmed' && !!activePhotographerEmergency(order),
+          'Đơn không ở trạng thái chờ chọn đổi thợ do nghỉ đột xuất.',
+        );
+        const newPhotographerSqlId = await unit.resolve('users', body.photographerId, ['users']);
+        assert(
+          newPhotographerSqlId !== order.photographerSqlId,
+          'Vui lòng chọn một thợ chụp khác thợ đang nghỉ đột xuất.',
+          400,
+        );
+        assert(
+          await lockActivePhotographerById(unit, newPhotographerSqlId),
+          'Thợ chụp được chọn không còn hoạt động.',
+          400,
+        );
+        assert(
+          await photographerFree(
+            unit,
+            newPhotographerSqlId,
+            new Date(order.startAt),
+            new Date(order.endAt),
+            order._sqlId,
+          ),
+          'Thợ chụp vừa được chọn không còn trống lịch trong khung giờ này. Vui lòng chọn thợ khác.',
+        );
+        await replaceConceptOrderPhotographer(
+          unit,
+          order._sqlId,
+          order.scheduleSqlId,
+          newPhotographerSqlId,
+        );
+        order.photographerSqlId = newPhotographerSqlId;
+        const newUser = await findUserDisplayName(unit, newPhotographerSqlId);
+        const newName = newUser?.name || newUser?.username || 'thợ mới';
+        conceptEvent(
+          order,
+          operation,
+          `Đã đổi sang thợ chụp ${newName} cho buổi chụp concept theo lựa chọn của khách hàng.`,
+          by,
+        );
+        break;
+      }
+      case 'emergency-refund': {
+        assert(
+          ownerConcept(order, by) || adminConcept(by),
+          'Chỉ chủ đơn hoặc quản trị viên được yêu cầu hoàn tiền 100%.',
+          403,
+        );
+        assert(
+          order.status === 'confirmed' && !!activePhotographerEmergency(order),
+          'Đơn không ở trạng thái chờ xử lý thợ nghỉ đột xuất.',
+        );
+        const totalRefund = netConcept(order);
+        order.status = 'cancelled';
+        order.reservation.status = 'released';
+        order.retained = 0;
+        order.refundDue = totalRefund;
+        conceptEvent(
+          order,
+          operation,
+          `Khách hàng chọn hủy buổi chụp và hoàn tiền 100% (${totalRefund.toLocaleString('vi-VN')} đ) do thợ chụp có việc đột xuất.`,
+          by,
+        );
+        break;
+      }
       case 'refund': {
         assert(adminConcept(by), 'Chỉ quản trị viên ghi hoàn tiền.', 403);
         const amount = integer(body.amount, 'Số tiền', 1, order.refundDue),
@@ -1029,7 +1205,14 @@ export async function conceptCommandSql(
     }
     if (['cancelled', 'expired'].includes(order.status))
       await voidPendingPaymentRequests(unit, order._sqlId);
-    if (operation !== 'manual-payment') {
+    if (
+      ![
+        'manual-payment',
+        'photographer-emergency',
+        'swap-photographer',
+        'emergency-refund',
+      ].includes(operation)
+    ) {
       conceptEvent(
         order,
         operation,

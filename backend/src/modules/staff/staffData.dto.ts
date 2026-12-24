@@ -1,6 +1,7 @@
 import { readJson, type SqlUnit } from '../../mysql/database';
 import {
   CLASS_AFTER_SHOOT_STAGES,
+  STUDIO_CONTRACT_REPRESENTATIVE,
   type ClassActivityEntry,
   type ClassPipelineStage,
 } from './classCrm';
@@ -45,7 +46,17 @@ export async function classDto(unit: SqlUnit, row: Record<string, any>) {
       : Promise.resolve(null),
   ]);
   const logs = readJson<ClassActivityEntry[]>(row.activity_logs, []);
-  const contractData = readJson<any>(row.contract_data, null);
+  const rawContractData = readJson<any>(row.contract_data, null);
+  const contractData =
+    rawContractData && typeof rawContractData === 'object'
+      ? {
+          ...rawContractData,
+          partyB: {
+            ...(rawContractData.partyB || {}),
+            ...STUDIO_CONTRACT_REPRESENTATIVE,
+          },
+        }
+      : null;
   const stage = (row.pipeline_stage || 'not_started') as ClassPipelineStage;
   const feedbackToken = row.feedback_token ? String(row.feedback_token) : '';
   return {

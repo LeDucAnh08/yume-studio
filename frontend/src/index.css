@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 /* Back navigation stays undecorated in every interaction state. */
 a:is(.app-back-link, .customer-back-link, .concept-back-link, .concept-time-back):any-link,
 button.app-back-link:is(:enabled, :disabled) {

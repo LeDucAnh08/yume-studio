@@ -533,6 +533,9 @@ export function yearbookNotificationDto(
   return events.map((event, index) => ({
     _id: String(event.id),
     bookingId: bookingIds[index],
+    ...(event.service_type === 'concept'
+      ? { href: `/account/concept-orders/${bookingIds[index]}` }
+      : {}),
     message: event.message,
     at: event.occurred_at,
     unread: +new Date(event.occurred_at) > +(user.notificationReadAt || 0),

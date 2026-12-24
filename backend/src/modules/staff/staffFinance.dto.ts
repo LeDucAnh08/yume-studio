@@ -15,6 +15,15 @@ export async function categoryDto(unit: SqlUnit, row: Record<string, any>) {
   };
 }
 
+/** Kiểm tra bản ghi thu chi có phải giao dịch nhập tay được phép tự chỉnh sửa/xóa hay không. */
+export function isManualEditableTransaction(row: Record<string, any>): boolean {
+  if (row.payment_id) return false;
+  if (row.provider_receipt_id) return false;
+  if (row.order_id) return false;
+  if (row.payment_source && row.payment_source !== 'manual') return false;
+  return true;
+}
+
 /** Chuyển đổi bản ghi giao dịch tài chính sang định dạng DTO kèm thông tin liên kết. */
 export async function transactionDto(unit: SqlUnit, row: Record<string, any>, populate = true) {
   const { cls, cat, order } = await loadTransactionDtoRelations(unit, row);
@@ -54,6 +63,7 @@ export async function transactionDto(unit: SqlUnit, row: Record<string, any>, po
         : undefined,
     accountantRefunded: !!row.refund_processed,
     paymentSource: row.payment_source,
+    isManualEditable: isManualEditableTransaction(row),
     providerReceipt: row.provider_receipt_id
       ? await unit.external('sepay_receipts', row.provider_receipt_id, 'sepayreceipts')
       : undefined,

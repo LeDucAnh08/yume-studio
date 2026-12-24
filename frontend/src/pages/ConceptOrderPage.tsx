@@ -89,6 +89,8 @@ export default function ConceptOrderPage() {
     [slots, setSlots] = useState<Slot[]>([]),
     [newTime, setNewTime] = useState(''),
     [cancel, setCancel] = useState(false);
+  const [replacementPhotographerId, setReplacementPhotographerId] = useState(''),
+    [confirmEmergencyRefund, setConfirmEmergencyRefund] = useState(false);
   const retry = useRef<{ signature: string; key: string } | null>(null);
   const load = useCallback(async () => {
     const result = await conceptService.order(id);
@@ -175,6 +177,8 @@ export default function ConceptOrderPage() {
       });
       retry.current = null;
       setCancel(false);
+      setReplacementPhotographerId('');
+      setConfirmEmergencyRefund(false);
     } catch (e) {
       setError(conceptError(e));
     } finally {
@@ -1002,6 +1006,96 @@ export default function ConceptOrderPage() {
     </section>
   );
 
+  const emergency = order.photographerEmergency?.active ? order.photographerEmergency : null;
+  const emergencyPanel = emergency && (order.isOwner || order.canAccount) && (
+    <section
+      className={
+        customer
+          ? 'customer-order-surface border-2 border-amber-500/60 bg-amber-50/70'
+          : 'concept-card border-2 border-amber-500/60 bg-amber-500/10 space-y-4'
+      }
+      aria-labelledby="concept-emergency-title"
+    >
+      <h2 id="concept-emergency-title" className={customer ? 'customer-section-title' : undefined}>
+        Thông báo thợ chụp có việc nghỉ đột xuất
+      </h2>
+      <p>{emergency.message}</p>
+      <div className="mt-4 space-y-4">
+        <div className="rounded-lg border border-amber-500/30 bg-white/80 p-4 dark:bg-card space-y-3">
+          <h3 className="font-semibold text-base">
+            Lựa chọn 1: Đổi sang thợ chụp trống lịch buổi này
+          </h3>
+          {emergency.availablePhotographers.length > 0 ? (
+            <>
+              <label className="block">
+                Chọn thợ chụp thay thế ({emergency.availablePhotographers.length} thợ đang trống
+                lịch)
+                <Select
+                  value={replacementPhotographerId}
+                  onChange={(e) => setReplacementPhotographerId(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">— Chọn thợ chụp thay thế —</option>
+                  {emergency.availablePhotographers.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name}
+                      {p.title ? ` · ${p.title}` : ''}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <Button
+                disabled={busy || !replacementPhotographerId}
+                onClick={() =>
+                  void command('swap-photographer', {
+                    photographerId: replacementPhotographerId,
+                  })
+                }
+              >
+                Xác nhận đổi thợ chụp
+              </Button>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Hiện chưa có thợ chụp khác trống lịch trong đúng khung giờ này. Bạn có thể chọn hủy
+              đơn và nhận hoàn tiền 100% ở lựa chọn bên dưới.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-rose-500/30 bg-white/80 p-4 dark:bg-card space-y-3">
+          <h3 className="font-semibold text-base">Lựa chọn 2: Hủy buổi chụp và hoàn tiền 100%</h3>
+          <p className="text-sm">
+            Studio sẽ hoàn lại toàn bộ 100% số tiền bạn đã thanh toán (
+            <strong>{money(order.netReceived)}</strong>) mà không khấu trừ bất kỳ chi phí nào.
+          </p>
+          {!confirmEmergencyRefund ? (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setConfirmEmergencyRefund(true)}
+            >
+              Hủy đơn &amp; yêu cầu hoàn tiền 100%
+            </Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button disabled={busy} onClick={() => void command('emergency-refund')}>
+                Xác nhận hủy đơn &amp; hoàn {money(order.netReceived)}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setConfirmEmergencyRefund(false)}
+              >
+                Quay lại
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+
   const conceptDeadline = getConceptDeadline(order.status, order.startAt, order.endAt, now);
 
   return (
@@ -1100,6 +1194,7 @@ export default function ConceptOrderPage() {
         </p>
       )}
       {!customer && <OrderDeadlineBanner deadline={conceptDeadline} />}
+      {emergencyPanel}
       {customer && (
         <section className="customer-order-surface">
           <h2>Chi tiết gói chụp</h2>

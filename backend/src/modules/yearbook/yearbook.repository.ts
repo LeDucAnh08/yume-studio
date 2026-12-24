@@ -383,14 +383,25 @@ export async function queryYearbookFeed(
   return { total, rows, crew, orderIds, userIds };
 }
 
-/** Lấy tối đa 100 thông báo gần nhất của dịch vụ kỷ yếu theo quyền người dùng. */
+/** Lấy tối đa 100 thông báo gần nhất của dịch vụ kỷ yếu (và thông báo đột xuất đơn concept của khách) theo quyền người dùng. */
 export async function findYearbookNotifications(unit: SqlUnit, admin: boolean, userId: string) {
-  const events = await unit.rows(
-    `SELECT e.*,o.client_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.service_type='yearbook' AND e.audience=?${admin ? '' : ' AND o.client_id=?'} ORDER BY e.occurred_at DESC,e.id DESC LIMIT 100`,
-    [admin ? 'admin' : 'client', ...(admin ? [] : [userId])],
-  );
+  const events = admin
+    ? await unit.rows(
+        `SELECT e.*,o.client_id,o.service_type FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.service_type='yearbook' AND e.audience='admin' ORDER BY e.occurred_at DESC,e.id DESC LIMIT 100`,
+        [],
+      )
+    : await unit.rows(
+        `SELECT e.*,o.client_id,o.service_type FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.client_id=? AND ((o.service_type='yearbook' AND e.audience='client') OR (o.service_type='concept' AND e.action IN ('photographer-emergency','swap-photographer','emergency-refund'))) ORDER BY e.occurred_at DESC,e.id DESC LIMIT 100`,
+        [userId],
+      );
   const bookingIds = await Promise.all(
-    events.map((event) => unit.external('orders', event.order_id, 'bookings')),
+    events.map((event) =>
+      unit.external(
+        'orders',
+        event.order_id,
+        event.service_type === 'concept' ? 'conceptorders' : 'bookings',
+      ),
+    ),
   );
   return { events, bookingIds };
 }

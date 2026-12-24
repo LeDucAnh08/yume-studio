@@ -332,6 +332,15 @@ export interface TransactionResponse extends Omit<
   customer: Customer | null;
   categoryId: Category;
   createdBy: User | null;
+  paymentSource?: string | null;
+  providerReceipt?: string;
+  workflowPayment?: string;
+  rentalPayment?: string;
+  conceptPayment?: string;
+  workflowBooking?: string;
+  rentalOrder?: string;
+  conceptOrder?: string;
+  isManualEditable?: boolean;
 }
 
 export interface TransactionTotals {
