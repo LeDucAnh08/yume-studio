@@ -82,7 +82,11 @@ export function readConceptDraft(ownerId: string | null): ConceptDraft {
             ? draft.people
             : 1,
         wardrobeMeasurements: Array.isArray(draft.wardrobeMeasurements)
-          ? draft.wardrobeMeasurements
+          ? draft.wardrobeMeasurements.map((row: WardrobeMeasurement) => ({
+              size: typeof row?.size === 'string' ? row.size : '',
+              heightCm: Number(row?.heightCm) || 0,
+              weightKg: Number(row?.weightKg) || 0,
+            }))
           : [],
         availablePhotographers: Array.isArray(draft.availablePhotographers)
           ? draft.availablePhotographers
@@ -102,19 +106,22 @@ export const validWardrobeMeasurements = (
   people: number,
 ) =>
   Array.isArray(rows) &&
-  rows.length === people &&
-  rows.every(
-    (row) =>
+  rows.length >= people &&
+  rows.slice(0, people).every((row) => {
+    const height = Number(row?.heightCm);
+    const weight = Number(row?.weightKg);
+    return (
       typeof row?.size === 'string' &&
       !!row.size.trim() &&
       row.size.length <= 12 &&
-      Number.isFinite(row.heightCm) &&
-      row.heightCm >= 30 &&
-      row.heightCm <= 250 &&
-      Number.isFinite(row.weightKg) &&
-      row.weightKg >= 1 &&
-      row.weightKg <= 350,
-  );
+      Number.isFinite(height) &&
+      height >= 30 &&
+      height <= 250 &&
+      Number.isFinite(weight) &&
+      weight >= 1 &&
+      weight <= 350
+    );
+  });
 
 export function writeConceptDraft(draft: ConceptDraft) {
   try {

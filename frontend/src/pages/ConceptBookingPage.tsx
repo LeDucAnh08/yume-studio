@@ -163,7 +163,7 @@ export default function ConceptBookingPage() {
     const fixedPeople = pkg?.minPeople || 1;
     if (pkg?.maxPeople === fixedPeople) {
       setDraft((current) =>
-        current.people === fixedPeople
+        current.people === fixedPeople && current.wardrobeMeasurements.length <= fixedPeople
           ? current
           : {
               ...current,
