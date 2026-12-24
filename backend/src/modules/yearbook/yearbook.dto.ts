@@ -1,6 +1,6 @@
 import { externalAliases, integer, readJson, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { paymentRequestsForOrder } from '../payments/payments.dto';
+import { computeCashRoundingSurplus, paymentRequestsForOrder } from '../payments/payments.dto';
 import { isOperator } from '../sale/salePolicy';
 import {
   allowedYearbookCostumes,
@@ -22,6 +22,35 @@ import {
   type YearbookRow,
 } from './yearbook.repository';
 import { computeYearbookCostumePlan } from './yearbookCostumePlan';
+import { yearbookEffectiveMemberCount, yearbookRequiredCrewCount } from './yearbookRoster';
+
+/** Tính phần tiền dư lẻ (< 1.000 đ/lần thu) phát sinh do làm tròn lên khi thu tiền mặt/khác của đơn kỷ yếu. */
+export function yearbookCashRoundingSurplus(params: {
+  entries: ReadonlyArray<any>;
+  quote: { total?: number; proposedAt?: Date | string } | Record<string, any> | null;
+  quoteHistory?: ReadonlyArray<
+    { total?: number; proposedAt?: Date | string } | Record<string, any>
+  >;
+  payable: number;
+  cancelledOrExpired: boolean;
+}) {
+  if (params.cancelledOrExpired || !params.quote) return 0;
+  const quotes = [...(params.quoteHistory || []), params.quote]
+    .filter((q): q is { total: number; proposedAt?: Date | string } => typeof q?.total === 'number')
+    .sort((a, b) => +new Date(a.proposedAt || 0) - +new Date(b.proposedAt || 0));
+  return computeCashRoundingSurplus(
+    params.entries,
+    (entry) => {
+      const at = +new Date(entry.receivedAt || 0);
+      let matched = quotes[0]?.total ?? params.payable;
+      for (const q of quotes) {
+        if (!q.proposedAt || +new Date(q.proposedAt) <= at) matched = q.total;
+      }
+      return matched;
+    },
+    params.payable,
+  );
+}
 
 /** Trả về thông tin hướng dẫn chuyển khoản ngân hàng từ biến môi trường. */
 export function paymentInstructions() {
@@ -194,6 +223,19 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
       : changes.current?.status === 'applied' && changes.current.finalPayable !== undefined
         ? changes.current.finalPayable
         : quote?.total || 0;
+  const cancelledOrExpired =
+    row.intake_status === 'cancelled' ||
+    row.lifecycle === 'cancelled' ||
+    row.package_reservation_status === 'expired';
+  const roundingSurplus = monetary
+    ? yearbookCashRoundingSurplus({
+        entries: payments.entries,
+        quote,
+        quoteHistory,
+        payable,
+        cancelledOrExpired,
+      })
+    : 0;
   const publicId = await unit.external('orders', row.id, 'bookings');
   const instruction = paymentInstructions();
   return {
@@ -209,6 +251,7 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
         ? await unit.external('yearbook_packages', row.package_id, 'packages')
         : undefined,
       pricePerMember: row.packageSnapshot.pricePerMember,
+      studentsPerCrew: row.packageSnapshot.studentsPerCrew ?? undefined,
       packageAgreement: monetary ? row.agreement : undefined,
       members: row.members_count,
       className: row.class_name || '',
@@ -253,7 +296,7 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
             ...payments,
             requiredDeposit: quote?.depositRequired || 0,
             totalDue: Math.max(0, payable - payments.netReceived),
-            refundDue: Math.max(0, payments.netReceived - payable),
+            refundDue: Math.max(0, payments.netReceived - payable - roundingSurplus),
           }
         : null,
       depositPayment: requests.find((request: any) => request.kind === 'deposit') || null,
@@ -290,6 +333,8 @@ export async function yearbookDto(unit: SqlUnit, row: YearbookRow, user: SqlActo
       members: members.map(
         ({ sqlId: _sql, requestFingerprint: _fingerprint, ...member }: any) => member,
       ),
+      billedMembers: yearbookEffectiveMemberCount(row, members.length),
+      requiredPhotographers: yearbookRequiredCrewCount(row, members.length),
       allowedCostumes: monetary ? await allowedYearbookCostumes(unit, row) : [],
       costumeAllocationPlan: access.operator
         ? (await computeYearbookCostumePlan(unit, row, members, schedule, events))?.dto || null
@@ -414,7 +459,16 @@ export function yearbookFeedDto(
     const lead = team.find((value) => value.role === 'lead'),
       image = details.gallery?.[0]?.id,
       net = integer(row.net_received),
-      payable = integer(row.payable);
+      payable = integer(row.payable),
+      cancelledOrExpired =
+        row.intake_status === 'cancelled' ||
+        row.lifecycle === 'cancelled' ||
+        row.package_reservation_status === 'expired',
+      rawRefund = Math.max(0, net - payable),
+      refundDue =
+        !cancelledOrExpired && row.has_manual_cash && rawRefund > 0 && rawRefund < 1000
+          ? 0
+          : rawRefund;
     return {
       _id: orderIds.get(String(row.id))!,
       bookingId: orderIds.get(String(row.id))!,
@@ -462,7 +516,7 @@ export function yearbookFeedDto(
             payment: {
               netReceived: net,
               totalDue: Math.max(0, payable - net),
-              refundDue: Math.max(0, net - payable),
+              refundDue,
             },
           }
         : {}),
@@ -479,6 +533,9 @@ export function yearbookNotificationDto(
   return events.map((event, index) => ({
     _id: String(event.id),
     bookingId: bookingIds[index],
+    ...(event.service_type === 'concept'
+      ? { href: `/account/concept-orders/${bookingIds[index]}` }
+      : {}),
     message: event.message,
     at: event.occurred_at,
     unread: +new Date(event.occurred_at) > +(user.notificationReadAt || 0),

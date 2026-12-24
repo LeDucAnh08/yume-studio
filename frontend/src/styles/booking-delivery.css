@@ -70,12 +70,12 @@
   cursor: pointer;
 }
 .delivery-page__tabs button[aria-selected='true'] {
-  background: #30382c;
-  border-color: #30382c;
-  color: #fff;
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 .delivery-page__tabs button:focus-visible {
-  outline: 3px solid #829468;
+  outline: 3px solid hsl(var(--ring));
   outline-offset: 3px;
 }
 .delivery-page__tabs--customer {

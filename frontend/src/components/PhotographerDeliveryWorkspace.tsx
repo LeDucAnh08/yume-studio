@@ -460,7 +460,7 @@ export function PhotographerDeliveryWorkspace({
     review: accepted,
   };
   const activeWork = busy || uploadBusy;
-  const sourceDisabled = busy || !editing || album?.status === 'closed';
+  const sourceDisabled = busy || !editing || published;
   const archived = workflow.deliveryHistory.filter((item) => item.version !== latest);
   const deliveries =
     progress && latest
@@ -624,17 +624,19 @@ export function PhotographerDeliveryWorkspace({
                 >
                   Cập nhật từ Drive
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    if (album) setSource(sourceValues(album));
-                    setEditingSource('album');
-                  }}
-                >
-                  Sửa nguồn ảnh
-                </Button>
+                {!published && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      if (album) setSource(sourceValues(album));
+                      setEditingSource('album');
+                    }}
+                  >
+                    Sửa nguồn ảnh
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -943,47 +945,38 @@ export function PhotographerDeliveryWorkspace({
           <>
             <DeliveryHeading title="Chuẩn bị ảnh đã chỉnh" badge={`Bản ${latest + 1} · Bản nháp`} />
             <div className="photographer-delivery__split">
-              {album ? (
-                <form className="photographer-delivery__form" onSubmit={syncEdited}>
-                  <label htmlFor={`${formId}-edited`}>Thư mục Google Drive</label>
-                  <div>
-                    <Textarea
-                      id={`${formId}-edited`}
-                      placeholder="Dán link thư mục ảnh đã chỉnh"
-                      rows={3}
-                      value={editedFolders}
-                      required
-                      aria-describedby={`${formId}-edited-hint`}
-                      disabled={activeWork || (!editing && !needsRevision)}
-                      onChange={(event) => setEditedFolders(event.target.value)}
-                    />
-                    <p id={`${formId}-edited-hint`} className="photographer-delivery__muted">
-                      Mỗi link một dòng. Dùng thư mục riêng cho từng bản bàn giao.
-                    </p>
-                  </div>
-                  <div className="photographer-delivery__actions photographer-delivery__form-actions">
-                    <Button type="submit" disabled={activeWork || (!editing && !needsRevision)}>
-                      Lấy ảnh đã chỉnh
-                    </Button>
-                    {!!readyCount && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => setEditingSource(undefined)}
-                      >
-                        Xem bản nháp
-                      </Button>
-                    )}
-                  </div>
-                </form>
-              ) : (
-                <div className="photographer-delivery__export">
-                  <p>Chuẩn bị album ảnh gốc trước khi lấy ảnh đã chỉnh từ Drive.</p>
-                  <Button type="button" variant="outline" onClick={() => setStep('album')}>
-                    Mở bước album ảnh gốc
-                  </Button>
+              <form className="photographer-delivery__form" onSubmit={syncEdited}>
+                <label htmlFor={`${formId}-edited`}>Thư mục Google Drive</label>
+                <div>
+                  <Textarea
+                    id={`${formId}-edited`}
+                    placeholder="Dán link thư mục ảnh đã chỉnh"
+                    rows={3}
+                    value={editedFolders}
+                    required
+                    aria-describedby={`${formId}-edited-hint`}
+                    disabled={activeWork || (!editing && !needsRevision)}
+                    onChange={(event) => setEditedFolders(event.target.value)}
+                  />
+                  <p id={`${formId}-edited-hint`} className="photographer-delivery__muted">
+                    Mỗi link một dòng. Dùng thư mục riêng cho từng bản bàn giao.
+                  </p>
                 </div>
-              )}
+                <div className="photographer-delivery__actions photographer-delivery__form-actions">
+                  <Button type="submit" disabled={activeWork || (!editing && !needsRevision)}>
+                    Lấy ảnh đã chỉnh
+                  </Button>
+                  {!!readyCount && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setEditingSource(undefined)}
+                    >
+                      Xem bản nháp
+                    </Button>
+                  )}
+                </div>
+              </form>
               <aside className="photographer-delivery__aside">
                 <h3>Bản chuẩn bị</h3>
                 <p>{readyCount ? `${readyCount} ảnh đã đồng bộ` : 'Chưa đồng bộ ảnh'}</p>

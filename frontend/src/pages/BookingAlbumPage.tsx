@@ -3,7 +3,7 @@ import { AlbumImage } from '../components/BookingAlbumImage';
 import { AlbumSyncProgress } from '../components/AlbumSyncProgress';
 import { CustomerDriveAlbum } from '@/components/customer/CustomerDriveAlbum';
 import { CustomerTextarea } from '@/components/customer/CustomerFields';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Heart, X } from 'lucide-react';
 import { albumClient, type BookingAlbum } from '@/services/bookingAlbumService';
@@ -72,6 +72,15 @@ function StaffBookingAlbum({
   const [selectedId, setSelectedId] = useState(''),
     [imageUrl, setImageUrl] = useState('');
   const [revisionNote, setRevisionNote] = useState('');
+  const pendingAutoDeliver = useRef(false);
+  const saveWorkflowRef = useRef<
+    | ((
+        version: number,
+        action: 'progress.update' | 'delivery.revision.start',
+        data: Record<string, unknown>,
+      ) => Promise<unknown>)
+    | null
+  >(null);
   const {
     album,
     loaded,
@@ -104,7 +113,30 @@ function StaffBookingAlbum({
           : 0,
       );
     },
+    onSync(next) {
+      if (!pendingAutoDeliver.current) return;
+      pendingAutoDeliver.current = false;
+      const effectiveLifecycle = lifecycle ?? next.lifecycle;
+      const hasStaged = next.photos.some((p) => p.deliveryVersion === -1 && p.available);
+      if (effectiveLifecycle === 'editing' && hasStaged) {
+        const targetWorkflowVersion = workflowVersion ?? next.workflowVersion ?? 0;
+        window.setTimeout(() => {
+          void saveWorkflowRef
+            .current?.(targetWorkflowVersion, 'progress.update', {
+              status: 'delivered',
+              driveAlbum: true,
+              albumVersion: next.version,
+            })
+            .then((delivered) => {
+              if (delivered) setDeliveryFolders('');
+            });
+        }, 0);
+      }
+    },
     onChange: onAlbumChange,
+  });
+  useEffect(() => {
+    saveWorkflowRef.current = saveWorkflow;
   });
   useEffect(() => {
     setSelectedId('');
@@ -212,7 +244,14 @@ function StaffBookingAlbum({
             {(!embedded || section === 'selection') && (
               <>
                 <div className="album-panel">
-                  <h2>Album chọn ảnh</h2>
+                  <div className="album-panel__head">
+                    <div>
+                      <h2>Album chọn ảnh</h2>
+                      <p className="album-panel__subtitle">
+                        Cấu hình thư mục ảnh gốc trên Google Drive và giới hạn ảnh khách được chọn.
+                      </p>
+                    </div>
+                  </div>
                   <label>
                     Tên album
                     <input
@@ -225,14 +264,16 @@ function StaffBookingAlbum({
                     Thư mục Drive · mỗi link một dòng
                     <textarea
                       value={folders}
+                      disabled={busy || (!!album && album.status !== 'draft')}
                       onChange={(e) => setFolders(e.target.value)}
                       placeholder="https://drive.google.com/drive/folders/..."
                       rows={3}
                     />
                   </label>
                   <p className="album-hint">
-                    Bật “Bất kỳ ai có đường liên kết” trên Drive. Chỉ ảnh trực tiếp trong từng thư
-                    mục được đưa vào album.
+                    {album && album.status !== 'draft'
+                      ? 'Album đã xuất bản; không thể đổi nguồn ảnh (chỉ cập nhật lại từ thư mục hiện tại).'
+                      : 'Bật “Bất kỳ ai có đường liên kết” trên Drive. Chỉ ảnh trực tiếp trong từng thư mục được đưa vào album.'}
                   </p>
                   <label>
                     Số ảnh được chọn · 0 là không giới hạn
@@ -246,7 +287,8 @@ function StaffBookingAlbum({
                   </label>
                   <div className="album-actions">
                     <button
-                      disabled={busy}
+                      className={!album || album.status === 'draft' ? 'album-button--primary' : ''}
+                      disabled={busy || (!!album && album.status !== 'draft')}
                       onClick={() =>
                         void command('configure', {
                           title,
@@ -258,7 +300,11 @@ function StaffBookingAlbum({
                       Lưu và lấy ảnh
                     </button>
                     {album && (
-                      <button disabled={busy} onClick={() => void command('sync')}>
+                      <button
+                        className={album.status !== 'draft' ? 'album-button--primary' : ''}
+                        disabled={busy}
+                        onClick={() => void command('sync')}
+                      >
                         Cập nhật từ Drive
                       </button>
                     )}
@@ -266,71 +312,125 @@ function StaffBookingAlbum({
                 </div>
                 {album && (
                   <div className="album-panel">
-                    <h2>Chia sẻ và lựa chọn</h2>
-                    <p>
-                      {album.status === 'draft'
-                        ? 'Bản nháp · khách chưa xem được'
-                        : album.status === 'open'
-                          ? 'Đang mở chọn ảnh'
-                          : 'Đã khóa lựa chọn'}
-                    </p>
-                    <div className="album-actions">
-                      <button
-                        disabled={busy || album.status === 'open'}
-                        onClick={() =>
-                          void command(album.status === 'draft' ? 'publish' : 'reopen')
-                        }
+                    <div className="album-panel__head">
+                      <div>
+                        <h2>Chia sẻ và lựa chọn</h2>
+                        <p className="album-panel__subtitle">
+                          Quản lý quyền chọn ảnh, link gửi khách và xuất danh sách ảnh cho hậu kỳ.
+                        </p>
+                      </div>
+                      <span
+                        className={`album-badge ${
+                          album.status === 'open'
+                            ? 'album-badge--open'
+                            : album.status === 'closed'
+                              ? 'album-badge--closed'
+                              : ''
+                        }`}
                       >
-                        {album.status === 'draft' ? 'Xuất bản album' : 'Mở lại lựa chọn'}
-                      </button>
-                      <button
-                        disabled={busy || album.status !== 'open'}
-                        onClick={() => void command('close')}
-                      >
-                        Đóng lựa chọn
-                      </button>
-                      <button disabled={busy} onClick={() => void command('share')}>
-                        {album.shared ? 'Tạo link mới (thu hồi link cũ)' : 'Tạo link cho khách'}
-                      </button>
-                      <button
-                        disabled={busy || !album.shared}
-                        onClick={() => void command('revoke')}
-                      >
-                        Thu hồi link
-                      </button>
+                        {album.status === 'draft'
+                          ? 'Bản nháp · khách chưa xem được'
+                          : album.status === 'open'
+                            ? 'Đang mở chọn ảnh'
+                            : 'Đã khóa lựa chọn'}
+                      </span>
                     </div>
-                    {shareUrl && (
-                      <label>
-                        Link khách · lưu lại để gửi
-                        <input readOnly value={shareUrl} />
-                        <button onClick={() => void copy(shareUrl)}>Sao chép link</button>
-                      </label>
-                    )}
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={extension}
-                        onChange={(e) => setExtension(e.target.checked)}
-                      />{' '}
-                      Giữ đuôi file
-                    </label>
-                    <button disabled={busy} onClick={() => void exportNames()}>
-                      Lấy tên file đã chọn
-                    </button>
-                    {exportText && (
-                      <>
-                        <textarea
-                          aria-label="Tên file đã chọn"
-                          readOnly
-                          value={exportText}
-                          rows={4}
-                        />
-                        <div className="album-actions">
-                          <button onClick={() => void copy(exportText)}>Sao chép danh sách</button>
-                          <button onClick={downloadText}>Tải TXT</button>
-                        </div>
-                      </>
-                    )}
+
+                    <div className="album-section">
+                      <h3 className="album-section__title">1. Trạng thái chọn ảnh của khách</h3>
+                      <p className="album-section__desc">
+                        {album.status === 'draft'
+                          ? 'Album đang là bản nháp. Xuất bản để khách bắt đầu xem và chọn ảnh.'
+                          : album.status === 'open'
+                            ? 'Khách đang có thể chọn ảnh trong album. Bấm “Đóng lựa chọn” khi đã chốt xong.'
+                            : 'Khách chỉ xem được ảnh, không chọn thêm được nữa. Bấm “Mở lại lựa chọn” nếu cần chọn bổ sung.'}
+                      </p>
+                      <div className="album-actions">
+                        <button
+                          className={album.status !== 'open' ? 'album-button--primary' : ''}
+                          disabled={busy || album.status === 'open'}
+                          onClick={() =>
+                            void command(album.status === 'draft' ? 'publish' : 'reopen')
+                          }
+                        >
+                          {album.status === 'draft' ? 'Xuất bản album' : 'Mở lại lựa chọn'}
+                        </button>
+                        <button
+                          disabled={busy || album.status !== 'open'}
+                          onClick={() => void command('close')}
+                        >
+                          Đóng lựa chọn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="album-section">
+                      <h3 className="album-section__title">2. Link chia sẻ không cần đăng nhập</h3>
+                      <p className="album-section__desc">
+                        {album.shared
+                          ? 'Đang có link chia sẻ công khai. Tạo link mới sẽ vô hiệu hóa link cũ.'
+                          : 'Tạo đường dẫn để gửi cho khách hoặc cả lớp mở xem album trực tiếp.'}
+                      </p>
+                      <div className="album-actions">
+                        <button disabled={busy} onClick={() => void command('share')}>
+                          {album.shared ? 'Tạo link mới (thu hồi link cũ)' : 'Tạo link cho khách'}
+                        </button>
+                        <button
+                          className="album-button--danger"
+                          disabled={busy || !album.shared}
+                          onClick={() => void command('revoke')}
+                        >
+                          Thu hồi link
+                        </button>
+                      </div>
+                      {shareUrl && (
+                        <label>
+                          Link khách · lưu lại để gửi
+                          <div className="album-copy-row">
+                            <input readOnly value={shareUrl} />
+                            <button onClick={() => void copy(shareUrl)}>Sao chép link</button>
+                          </div>
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="album-section">
+                      <h3 className="album-section__title">3. Xuất danh sách ảnh đã chọn</h3>
+                      <p className="album-section__desc">
+                        Xuất tên file ({album.photos.filter((p) => p.selected).length} ảnh đã chọn)
+                        để tìm và lọc nhanh ảnh gốc trên Lightroom / Bridge.
+                      </p>
+                      <div className="album-actions">
+                        <button disabled={busy} onClick={() => void exportNames()}>
+                          Lấy tên file đã chọn
+                        </button>
+                        <label className="album-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={extension}
+                            onChange={(e) => setExtension(e.target.checked)}
+                          />
+                          <span>Giữ đuôi file</span>
+                        </label>
+                      </div>
+                      {exportText && (
+                        <>
+                          <textarea
+                            aria-label="Tên file đã chọn"
+                            readOnly
+                            value={exportText}
+                            rows={4}
+                          />
+                          <div className="album-actions">
+                            <button onClick={() => void copy(exportText)}>
+                              Sao chép danh sách
+                            </button>
+                            <button onClick={downloadText}>Tải TXT</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
                     {!!album.skipped?.length && (
                       <details>
                         <summary>{album.skipped.length} tệp được bỏ qua</summary>
@@ -360,39 +460,64 @@ function StaffBookingAlbum({
                 )}
               </>
             )}
-            {album && (!embedded || section === 'delivery') && (
+            {(!embedded || section === 'delivery') && (
               <>
-                <div className="album-panel">
-                  <h2>Link xem ảnh bàn giao cho cả lớp (không cần đăng nhập)</h2>
-                  <p className="album-hint">
-                    Gửi link này cho toàn bộ học sinh trong lớp để xem và tải ảnh bàn giao mà không
-                    cần tạo tài khoản.
-                  </p>
-                  <div className="album-actions">
-                    <button disabled={busy} onClick={() => void command('share')}>
-                      {album.shared
-                        ? 'Tạo link mới (thu hồi link cũ)'
-                        : 'Tạo link xem ảnh cho cả lớp'}
-                    </button>
-                    <button disabled={busy || !album.shared} onClick={() => void command('revoke')}>
-                      Thu hồi link
-                    </button>
+                {album && (
+                  <div className="album-panel">
+                    <div className="album-panel__head">
+                      <div>
+                        <h2>Link xem ảnh bàn giao cho cả lớp (không cần đăng nhập)</h2>
+                        <p className="album-panel__subtitle">
+                          Gửi link này cho toàn bộ học sinh trong lớp để xem và tải ảnh bàn giao mà
+                          không cần tạo tài khoản.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="album-actions">
+                      <button
+                        className={!album.shared ? 'album-button--primary' : ''}
+                        disabled={busy}
+                        onClick={() => void command('share')}
+                      >
+                        {album.shared
+                          ? 'Tạo link mới (thu hồi link cũ)'
+                          : 'Tạo link xem ảnh cho cả lớp'}
+                      </button>
+                      <button
+                        className="album-button--danger"
+                        disabled={busy || !album.shared}
+                        onClick={() => void command('revoke')}
+                      >
+                        Thu hồi link
+                      </button>
+                    </div>
+                    {shareUrl && (
+                      <label>
+                        Link xem ảnh bàn giao · sao chép gửi cho lớp
+                        <div className="album-copy-row">
+                          <input readOnly value={shareUrl} />
+                          <button onClick={() => void copy(shareUrl)}>Sao chép link</button>
+                        </div>
+                      </label>
+                    )}
                   </div>
-                  {shareUrl && (
-                    <label>
-                      Link xem ảnh bàn giao · sao chép gửi cho lớp
-                      <input readOnly value={shareUrl} />
-                      <button onClick={() => void copy(shareUrl)}>Sao chép link</button>
-                    </label>
-                  )}
-                </div>
+                )}
                 <div className="album-panel">
-                  <h2>Giao ảnh đã chỉnh</h2>
+                  <div className="album-panel__head">
+                    <div>
+                      <h2>Giao ảnh đã chỉnh</h2>
+                      <p className="album-panel__subtitle">
+                        Dán link thư mục Google Drive chứa toàn bộ album ảnh bàn giao để lấy ảnh và
+                        gửi cho lớp.
+                      </p>
+                    </div>
+                  </div>
                   <label>
                     Thư mục bản bàn giao · mỗi link một dòng
                     <textarea
                       value={deliveryFolders}
                       onChange={(e) => setDeliveryFolders(e.target.value)}
+                      placeholder="https://drive.google.com/drive/folders/..."
                       rows={3}
                     />
                   </label>
@@ -400,40 +525,70 @@ function StaffBookingAlbum({
                     Dùng thư mục riêng cho mỗi phiên bản. Giữ nguyên ảnh đã giao để khách xem lại.
                   </p>
                   <div className="album-actions">
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void command('delivery-sync', { folders: splitFolders(deliveryFolders) })
-                      }
-                    >
-                      Lấy ảnh đã chỉnh
-                    </button>
-                    <button
-                      disabled={
-                        busy || !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
-                      }
-                      onClick={() => setTab(-1)}
-                    >
-                      Xem bản chuẩn bị giao
-                    </button>
-                    <button
-                      disabled={
-                        busy ||
-                        (lifecycle ?? album.lifecycle) !== 'editing' ||
-                        !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
-                      }
-                      onClick={() =>
-                        void workflowAction('progress.update', {
-                          status: 'delivered',
-                          driveAlbum: true,
-                          albumVersion: album.version,
-                        })
-                      }
-                    >
-                      Gửi bản bàn giao mới
-                    </button>
+                    {embedded && section === 'delivery' ? (
+                      <button
+                        className="album-button--primary"
+                        disabled={
+                          busy ||
+                          !deliveryFolders.trim() ||
+                          (lifecycle ?? album?.lifecycle) !== 'editing'
+                        }
+                        onClick={() => {
+                          const links = splitFolders(deliveryFolders);
+                          if (!links.length) return;
+                          pendingAutoDeliver.current = true;
+                          void command('delivery-sync', { folders: links }).then((res) => {
+                            if (!res && !background.pending) pendingAutoDeliver.current = false;
+                          });
+                        }}
+                      >
+                        Up & gửi bản bàn giao
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          className="album-button--primary"
+                          disabled={busy}
+                          onClick={() =>
+                            void command('delivery-sync', {
+                              folders: splitFolders(deliveryFolders),
+                            })
+                          }
+                        >
+                          Lấy ảnh đã chỉnh
+                        </button>
+                        <button
+                          disabled={
+                            busy ||
+                            !album?.photos.some((p) => p.deliveryVersion === -1 && p.available)
+                          }
+                          onClick={() => setTab(-1)}
+                        >
+                          Xem bản chuẩn bị giao
+                        </button>
+                        <button
+                          className="album-button--primary"
+                          disabled={
+                            busy ||
+                            !album ||
+                            (lifecycle ?? album.lifecycle) !== 'editing' ||
+                            !album.photos.some((p) => p.deliveryVersion === -1 && p.available)
+                          }
+                          onClick={() =>
+                            album &&
+                            void workflowAction('progress.update', {
+                              status: 'delivered',
+                              driveAlbum: true,
+                              albumVersion: album.version,
+                            })
+                          }
+                        >
+                          Gửi bản bàn giao mới
+                        </button>
+                      </>
+                    )}
                   </div>
-                  {(lifecycle ?? album.lifecycle) === 'delivered' && (
+                  {album && (lifecycle ?? album.lifecycle) === 'delivered' && (
                     <>
                       <label>
                         Lý do bắt đầu chỉnh lại

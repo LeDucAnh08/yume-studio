@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SqlProblem, integer, readJson, type SqlUnit } from '../../mysql/database';
 import type { SqlActor } from '../../mysql/http';
-import { paymentDto } from '../payments/payments.dto';
+import { computeCashRoundingSurplus, paymentDto } from '../payments/payments.dto';
 import {
   findCostumeCompensationPrices,
   findDepositPaymentRequest,
@@ -178,10 +178,35 @@ export const rentalPayable = (order: any) =>
           : order.quote.fee
         : rentalCharge(order.quote);
 
+/** Tính phần tiền dư lẻ từ các lần thu tiền mặt/khác được làm tròn lên bội số 1.000 đ. */
+export function rentalCashRoundingSurplus(order: any, activeTarget = rentalPayable(order)) {
+  if (['cancelled', 'expired', 'payment_review'].includes(order.status) || !order.quote) return 0;
+  const settlementAt = order.settlement?.acceptedAt ? +new Date(order.settlement.acceptedAt) : null;
+  const beforeReturnTarget = rentalCharge(order.quote);
+  return computeCashRoundingSurplus(
+    order.payments || [],
+    (entry) =>
+      settlementAt !== null && +new Date(entry.at) >= settlementAt
+        ? order.settlement.total
+        : beforeReturnTarget,
+    activeTarget,
+  );
+}
+
+/** Kiểm tra đơn thuê đã thanh toán đủ tiền trước giao hàng (bao gồm trường hợp thu làm tròn tiền mặt). */
+export function rentalSettledCharge(order: any) {
+  if (!order.quote?.acceptedAt) return false;
+  const target = rentalCharge(order.quote);
+  const received = netRental(order);
+  if (received < target) return false;
+  return received - target <= rentalCashRoundingSurplus(order, target);
+}
+
 /** Tính toán tổng hợp số tiền đã nhận, phải thu, còn thiếu và cần hoàn của đơn thuê. */
 export function rentalFinancials(order: any) {
   const received = netRental(order),
-    payable = rentalPayable(order);
+    payable = rentalPayable(order),
+    roundingSurplus = rentalCashRoundingSurplus(order, payable);
   return {
     netReceived: received,
     payable,
@@ -190,7 +215,7 @@ export function rentalFinancials(order: any) {
       ['cancelled', 'expired', 'payment_review'].includes(order.status) ||
       order.settlement?.acceptedAt ||
       (order.autoCheckout && !order.returnedAt)
-        ? Math.max(0, received - payable)
+        ? Math.max(0, received - payable - roundingSurplus)
         : 0,
   };
 }
@@ -436,7 +461,7 @@ export async function rentalDto(unit: SqlUnit, order: any, by: SqlActor) {
     quote: cleanQuote(order.quote),
     quoteHistory: order.quoteHistory.map(cleanQuote),
     ...(finance && money ? { payment: money, payments: order.payments } : {}),
-    readyForHandover: !!order.quote?.acceptedAt && netRental(order) === rentalCharge(order.quote),
+    readyForHandover: rentalSettledCharge(order),
     checkedOutAt: order.checkedOutAt,
     returnedAt: order.returnedAt,
     returns: order.returns.map(cleanLine),

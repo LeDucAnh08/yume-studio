@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, ExternalLink, List } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CalendarDays, ExternalLink, List } from 'lucide-react';
 import { userService } from '../services/userService';
 import { scheduleService, type PersonalSchedule } from '../services/scheduleService';
+import { conceptError, conceptService } from '../services/conceptService';
 import type { ScheduleResponse, User } from '../types';
 import { formatDate } from '../utils/format';
 import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
@@ -16,9 +17,14 @@ import {
   Card,
   CardContent,
   DataTable,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
   PageLoader,
   SegmentedControl,
   TableSkeleton,
+  Textarea,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -50,6 +56,15 @@ const PhotographerManageDetailPage = () => {
   const [allSchedules, setAllSchedules] = useState<ScheduleResponse[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState(false);
+  const [emergencyTarget, setEmergencyTarget] = useState<{
+    conceptOrderId: string;
+    title: string;
+    dateLabel: string;
+  } | null>(null);
+  const [emergencyReason, setEmergencyReason] = useState('');
+  const [emergencyBusy, setEmergencyBusy] = useState(false);
+  const [emergencyFeedback, setEmergencyFeedback] = useState('');
+  const [emergencyError, setEmergencyError] = useState('');
 
   useEffect(() => {
     if (!id) return;
@@ -116,6 +131,55 @@ const PhotographerManageDetailPage = () => {
     (event: PersonalSchedule) => openOrderDetail(event),
     [openOrderDetail],
   );
+
+  const handleOpenEmergencyModal = useCallback(
+    (target: { conceptOrderId: string; title: string; dateLabel: string }) => {
+      setEmergencyTarget(target);
+      setEmergencyReason('');
+      setEmergencyError('');
+    },
+    [],
+  );
+
+  const handleCalendarEmergencyLeave = useCallback(
+    (event: PersonalSchedule) => {
+      if (!event.conceptOrder) return;
+      handleOpenEmergencyModal({
+        conceptOrderId: event.conceptOrder,
+        title: event.title,
+        dateLabel: `${formatDate(event.shootDate)}${event.startTime ? ` · ${event.startTime}` : ''}`,
+      });
+    },
+    [handleOpenEmergencyModal],
+  );
+
+  const handleConfirmEmergencyLeave = async () => {
+    if (!emergencyTarget) return;
+    setEmergencyBusy(true);
+    setEmergencyError('');
+    try {
+      const currentOrder = await conceptService.order(emergencyTarget.conceptOrderId);
+      await conceptService.command(
+        emergencyTarget.conceptOrderId,
+        'photographer-emergency',
+        {
+          expectedVersion: currentOrder.version,
+          note: emergencyReason.trim(),
+        },
+        crypto.randomUUID(),
+      );
+      setEmergencyFeedback(
+        `Đã ghi nhận thợ nghỉ đột xuất cho buổi "${emergencyTarget.title}". Thông báo và email đã được gửi tới khách hàng để chọn đổi thợ trống lịch hoặc hoàn tiền 100%.`,
+      );
+      setEmergencyTarget(null);
+      setEmergencyReason('');
+      setReload((v) => v + 1);
+    } catch (e) {
+      setEmergencyError(conceptError(e));
+    } finally {
+      setEmergencyBusy(false);
+    }
+  };
 
   const stats = useMemo(() => {
     const today = vietnamCalendarDate(new Date().toISOString());
@@ -249,6 +313,24 @@ const PhotographerManageDetailPage = () => {
               Đơn chụp
             </Button>
           )}
+          {row.conceptOrder && row.status === 'confirmed' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+              onClick={() =>
+                handleOpenEmergencyModal({
+                  conceptOrderId: row.conceptOrder!,
+                  title: row.conceptTitle || 'Chụp concept',
+                  dateLabel: `${formatDate(row.shootDate)}${row.startTime ? ` · ${row.startTime}` : ''}`,
+                })
+              }
+            >
+              <AlertTriangle className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+              Báo nghỉ đột xuất
+            </Button>
+          )}
         </div>
       ),
     },
@@ -328,16 +410,33 @@ const PhotographerManageDetailPage = () => {
         />
       </div>
 
+      {emergencyFeedback && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200 flex items-start justify-between gap-3"
+        >
+          <span>{emergencyFeedback}</span>
+          <button
+            type="button"
+            className="text-xs underline shrink-0"
+            onClick={() => setEmergencyFeedback('')}
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
       {viewMode === 'calendar' ? (
         <PhotographerCalendarView
           title={`Lịch chụp của ${displayName}`}
           subtitle="Theo dõi toàn bộ lịch chụp kỉ yếu và concept được phân công."
           photographerLabel={displayName}
-          requestIdentity={photographer._id}
+          requestIdentity={`${photographer._id}:${reload}`}
           loadEvents={loadCalendarEvents}
           emptyDayText="Thợ này chưa có buổi chụp nào trong ngày đã chọn."
           rolePrefix="Vai trò"
           onOpenOrder={handleOpenCalendarOrder}
+          onEmergencyLeave={handleCalendarEmergencyLeave}
           focusDayRequest={focusDayRequest}
         />
       ) : listError ? (
@@ -370,6 +469,64 @@ const PhotographerManageDetailPage = () => {
           aria-label={`Danh sách lịch chụp của ${displayName}`}
         />
       )}
+      <Dialog
+        open={!!emergencyTarget}
+        onOpenChange={(open) => {
+          if (!open && !emergencyBusy) {
+            setEmergencyTarget(null);
+            setEmergencyError('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>Xác nhận thợ nghỉ đột xuất</DialogTitle>
+          <DialogDescription>
+            Ghi nhận thợ <strong>{displayName}</strong> có việc đột xuất cho buổi chụp{' '}
+            <strong>{emergencyTarget?.title}</strong> ({emergencyTarget?.dateLabel}). Hệ thống sẽ
+            gửi thông báo tới tài khoản và email khách hàng để khách chọn đổi thợ trống lịch buổi
+            này hoặc hủy đơn và được hoàn tiền 100%.
+          </DialogDescription>
+          <div className="space-y-2">
+            <label htmlFor="emergency-reason" className="text-sm font-medium">
+              Lý do nghỉ đột xuất (không bắt buộc)
+            </label>
+            <Textarea
+              id="emergency-reason"
+              rows={3}
+              maxLength={500}
+              placeholder="Ví dụ: Thợ gặp sự cố sức khỏe / việc gia đình đột xuất…"
+              value={emergencyReason}
+              onChange={(e) => setEmergencyReason(e.target.value)}
+              disabled={emergencyBusy}
+            />
+          </div>
+          {emergencyError && (
+            <p role="alert" className="text-sm text-destructive">
+              {emergencyError}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={emergencyBusy}
+              onClick={() => {
+                setEmergencyTarget(null);
+                setEmergencyError('');
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={emergencyBusy}
+              onClick={() => void handleConfirmEmergencyLeave()}
+            >
+              {emergencyBusy ? 'Đang xử lý…' : 'Xác nhận & gửi thông báo cho khách'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

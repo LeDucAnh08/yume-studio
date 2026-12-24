@@ -3,6 +3,8 @@
   display: grid;
   grid-template-columns: minmax(0, 0.29fr) minmax(0, 0.71fr);
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   color: var(--customer-ink);
   background: var(--customer-canvas);
 }
@@ -170,6 +172,12 @@
   align-content: start;
   gap: var(--customer-space-24);
   min-width: 0;
+  max-width: 100%;
+}
+
+.customer-ui .customer-wizard__section > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .customer-ui .customer-wizard__section-intro {
@@ -475,11 +483,15 @@
 }
 
 .customer-ui .customer-wizard__student-scroll {
+  width: 100%;
+  max-width: 100%;
   max-height: 65vh;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   min-width: 0;
   border: 1px solid var(--customer-hairline);
   border-radius: var(--customer-radius-control);
+  background: var(--customer-canvas);
 }
 
 .customer-ui .customer-wizard__excel-actions {

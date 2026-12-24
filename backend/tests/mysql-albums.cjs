@@ -41,19 +41,26 @@ const token=user=>jwt.sign({id:user._id},process.env.JWT_SECRET);
 async function call(route,user=users.owner,body,headers={},method=body ? 'POST' : 'GET'){const r=await fetch(base+route,{method,headers:{...(user ? {Authorization:'Bearer '+token(user)} : {}),...(body ? {'Content-Type':'application/json'} : {}),...headers},...(body ? {body:JSON.stringify(body)} : {})});return {status:r.status,body:await r.json()};}
 const command=(service,operation,body,key='test-command-'+crypto.randomBytes(8).toString('hex'),user=users.admin,src)=>executeAlbumCommand(service,orders[service],user,operation,body,key,src);
 test('yearbook selections retain identity on sync, immutable ordered round, command replay and version conflicts',async()=>{
-  let a=await command('yearbook','configure',{title:'Kỉ yếu',limit:2,folders:['test'],expectedVersion:0},'configure-command-0001',users.admin,source);assert.equal(a.version,1);assert.equal(a.photos.length,2);
-  a=await command('yearbook','publish',{expectedVersion:1});const photo=a.photos[0].id;
-  a=await command('yearbook','photo',{expectedVersion:2,photoId:photo,selected:true,note:'Giữ ghi chú'},'select-command-0001',users.owner);
-  const again=await command('yearbook','photo',{expectedVersion:2,photoId:photo,selected:true,note:'Giữ ghi chú'},'select-command-0001',users.owner);assert.equal(again.version,3);
-  await assert.rejects(command('yearbook','photo',{expectedVersion:2,photoId:photo,selected:false},'select-command-0001',users.owner),e=>e.status===409);
-  await assert.rejects(command('yearbook','close',{expectedVersion:1}),e=>e.status===409);
-  a=await command('yearbook','sync',{expectedVersion:3},undefined,users.admin,source);assert.equal(a.photos[0].id,photo);assert.equal(a.photos[0].note,'Giữ ghi chú');
-  a=await command('yearbook','finalize',{expectedVersion:4},undefined,users.owner);assert.equal(a.status,'closed');
+  const otherSource={folders:[{id:'folder_other_1234',name:'Khác'}],images:[image('photo_other_12345','C.jpg')],skipped:[]};
+  let a=await command('yearbook','configure',{title:'Kỉ yếu',limit:2,folders:['other'],expectedVersion:0},'configure-command-0000',users.admin,otherSource);assert.equal(a.version,1);assert.equal(a.photos.length,1);
+  a=await command('yearbook','configure',{title:'Kỉ yếu',limit:2,folders:['test'],expectedVersion:1},'configure-command-0001',users.admin,source);assert.equal(a.version,2);assert.equal(a.photos.length,2);
+  const dbPhotosAfterSwitch=await db.readSql(u=>u.rows('SELECT p.* FROM album_photos p JOIN albums al ON al.id=p.album_id WHERE al.order_id=? AND p.version=0',[orders.yearbook]));
+  assert.deepEqual(dbPhotosAfterSwitch.map(p=>p.drive_id).sort(),['photo_123456789','photo_234567890']);
+  a=await command('yearbook','publish',{expectedVersion:2});const photo=a.photos[0].id;
+  await assert.rejects(command('yearbook','configure',{title:'Kỉ yếu',limit:2,folders:['other'],expectedVersion:3},undefined,users.admin,otherSource),e=>e.status===409);
+  await assert.rejects(command('yearbook','sync',{folders:['other'],expectedVersion:3},undefined,users.admin,otherSource),e=>e.status===409);
+  a=await command('yearbook','photo',{expectedVersion:3,photoId:photo,selected:true,note:'Giữ ghi chú'},'select-command-0001',users.owner);
+  const again=await command('yearbook','photo',{expectedVersion:3,photoId:photo,selected:true,note:'Giữ ghi chú'},'select-command-0001',users.owner);assert.equal(again.version,4);
+  await assert.rejects(command('yearbook','photo',{expectedVersion:3,photoId:photo,selected:false},'select-command-0001',users.owner),e=>e.status===409);
+  await assert.rejects(command('yearbook','close',{expectedVersion:2}),e=>e.status===409);
+  a=await command('yearbook','sync',{expectedVersion:4},undefined,users.admin,source);assert.equal(a.photos[0].id,photo);assert.equal(a.photos[0].note,'Giữ ghi chú');
+  a=await command('yearbook','finalize',{expectedVersion:5},undefined,users.owner);assert.equal(a.status,'closed');
   const rows=await db.readSql(u=>u.rows('SELECT s.* FROM album_selections s JOIN album_selection_rounds r ON r.id=s.round_id JOIN albums a ON a.id=r.album_id WHERE a.order_id=?',[orders.yearbook]));assert.equal(rows.length,1);assert.equal(rows[0].name_snapshot,'A.jpg');assert.equal(rows[0].note,'Giữ ghi chú');
   const denied=await call('/yearbook/'+orders.yearbook+'/album',users.other);assert.equal(denied.status,404);
 });
 test('authenticated token sharing cannot reveal draft retouch or enable concept guest mutations/downloads',async()=>{
   let a=await command('concept','sync',{expectedVersion:0},undefined,users.admin,source);a=await command('concept','publish',{expectedVersion:1});a=await command('concept','share',{expectedVersion:2});
+  await assert.rejects(command('concept','sync',{folders:['other'],expectedVersion:3},undefined,users.admin,{folders:[{id:'folder_other_1234',name:'Khác'}],images:[image('photo_other_12345','C.jpg')],skipped:[]}),e=>e.status===409);
   const route='/public/concept/'+a.publicId;
   assert.equal((await call(route,null,undefined,{'X-Album-Token':a.token})).status,401);
   assert.equal((await call(route,users.other)).status,404);

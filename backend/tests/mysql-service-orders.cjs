@@ -1507,7 +1507,7 @@ test('simulation confirms an approved yearbook and rejects expired or conflictin
     );
     const created = await call('/api/bookings', users.owner, {
       packageId: pkg,
-      members: 2,
+      members: 20,
       contactName: 'Đại diện kiểm thử',
       phone: '0901234567',
       className: '12T',

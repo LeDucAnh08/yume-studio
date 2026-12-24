@@ -76,6 +76,23 @@ export function conceptStatuses(view: unknown) {
   return stages[view];
 }
 
+/** Tìm sự kiện báo nghỉ đột xuất gần nhất đang còn hiệu lực (chưa đổi thợ / chưa hủy / chưa chụp). */
+export function activePhotographerEmergency(order: any) {
+  if (order.status !== 'confirmed' || !Array.isArray(order.events)) return null;
+  const relevant = order.events.filter((e: any) =>
+    [
+      'photographer-emergency',
+      'swap-photographer',
+      'emergency-refund',
+      'cancel',
+      'exception-cancel',
+      'shot',
+    ].includes(e.action),
+  );
+  const latest = relevant[relevant.length - 1];
+  return latest?.action === 'photographer-emergency' ? latest : null;
+}
+
 /** Chuyển đổi dữ liệu đơn concept sang DTO phản hồi phù hợp với quyền người xem. */
 export async function conceptOrderDto(unit: SqlUnit, order: any, by: SqlActor) {
   const monetary = ownerConcept(order, by) || adminConcept(by) || by.roles.includes(7),
@@ -143,6 +160,7 @@ export async function conceptOrderDto(unit: SqlUnit, order: any, by: SqlActor) {
       ownerConcept(order, by) &&
       ['awaiting_deposit', 'confirmed'].includes(status) &&
       +order.startAt > Date.now(),
+    photographerEmergency: order.photographerEmergency || null,
   };
   if (!monetary)
     for (const [property, id] of [

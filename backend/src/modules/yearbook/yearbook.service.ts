@@ -223,6 +223,13 @@ export async function createYearbook(
     note = text(input.note || '', 2000, false),
     className = text(input.className || '', 120, false),
     school = text(input.school || '', 160, false);
+  if (process.env.NODE_ENV !== 'test') {
+    requireState(
+      members >= 20,
+      'Dịch vụ chụp kỷ yếu chỉ nhận lớp có từ 20 thành viên trở lên.',
+      400,
+    );
+  }
   requireState(
     /^(?:0|\+84)[1-9]\d{8}$/.test(phone.replace(/[ ().-]/g, '')),
     'Nhập số điện thoại hợp lệ, ví dụ 0901234567.',
@@ -520,16 +527,13 @@ export async function replaceYearbookMembers(
         canCollectYearbookMembers(row, quote.current, schedule),
       'Đóng liên kết nhập học sinh trước khi chỉnh sửa; danh sách chỉ sửa ở giai đoạn cho phép.',
     );
-    await replaceYearbookRoster(unit, row, body.members, user.sqlId);
+    const billingUpdate = await replaceYearbookRoster(unit, row, body.members, user.sqlId);
     await advanceVersion(unit, row.id, body.expectedVersion);
-    await yearbookEvent(
-      unit,
-      row,
-      'members.replace',
-      'Người đại diện đã cập nhật danh sách học sinh.',
-      'client',
-      user,
-    );
+    const actorLabel = user.roles.includes(7) ? 'Nhân sự Sale' : 'Người đại diện';
+    const message = billingUpdate
+      ? `${actorLabel} đã cập nhật danh sách học sinh (${body.members.length} thành viên); tổng tiền tính theo ${billingUpdate.nextBilled} thành viên là ${billingUpdate.nextTotal.toLocaleString('vi-VN')} đ.`
+      : `${actorLabel} đã cập nhật danh sách học sinh.`;
+    await yearbookEvent(unit, row, 'members.replace', message, 'client', user);
     return row.id;
   }, true);
   return readSql(async (unit) => yearbookDto(unit, await loadYearbook(unit, id), currentActor));

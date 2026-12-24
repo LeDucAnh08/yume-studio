@@ -1,6 +1,56 @@
 import { integer, SqlProblem, sqlIdentity, type SqlUnit } from '../../mysql/database';
 import { findPaymentRequestsByOrderId } from './payments.repository';
 
+/** Làm tròn lên bội số 1.000 đ (giữ nguyên 0 hoặc bội số sẵn có của 1.000). */
+export const roundUpThousand = (amount: number) =>
+  amount > 0 ? Math.ceil(amount / 1000) * 1000 : 0;
+
+/** Kiểm tra phương thức thu thủ công được phép làm tròn lên bội số 1.000 đ (tiền mặt hoặc khác). */
+export const isCashRoundingMethod = (method: unknown) => method === 'cash' || method === 'other';
+
+/** Tính trần số tiền tối đa được phép thu theo số còn thiếu và phương thức thanh toán. */
+export const collectableLimit = (due: number, method: unknown) => {
+  if (due <= 0) return 0;
+  return isCashRoundingMethod(method) ? roundUpThousand(due) : due;
+};
+
+/** Tính tổng phần tiền lẻ dư (< 1.000 đ/lần thu) phát sinh do làm tròn lên khi thu tiền mặt/khác. */
+export function computeCashRoundingSurplus(
+  entries: ReadonlyArray<{
+    kind?: string;
+    amount: number;
+    method?: string;
+    at?: Date | string;
+    receivedAt?: Date | string;
+  }>,
+  targetAt: (entry: any) => number,
+  activeTarget: number,
+): number {
+  let running = 0;
+  let surplus = 0;
+  for (const entry of entries) {
+    const amount = integer(entry.amount, 'Số tiền', 0);
+    if (entry.kind === 'refund') {
+      running -= amount;
+      surplus = Math.min(surplus, Math.max(0, running - activeTarget));
+      continue;
+    }
+    const stepTarget = targetAt(entry);
+    surplus = Math.min(surplus, Math.max(0, running - stepTarget));
+    const dueBefore = Math.max(0, stepTarget - running);
+    running += amount;
+    if (
+      isCashRoundingMethod(entry.method) &&
+      dueBefore > 0 &&
+      amount > dueBefore &&
+      amount <= roundUpThousand(dueBefore)
+    ) {
+      surplus += amount - dueBefore;
+    }
+  }
+  return Math.min(surplus, Math.max(0, running - activeTarget));
+}
+
 /** Đọc và validate cấu hình SePay từ env (bank, webhook secret, mode sandbox/live); chặn DB hoặc ngân hàng không hợp lệ. */
 export function paymentProviderConfig() {
   const env = process.env;

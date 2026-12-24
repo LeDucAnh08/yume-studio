@@ -13,8 +13,8 @@ import type { SqlActor } from '../../mysql/http';
 import { claimCommand, commandKey, digest, advanceVersion } from '../../mysql/commands';
 import { text, vietnamDate } from '../catalog/catalog.dto';
 import { postPayment, createPaymentRequest } from '../payments/payments.service';
-import { paymentProviderConfig } from '../payments/payments.dto';
-import { paymentInstructions, yearbookDto } from './yearbook.dto';
+import { collectableLimit, paymentProviderConfig } from '../payments/payments.dto';
+import { paymentInstructions, yearbookCashRoundingSurplus, yearbookDto } from './yearbook.dto';
 import {
   acceptQuoteRecord,
   cancelYearbookOrderResources,
@@ -55,7 +55,13 @@ import {
   yearbookRoster,
   type YearbookRow,
 } from './yearbook.repository';
-import { initializeYearbookWorkflow, canCollectYearbookMembers } from './yearbookRoster';
+import {
+  canCollectYearbookMembers,
+  initializeYearbookWorkflow,
+  yearbookEffectiveMemberCount,
+  yearbookMinimumShootMembers,
+  yearbookRequiredCrewCount,
+} from './yearbookRoster';
 import {
   yearbookSchedule,
   resolveYearbookTeam,
@@ -204,8 +210,8 @@ async function confirmResources(unit: SqlUnit, row: YearbookRow, body: any, user
   );
   if (!row.agreement)
     requireState(
-      (await yearbookRoster(unit, row)).length === row.members_count,
-      'Danh sách học sinh chưa đủ sĩ số dự kiến.',
+      (await yearbookRoster(unit, row)).length >= yearbookMinimumShootMembers(row),
+      'Danh sách học sinh chưa đạt số lượng tối thiểu.',
     );
   const schedule = yearbookSchedule(body.schedule || quote.proposedSchedule),
     agreed = yearbookSchedule(quote.proposedSchedule);
@@ -238,7 +244,7 @@ export async function recordYearbookPayment(
   body: any,
   user: SqlActor,
 ) {
-  const { current: quote } = await yearbookQuote(unit, row.id),
+  const { current: quote, history: quoteHistory } = await yearbookQuote(unit, row.id),
     changes = await yearbookChanges(unit, row.id),
     money = await yearbookPayments(unit, row.id),
     schedule = await findYearbookSchedule(unit, row.id);
@@ -293,24 +299,37 @@ export async function recordYearbookPayment(
       : changes.current?.status === 'applied'
         ? changes.current.finalPayable
         : quote.total;
-  if (kind === 'deposit')
+  if (kind === 'deposit') {
+    const depositDue = Math.max(0, quote.depositRequired - money.netReceived),
+      totalDue = Math.max(0, payable - money.netReceived);
     requireState(
       row.lifecycle === 'awaiting_deposit' &&
         money.netReceived < quote.depositRequired &&
-        amount <= quote.depositRequired - money.netReceived,
+        amount <= collectableLimit(depositDue, body.method) &&
+        amount <= collectableLimit(totalDue, body.method),
       'Chỉ ghi nhận khoản cọc còn thiếu.',
     );
+  }
   if (kind === 'balance')
     requireState(
       (cancellation || (money.netReceived >= quote.depositRequired && schedule)) &&
-        amount <= Math.max(0, payable - money.netReceived),
+        amount <= collectableLimit(Math.max(0, payable - money.netReceived), body.method),
       'Khoản thanh toán vượt phần còn phải thu.',
     );
-  if (kind === 'refund')
+  if (kind === 'refund') {
+    const roundingSurplus = yearbookCashRoundingSurplus({
+      entries: money.entries,
+      quote,
+      quoteHistory,
+      payable,
+      cancelledOrExpired:
+        row.lifecycle === 'cancelled' || row.package_reservation_status === 'expired',
+    });
     requireState(
-      finalized && amount <= Math.max(0, money.netReceived - payable),
+      finalized && amount <= Math.max(0, money.netReceived - payable - roundingSurplus),
       'Chỉ hoàn sau thay đổi/hủy được khách đồng ý và không vượt số tiền phải hoàn.',
     );
+  }
   await postPayment(unit, {
     orderId: row.id,
     kind,
@@ -332,8 +351,17 @@ export async function recordYearbookPayment(
     after.netReceived >= quote.depositRequired
   )
     await confirmYearbookOrder(unit, row.id, user);
-  if (!cancellation && schedule && after.netReceived === quote.total && row.accepted_at)
-    await updateYearbookOrder(unit, row.id, { lifecycle: 'completed' });
+  if (!cancellation && schedule && after.netReceived >= quote.total && row.accepted_at) {
+    const surplusAfter = yearbookCashRoundingSurplus({
+      entries: after.entries,
+      quote,
+      quoteHistory,
+      payable: quote.total,
+      cancelledOrExpired: false,
+    });
+    if (after.netReceived - quote.total <= surplusAfter)
+      await updateYearbookOrder(unit, row.id, { lifecycle: 'completed' });
+  }
 }
 
 /** Phát hành bản bàn giao ảnh hậu kỳ từ Drive, ảnh tải lên hoặc đường dẫn ngoài. */
@@ -558,14 +586,15 @@ export async function runYearbookAction(
             : quote
               ? yearbookSchedule(quote.proposedSchedule)
               : { start: new Date(row.requested_start_at), end: new Date(row.requested_end_at) };
-        if (row.package_reservation_status)
+        if (row.package_reservation_status) {
+          const roster = await yearbookRoster(unit, row),
+            minimum = yearbookRequiredCrewCount(row, roster.length),
+            effectiveCount = yearbookEffectiveMemberCount(row, roster.length);
           requireState(
-            team.length >=
-              (row.packageSnapshot.studentsPerCrew
-                ? Math.ceil(row.members_count / row.packageSnapshot.studentsPerCrew)
-                : 1),
-            'Ekip mới chưa đủ số thợ theo gói.',
+            team.length >= minimum,
+            `Ekip mới chưa đủ số thợ theo gói (cần tối thiểu ${minimum} thợ cho ${effectiveCount} học sinh).`,
           );
+        }
         await yearbookCrewAvailable(unit, team, range.start, range.end, row.id);
         await saveYearbookCrew(unit, row, team);
         if (row.package_reservation_status === 'held')
@@ -692,12 +721,25 @@ export async function runYearbookAction(
           'Tiến độ không theo đúng trạng thái hiện hành.',
         );
         if (body.status === 'shooting') {
-          if (row.agreement)
+          const roster = await yearbookRoster(unit, row);
+          if (row.agreement) {
+            const minMembers = yearbookMinimumShootMembers(row);
             requireState(
-              (await yearbookRoster(unit, row)).length === row.members_count,
-              'Cần đủ danh sách học sinh trước khi bắt đầu chụp.',
+              roster.length >= minMembers,
+              minMembers > 1
+                ? `Cần danh sách tối thiểu ${minMembers} học sinh trước khi bắt đầu chụp.`
+                : 'Cần danh sách học sinh trước khi bắt đầu chụp.',
             );
+          }
           const ids = await findScheduleCrewIds(unit, schedule.id);
+          if (row.packageSnapshot?.studentsPerCrew) {
+            const minCrew = yearbookRequiredCrewCount(row, roster.length),
+              effectiveCount = yearbookEffectiveMemberCount(row, roster.length);
+            requireState(
+              ids.length >= minCrew,
+              `Danh sách hiện tại (${effectiveCount} học sinh) cần tối thiểu ${minCrew} thợ theo định mức gói (${row.packageSnapshot.studentsPerCrew} học sinh/thợ). Vui lòng phân công thêm thợ trước khi bắt đầu chụp.`,
+            );
+          }
           await yearbookCrewAvailable(
             unit,
             ids,
@@ -705,6 +747,8 @@ export async function runYearbookAction(
             new Date(schedule.end_at),
             row.id,
           );
+          if (row.member_entry_opened)
+            await updateYearbookOrder(unit, row.id, { member_entry_opened: false });
         }
         if (body.status === 'delivered') await publishYearbookDelivery(unit, row, body, user);
         await updateYearbookOrder(unit, row.id, {
@@ -886,10 +930,19 @@ export async function runYearbookAction(
           'Điều khoản đề xuất không hợp lệ.',
           400,
         );
+        const changeSurplus =
+          change.kind === 'cancel'
+            ? 0
+            : yearbookCashRoundingSurplus({
+                entries: money.entries,
+                quote,
+                payable: finalPayable,
+                cancelledOrExpired: false,
+              });
         await updateOrderChange(unit, change.id, {
           proposed: json(proposed),
           final_payable: finalPayable,
-          refund_due: Math.max(0, money.netReceived - finalPayable),
+          refund_due: Math.max(0, money.netReceived - finalPayable - changeSurplus),
           price_delta: finalPayable - quote!.total,
           terms: json(body.terms.map((term: any) => text(term, 1000))),
           proposed_by: user.sqlId,

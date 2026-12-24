@@ -318,6 +318,7 @@ export function financeBusinessRowDto(params: {
   canRefund: boolean;
   valueAt: any;
   cancelled: boolean;
+  roundingSurplus?: number;
 }) {
   const {
     id,
@@ -331,6 +332,7 @@ export function financeBusinessRowDto(params: {
     canRefund,
     valueAt,
     cancelled,
+    roundingSurplus = 0,
   } = params;
   return {
     _id: id,
@@ -341,9 +343,9 @@ export function financeBusinessRowDto(params: {
     netReceived: net,
     target,
     due: Math.max(0, target - net),
-    refundDue: canRefund ? Math.max(0, net - target) : 0,
+    refundDue: canRefund ? Math.max(0, net - target - roundingSurplus) : 0,
     depositHeld: Math.min(security, Math.max(0, net)),
-    unsettledSurplus: pending ? Math.max(0, net - fee) : 0,
+    unsettledSurplus: pending ? Math.max(0, net - fee - roundingSurplus) : 0,
     valueAt,
     valueKind: cancelled ? 'cancellation' : 'service',
   };

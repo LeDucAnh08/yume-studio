@@ -416,6 +416,44 @@ export async function lockLatestPendingBalanceRequest(unit: SqlUnit, orderId: st
   );
 }
 
+/** Thay thế thợ chụp chính của đơn concept trong cả bảng order_crew và schedule_crew. */
+export async function replaceConceptOrderPhotographer(
+  unit: SqlUnit,
+  orderId: string,
+  scheduleId: string | undefined,
+  newPhotographerSqlId: string,
+) {
+  await unit.execute(
+    "UPDATE order_crew SET user_id=? WHERE order_id=? AND phase='assigned' AND role IN ('photographer','lead')",
+    [newPhotographerSqlId, orderId],
+  );
+  if (scheduleId) {
+    await unit.execute("UPDATE schedule_crew SET user_id=? WHERE schedule_id=? AND role='lead'", [
+      newPhotographerSqlId,
+      scheduleId,
+    ]);
+  }
+}
+
+/** Ghi nhận khung giờ nghỉ đột xuất của thợ chụp vào bảng photographer_unavailability. */
+export async function insertPhotographerUnavailability(
+  unit: SqlUnit,
+  photographerId: string,
+  startAt: Date,
+  endAt: Date,
+  note: string,
+) {
+  const now = new Date();
+  await unit.insert('photographer_unavailability', {
+    photographer_id: photographerId,
+    start_at: startAt,
+    end_at: endAt,
+    note: note || null,
+    created_at: now,
+    updated_at: now,
+  });
+}
+
 /** Đánh dấu hủy hiệu lực một yêu cầu thanh toán theo mã. */
 export async function voidPaymentRequest(unit: SqlUnit, id: string) {
   await unit.update('payment_requests', 'id', id, { status: 'void' });

@@ -325,7 +325,12 @@ describe('Drive album UI', () => {
     );
   });
   it('staff configures folders and publishes delivery through the workflow action', async () => {
-    const value = { ...fixture(), workflowVersion: 7, lifecycle: 'editing' };
+    const value = {
+      ...fixture(),
+      status: 'draft' as const,
+      workflowVersion: 7,
+      lifecycle: 'editing',
+    };
     value.photos.push({ ...value.photos[0], id: 'draft', deliveryVersion: -1 });
     mocks.get.mockResolvedValue(value);
     mocks.command.mockResolvedValue(value);

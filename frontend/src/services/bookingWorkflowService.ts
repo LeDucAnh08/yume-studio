@@ -170,6 +170,7 @@ export interface BookingWorkflowDto {
     packageName: string;
     packageId?: string;
     pricePerMember?: number;
+    studentsPerCrew?: number;
     members: number;
     className?: string;
     school?: string;
@@ -268,6 +269,8 @@ export interface BookingWorkflowDto {
       }>;
     };
     members: WorkflowMember[];
+    billedMembers?: number;
+    requiredPhotographers?: number;
     progress: null | {
       status: 'not_started' | 'shooting' | 'editing' | 'delivered';
       deliveryVersion: number;

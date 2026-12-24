@@ -8,6 +8,7 @@ import {
   Clock3,
   CheckCircle2,
   Download,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -244,7 +245,30 @@ const FinancePage = () => {
     setModalOpen(true);
   };
 
+  const isManualTransaction = (t: TransactionResponse) => {
+    if (typeof t.isManualEditable === 'boolean') return t.isManualEditable;
+    if (t.paymentSource && t.paymentSource !== 'manual') return false;
+    if (
+      t.providerReceipt ||
+      t.workflowPayment ||
+      t.rentalPayment ||
+      t.conceptPayment ||
+      t.workflowBooking ||
+      t.rentalOrder ||
+      t.conceptOrder
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   const openEdit = (t: TransactionResponse) => {
+    if (!isManualTransaction(t)) {
+      toast.error(
+        'Chỉ được phép sửa các khoản thu chi nhập tay; các khoản chuyển khoản hoặc theo đơn không thể tự chỉnh sửa.',
+      );
+      return;
+    }
     setEditing(t);
     reset({
       ...t,
@@ -278,12 +302,14 @@ const FinancePage = () => {
       }
       setModalOpen(false);
       reloadData();
-    } catch {
-      toast.error('Có lỗi xảy ra, vui lòng thử lại.');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Có lỗi xảy ra, vui lòng thử lại.');
     }
   };
 
   const toggleRefund = async (t: TransactionResponse, value: boolean) => {
+    if (!isManualTransaction(t)) return;
     dispatch(patchTransaction({ id: t._id, changes: { accountantRefunded: value } }));
     try {
       await transactionService.update(t._id, { accountantRefunded: value });
@@ -300,8 +326,9 @@ const FinancePage = () => {
       await transactionService.remove(confirmId);
       toast.success('Đã xoá giao dịch.');
       reloadData();
-    } catch {
-      toast.error('Xoá thất bại, vui lòng thử lại.');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Xoá thất bại, vui lòng thử lại.');
     }
     setConfirmId(null);
   };
@@ -495,11 +522,12 @@ const FinancePage = () => {
           );
         }
         const refunded = !!t.accountantRefunded;
+        const canToggleRefund = canRefund && isManualTransaction(t);
         return (
           <label
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors',
-              canRefund ? 'cursor-pointer' : 'opacity-70',
+              canToggleRefund ? 'cursor-pointer' : 'opacity-70',
               refunded
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                 : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
@@ -509,7 +537,7 @@ const FinancePage = () => {
               className="sr-only"
               aria-label={`Đã hoàn tiền: ${transactionDescription(t)}`}
               checked={refunded}
-              disabled={!canRefund}
+              disabled={!canToggleRefund}
               onCheckedChange={(c) => toggleRefund(t, !!c)}
             />
             {refunded ? (
@@ -526,30 +554,39 @@ const FinancePage = () => {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (t) => (
-        <span className="staff-row-actions inline-flex items-center justify-end gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-            aria-label={`Sửa giao dịch ${transactionDescription(t)}`}
-            onClick={() => openEdit(t)}
+      render: (t) =>
+        isManualTransaction(t) ? (
+          <span className="staff-row-actions inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+              aria-label={`Sửa giao dịch ${transactionDescription(t)}`}
+              onClick={() => openEdit(t)}
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+              aria-label={`Xoá giao dịch ${transactionDescription(t)}`}
+              onClick={() => setConfirmId(t._id)}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </span>
+        ) : (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground whitespace-nowrap"
+            title="Khoản chuyển khoản hoặc gắn với đơn hàng không thể tự chỉnh sửa"
           >
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-            aria-label={`Xoá giao dịch ${transactionDescription(t)}`}
-            onClick={() => setConfirmId(t._id)}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </span>
-      ),
+            <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {t.paymentSource === 'sepay' || t.providerReceipt ? 'Chuyển khoản' : 'Theo đơn'}
+          </span>
+        ),
     },
   ];
 

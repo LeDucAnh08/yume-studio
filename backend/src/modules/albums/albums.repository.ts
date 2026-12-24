@@ -235,6 +235,23 @@ export async function markAlbumPhotosUnavailable(unit: SqlUnit, albumId: string,
   );
 }
 
+/** Xóa các bản ghi ảnh cũ không còn trong nguồn Drive (available=0, chưa chọn và chưa bị tham chiếu). */
+export async function deleteUnavailableAlbumPhotos(
+  unit: SqlUnit,
+  albumId: string,
+  version: number,
+) {
+  return unit.execute(
+    `DELETE FROM album_photos
+     WHERE album_id=? AND version=? AND available=0 AND selected=0
+       AND NOT EXISTS(SELECT 1 FROM album_selections s WHERE s.photo_id=album_photos.id)
+       AND NOT EXISTS(SELECT 1 FROM uploaded_delivery_files u WHERE u.original_photo_id=album_photos.id)
+       AND NOT EXISTS(SELECT 1 FROM delivery_items d WHERE d.album_photo_id=album_photos.id)
+       AND NOT EXISTS(SELECT 1 FROM revision_items r WHERE r.album_photo_id=album_photos.id)`,
+    [albumId, version],
+  );
+}
+
 /** Tìm ảnh album theo mã tệp Google Drive và phiên bản. */
 export async function findAlbumPhotoByDriveId(
   unit: SqlUnit,

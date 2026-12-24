@@ -234,9 +234,11 @@ export function AdminYearbookOrder({
                       max={booking.members}
                     />
                     <small>
-                      {missing > 0
-                        ? `Còn ${missing} học sinh chưa khai báo.`
-                        : 'Đã khai báo đủ số học sinh.'}
+                      {members > booking.members
+                        ? `Vượt ${members - booking.members} học sinh so với ban đầu (${booking.members} người).`
+                        : missing > 0
+                          ? `Còn ${missing} học sinh chưa khai báo.`
+                          : 'Đã khai báo đủ số học sinh.'}
                     </small>
                   </>
                 )}

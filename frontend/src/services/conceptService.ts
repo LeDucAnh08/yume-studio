@@ -177,6 +177,19 @@ export interface ConceptOrder {
   isOwner: boolean;
   canCancel: boolean;
   canReschedule: boolean;
+  photographerEmergency?: {
+    active: boolean;
+    at: string;
+    message: string;
+    unavailablePhotographerId?: string;
+    unavailablePhotographerName: string;
+    availablePhotographers: {
+      _id: string;
+      name: string;
+      title?: string;
+      portraitUrl?: string;
+    }[];
+  } | null;
 }
 export interface ConceptPhoto {
   id: string;

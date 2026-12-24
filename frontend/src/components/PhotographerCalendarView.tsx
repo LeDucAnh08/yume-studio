@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -44,6 +45,7 @@ interface PhotographerCalendarViewProps {
   emptyDayText?: string;
   rolePrefix?: string;
   onOpenOrder?: (event: PersonalSchedule) => void;
+  onEmergencyLeave?: (event: PersonalSchedule) => void;
   focusDayRequest?: { day: string; eventId?: string | null; nonce: number } | null;
   headerAction?: ReactNode;
 }
@@ -57,6 +59,7 @@ export default function PhotographerCalendarView({
   emptyDayText = 'Bạn chưa được phân công buổi chụp nào trong ngày này.',
   rolePrefix = 'Vai trò của bạn',
   onOpenOrder,
+  onEmergencyLeave,
   focusDayRequest,
   headerAction,
 }: PhotographerCalendarViewProps) {
@@ -382,16 +385,31 @@ export default function PhotographerCalendarView({
                 <div className="pc-role">
                   {rolePrefix} · <strong>{event.role === 'lead' ? 'Thợ chính' : 'Thợ phụ'}</strong>
                 </div>
-                {onOpenOrder && (event.workflowBooking || event.conceptOrder) && (
-                  <button
-                    type="button"
-                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                    onClick={() => onOpenOrder(event)}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    Xem đơn chụp ảnh
-                  </button>
-                )}
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  {onOpenOrder && (event.workflowBooking || event.conceptOrder) && (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                      onClick={() => onOpenOrder(event)}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      Xem đơn chụp ảnh
+                    </button>
+                  )}
+                  {onEmergencyLeave &&
+                    event.service === 'concept' &&
+                    event.conceptOrder &&
+                    event.status === 'confirmed' && (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                        onClick={() => onEmergencyLeave(event)}
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                        Báo nghỉ đột xuất
+                      </button>
+                    )}
+                </div>
                 {event.notes && (
                   <details>
                     <summary>Thông tin chuẩn bị</summary>

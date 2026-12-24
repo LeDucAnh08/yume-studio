@@ -15,6 +15,7 @@ export * from './empty-state';
 export * from './form-field';
 export * from './input';
 export * from './label';
+export * from './money-input';
 export * from './loading-button';
 export * from './modal';
 export * from './multi-select';
