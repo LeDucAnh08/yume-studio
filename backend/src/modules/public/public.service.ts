@@ -11,6 +11,8 @@ import { rentalCatalogStock } from '../rentals/rentals.service';
 import { classRow, studentDto } from '../staff/staffData.service';
 import { scheduleDto } from '../staff/staffSchedules.service';
 import { normalizeYearbookMember } from '../yearbook/yearbookRoster';
+import { feedbackDto } from '../feedback/feedback.dto';
+import { findPublishedFeedbackRows } from '../feedback/feedback.repository';
 import {
   photographerAvailabilityDto,
   portfolioStatsDto,
@@ -224,6 +226,13 @@ export async function getPublicCustomerSchedule(customerId: string, access: unkn
   });
 }
 
+/** Lấy tối đa 12 feedback đã được duyệt để render công khai. */
+export async function listPublishedFeedbacks() {
+  return readSql(async (unit) =>
+    Promise.all((await findPublishedFeedbackRows(unit, 12)).map((row) => feedbackDto(unit, row))),
+  );
+}
+
 /** Xác thực dữ liệu và lưu phản hồi đánh giá dịch vụ công khai. */
 export async function submitPublicFeedback(currentActor: SqlActor, body: Record<string, any>) {
   const error = publicFeedbackError(body);
@@ -235,13 +244,26 @@ export async function submitPublicFeedback(currentActor: SqlActor, body: Record<
     return insertPublicFeedback(unit, {
       class_id: cls?.id || null,
       phone: text(body.phone || '', 40, false),
-      crew_rating: integer(body.crewFeedback?.rating, 'Đánh giá ekip', 1, 5),
-      crew_description: text(body.crewFeedback?.description, 4000),
-      album_rating: integer(body.albumFeedback?.rating, 'Đánh giá album', 1, 5),
-      album_description: text(body.albumFeedback?.description, 4000),
+      crew_rating: body.crewFeedback?.rating
+        ? integer(body.crewFeedback.rating, 'Đánh giá ekip', 1, 5)
+        : null,
+      crew_description: text(body.crewFeedback?.description || '', 4000, false),
+      album_rating: body.albumFeedback?.rating
+        ? integer(body.albumFeedback.rating, 'Đánh giá album', 1, 5)
+        : null,
+      album_description: text(body.albumFeedback?.description || '', 4000, false),
+      rating: body.rating ? integer(body.rating, 'Đánh giá', 1, 5) : null,
+      comment: text(body.comment || '', 4000, false),
       content: text(body.content || '', 4000, false),
       suggestion: text(body.suggestion || '', 4000, false),
+      target_type: ['studio', 'package', 'concept'].includes(body.targetType)
+        ? text(body.targetType, 20)
+        : 'studio',
+      target_id: text(body.targetId || '', 64, false),
+      target_name: text(body.targetName || '', 255, false),
+      image_url: text(body.imageUrl || '', 2048, false),
       is_read: false,
+      is_published: false,
       submitted_at: now,
       created_at: now,
       updated_at: now,

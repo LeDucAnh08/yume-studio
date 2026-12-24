@@ -5,6 +5,7 @@ import {
   BarChart3,
   ChevronRight,
   FileCheck2,
+  MessageSquare,
   Sun,
   Moon,
   Monitor,
@@ -258,6 +259,12 @@ const Sidebar = ({ isOpen, onClose, triggerRef }: SidebarProps) => {
                 <BarChart3 className="h-4 w-4 shrink-0" />
               </span>
               Báo cáo dịch vụ
+            </NavLink>
+            <NavLink to="/manage/feedback" onClick={onClose} className="staff-nav-item">
+              <span aria-hidden="true">
+                <MessageSquare className="h-4 w-4 shrink-0" />
+              </span>
+              Phản hồi khách hàng
             </NavLink>
           </>
         )}

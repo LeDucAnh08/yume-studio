@@ -2,7 +2,13 @@ import type { Response } from 'express';
 import { integer, SqlProblem } from '../../mysql/database';
 import { actor, handle, type SqlRequest } from '../../mysql/http';
 import { sendResponse } from '../../utils/response';
-import { deleteFeedback, listFeedbacks, markFeedbackRead } from './feedback.service';
+import {
+  createAdminFeedback,
+  deleteFeedback,
+  listFeedbacks,
+  markFeedbackRead,
+  updateAdminFeedback,
+} from './feedback.service';
 
 /** Lấy danh sách đánh giá phân trang kèm bộ lọc trạng thái đã đọc. */
 export const getFeedbacks = handle(async (req: SqlRequest, res: Response) => {
@@ -23,8 +29,33 @@ export const getFeedbacks = handle(async (req: SqlRequest, res: Response) => {
 export const patchFeedbackRead = handle(async (req: SqlRequest, res: Response) => {
   if (req.body?.isRead !== undefined && typeof req.body.isRead !== 'boolean')
     throw new SqlProblem(400, 'Trạng thái đã đọc không hợp lệ.');
-  const result = await markFeedbackRead(actor(req), req.params.id, req.body?.isRead);
+  if (req.body?.isPublished !== undefined && typeof req.body.isPublished !== 'boolean')
+    throw new SqlProblem(400, 'Trạng thái xuất bản không hợp lệ.');
+  if (
+    req.body?.displayOrder !== undefined &&
+    (!Number.isInteger(req.body.displayOrder) ||
+      req.body.displayOrder < 0 ||
+      req.body.displayOrder > 100000)
+  )
+    throw new SqlProblem(400, 'Thứ tự hiển thị không hợp lệ.');
+  const result = await markFeedbackRead(
+    actor(req),
+    req.params.id,
+    req.body?.isRead,
+    req.body?.isPublished,
+    req.body?.displayOrder,
+  );
   sendResponse(res, 200, true, 'Cập nhật thành công', result);
+});
+
+export const postFeedback = handle(async (req: SqlRequest, res: Response) => {
+  const result = await createAdminFeedback(actor(req), req.body);
+  sendResponse(res, 201, true, 'Đã thêm feedback', result);
+});
+
+export const putFeedback = handle(async (req: SqlRequest, res: Response) => {
+  const result = await updateAdminFeedback(actor(req), req.params.id, req.body);
+  sendResponse(res, 200, true, 'Đã cập nhật feedback', result);
 });
 
 /** Xóa một đánh giá độc lập theo ID từ route param. */

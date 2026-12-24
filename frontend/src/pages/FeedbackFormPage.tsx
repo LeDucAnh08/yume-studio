@@ -25,6 +25,7 @@ import {
 import { CustomerRatingInput } from '@/components/customer/CustomerRatingInput';
 import { CustomerSurface } from '@/components/customer/CustomerSurface';
 import '../styles/customer-forms.css';
+import { feedbackService } from '../services/feedbackService';
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' });
 api.interceptors?.request?.use?.((config) => {
@@ -45,6 +46,11 @@ interface ClassInfo {
 interface FormValues {
   customer: string;
   phone: string;
+  targetType: 'studio' | 'package' | 'concept';
+  targetName: string;
+  rating: number;
+  comment: string;
+  imageUrl: string;
   crewRating: number;
   crewDescription: string;
   albumRating: number;
@@ -68,6 +74,7 @@ const FeedbackFormPage = () => {
   const [submitError, setSubmitError] = useState('');
   const submitBarRef = useRef<HTMLDivElement>(null);
   const [submitBarHeight, setSubmitBarHeight] = useState(0);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const {
     register,
@@ -80,6 +87,11 @@ const FeedbackFormPage = () => {
     defaultValues: {
       customer: paramCustomerId || '',
       phone: '',
+      targetType: 'studio',
+      targetName: '',
+      rating: 0,
+      comment: '',
+      imageUrl: '',
       crewRating: 0,
       crewDescription: '',
       albumRating: 0,
@@ -93,6 +105,8 @@ const FeedbackFormPage = () => {
   const albumRating = watch('albumRating');
   const crewDescription = watch('crewDescription');
   const albumDescription = watch('albumDescription');
+  const rating = watch('rating');
+  const imageUrl = watch('imageUrl');
 
   useEffect(() => {
     let cancelled = false;
@@ -124,6 +138,24 @@ const FeedbackFormPage = () => {
     };
   }, [paramCustomerId, setValue, access]);
 
+  const uploadImage = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingImage(true);
+    setSubmitError('');
+    try {
+      const url = await feedbackService.uploadImage(file);
+      setValue('imageUrl', url, { shouldValidate: true });
+    } catch (error) {
+      setSubmitError(
+        (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
+          'Không tải được ảnh feedback.',
+      );
+      setSubmitStatus('error');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const onSubmit = async (data: FormValues) => {
     setSubmitStatus('loading');
     try {
@@ -131,14 +163,25 @@ const FeedbackFormPage = () => {
         customer: data.customer || undefined,
         access: data.customer ? access : undefined,
         phone: normalizePhone(data.phone) || undefined,
-        crewFeedback: {
-          rating: Number(data.crewRating),
-          description: data.crewDescription.trim(),
-        },
-        albumFeedback: {
-          rating: Number(data.albumRating),
-          description: data.albumDescription.trim(),
-        },
+        targetType: data.targetType,
+        targetName: data.targetName.trim() || undefined,
+        rating: data.rating || undefined,
+        comment: data.comment.trim() || undefined,
+        imageUrl: data.imageUrl || undefined,
+        crewFeedback:
+          data.crewRating > 0
+            ? {
+                rating: Number(data.crewRating),
+                description: data.crewDescription.trim(),
+              }
+            : undefined,
+        albumFeedback:
+          data.albumRating > 0
+            ? {
+                rating: Number(data.albumRating),
+                description: data.albumDescription.trim(),
+              }
+            : undefined,
         content: data.content || undefined,
         suggestion: data.suggestion || undefined,
       });
@@ -146,6 +189,11 @@ const FeedbackFormPage = () => {
       reset({
         customer: paramCustomerId || '',
         phone: '',
+        targetType: 'studio',
+        targetName: '',
+        rating: 0,
+        comment: '',
+        imageUrl: '',
         crewRating: 0,
         crewDescription: '',
         albumRating: 0,
@@ -308,6 +356,66 @@ const FeedbackFormPage = () => {
           className="customer-form-stack"
         >
           {fixedClass && <input type="hidden" {...register('customer')} />}
+
+          <CustomerFeedbackSection
+            icon={ImageIcon}
+            title="Feedback tổng quát"
+            description="Đánh giá cả Studio hoặc gói dịch vụ"
+            required
+          >
+            <CustomerFormField label="Đánh giá cho" htmlFor="feedback-target">
+              <select
+                id="feedback-target"
+                className="customer-form-select"
+                {...register('targetType')}
+              >
+                <option value="studio">Studio Yume</option>
+                <option value="package">Gói chụp kỷ yếu</option>
+                <option value="concept">Gói Concept</option>
+              </select>
+            </CustomerFormField>
+            <CustomerFormField label="Tên gói/dịch vụ" htmlFor="feedback-target-name">
+              <CustomerInput
+                id="feedback-target-name"
+                maxLength={255}
+                placeholder="Ví dụ: Cặp đôi, Gói Kỷ yếu trọn gói..."
+                {...register('targetName')}
+              />
+            </CustomerFormField>
+            <CustomerRatingInput
+              id="feedback-overall-rating"
+              aria-label="Đánh giá tổng thể"
+              required
+              value={rating}
+              onChange={(v) => setValue('rating', v, { shouldValidate: true })}
+            />
+            <CustomerFormField label="Cảm nhận tổng quát" htmlFor="feedback-comment">
+              <CustomerTextarea
+                id="feedback-comment"
+                maxLength={4000}
+                rows={3}
+                placeholder="Chia sẻ trải nghiệm của bạn..."
+                {...register('comment')}
+              />
+            </CustomerFormField>
+            <CustomerFormField label="Ảnh feedback / ảnh chụp màn hình" htmlFor="feedback-image">
+              <input
+                id="feedback-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingImage}
+                onChange={(event) => void uploadImage(event.target.files?.[0])}
+              />
+            </CustomerFormField>
+            {uploadingImage && <p className="customer-caption">Đang tải ảnh feedback...</p>}
+            {imageUrl && (
+              <img
+                src={imageUrl}
+                alt="Ảnh feedback đã tải"
+                className="max-h-72 w-full rounded-lg object-contain"
+              />
+            )}
+          </CustomerFeedbackSection>
 
           {/* Crew rating */}
           <CustomerFeedbackSection

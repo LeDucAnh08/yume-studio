@@ -11,6 +11,8 @@ import { CustomerButton } from '../components/customer/CustomerButton';
 import { CustomerSurface } from '../components/customer/CustomerSurface';
 import { CustomerImage } from '../components/customer/CustomerImage';
 import '../styles/customer-portfolio.css';
+import { feedbackService } from '../services/feedbackService';
+import type { FeedbackResponse } from '../types';
 
 const AboutImage = [
   portfolioImages.tnv03816,
@@ -26,33 +28,10 @@ const AboutImage = [
   portfolioImages.tnv00451,
   portfolioImages.tnv06242,
 ];
-const testimonials = [
-  {
-    name: 'Lớp 12A1 – THPT Phan Đình Phùng',
-    role: 'Hà Nội',
-    rating: 5,
-    quote:
-      'Ekip cực kỳ chuyên nghiệp, ảnh ra siêu đẹp và đúng concept tụi mình mong muốn. Cả lớp đều thích!',
-  },
-  {
-    name: 'Lớp K65 – ĐH Bách Khoa',
-    role: 'Hà Nội',
-    rating: 5,
-    quote:
-      'Bọn mình book gói trọn gói, video kỷ yếu xem đi xem lại không chán. Cảm ơn Yume rất nhiều!',
-  },
-  {
-    name: 'Lớp 12A5 – THPT Chu Văn An',
-    role: 'Hà Nội',
-    rating: 5,
-    quote:
-      'Makeup xinh, ekip nhiệt tình hỗ trợ pose dáng. Album in chất lượng giấy đẹp, đáng đồng tiền.',
-  },
-];
-
 export default function PortfolioPage() {
   const { isAuthenticated } = useAuth();
   const [counts, setCounts] = useState({ classes: '—', schools: '—' });
+  const [publishedFeedback, setPublishedFeedback] = useState<FeedbackResponse[]>([]);
   useEffect(() => {
     let active = true;
     customerService
@@ -66,6 +45,20 @@ export default function PortfolioPage() {
       })
       .catch(() => {
         if (active) setCounts({ classes: '—', schools: '—' });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    feedbackService
+      .published()
+      .then((items) => {
+        if (active) setPublishedFeedback(items);
+      })
+      .catch(() => {
+        if (active) setPublishedFeedback([]);
       });
     return () => {
       active = false;
@@ -397,24 +390,44 @@ export default function PortfolioPage() {
               <h2 className="customer-portfolio__heading">Lớp đã chụp cùng Yume nói gì?</h2>
             </div>
             <div className="customer-portfolio__grid customer-portfolio__grid--reviews">
-              {testimonials.map((review) => (
+              {publishedFeedback.map((review) => (
                 <CustomerSurface
-                  key={review.name}
+                  key={review._id}
                   as="article"
                   className="customer-portfolio__testimonial"
                 >
                   <p
                     className="customer-portfolio__stars"
                     role="img"
-                    aria-label={review.rating + ' trên 5 sao'}
+                    aria-label={(review.rating || 5) + ' trên 5 sao'}
                   >
-                    {'★'.repeat(review.rating)}
+                    {'★'.repeat(review.rating || 5)}
                   </p>
-                  <blockquote>“{review.quote}”</blockquote>
+                  {review.imageUrl && (
+                    <img
+                      src={review.imageUrl}
+                      alt="Ảnh feedback của khách hàng"
+                      className="mb-3 max-h-64 w-full rounded-lg object-cover"
+                    />
+                  )}
+                  <blockquote>
+                    “{review.comment || review.content || review.suggestion || 'Khách hàng hài lòng.'}”
+                  </blockquote>
                   <p>
-                    <strong>{review.name}</strong>
+                    <strong>
+                      {review.targetName ||
+                        (review.customer
+                          ? `${review.customer.className}${review.customer.school ? ` – ${review.customer.school}` : ''}`
+                          : 'Khách hàng Yume')}
+                    </strong>
                     <br />
-                    <span className="customer-portfolio__caption">{review.role}</span>
+                    <span className="customer-portfolio__caption">
+                      {review.targetType === 'studio'
+                        ? 'Đánh giá Studio'
+                        : review.targetType === 'concept'
+                          ? 'Đánh giá Concept'
+                          : 'Đánh giá Gói dịch vụ'}
+                    </span>
                   </p>
                 </CustomerSurface>
               ))}

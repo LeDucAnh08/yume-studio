@@ -77,6 +77,7 @@ export function migrationSource(
     | '006-class-feedback-token.sql'
     | '007-costume-compensation-price.sql'
     | '008-class-deposit-package.sql'
+    | '009-feedback-public-gallery.sql'
     | '004-service-email.sql'
     | '005-order-state-email.sql',
 ) {
@@ -243,6 +244,42 @@ export async function upgradeClassDepositPackageSchema(unit: SqlUnit) {
     [key, json({ sha256: source.sha256, status: 'started' })],
   );
   for (const statement of source.statements) await unit.connection.query(statement);
+  await unit.execute(
+    'INSERT INTO seed_markers(marker_key,payload,completed_at) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),completed_at=VALUES(completed_at)',
+    [key, json({ sha256: source.sha256, status: 'complete' })],
+  );
+}
+/** Áp dụng migration thêm target, ảnh và trạng thái xuất bản cho feedback công khai. */
+export async function upgradeFeedbackPublicGallerySchema(unit: SqlUnit) {
+  const source = migrationSource('009-feedback-public-gallery.sql');
+  const key = 'codex:mysql:schema:009-feedback-public-gallery';
+  const found = await unit.one('SELECT payload FROM seed_markers WHERE marker_key=?', [key]);
+  if (found) {
+    const saved = readJson<any>(found.payload, {});
+    if (saved.sha256 !== source.sha256)
+      throw new Error('Feedback public gallery migration checksum differs');
+    if (saved.status === 'complete') return;
+  }
+  await unit.execute(
+    'INSERT INTO seed_markers(marker_key,payload) VALUES (?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',
+    [key, json({ sha256: source.sha256, status: 'started' })],
+  );
+  const columns: Array<[string, string]> = [
+    ['target_type', 'VARCHAR(20) NULL'],
+    ['target_id', 'VARCHAR(64) NULL'],
+    ['target_name', 'VARCHAR(255) NULL'],
+    ['image_url', 'TEXT NULL'],
+    ['is_published', 'BOOLEAN NOT NULL DEFAULT FALSE'],
+    ['display_order', 'INT NOT NULL DEFAULT 0'],
+  ];
+  for (const [name, definition] of columns) {
+    const existing = await unit.one(
+      'SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?',
+      ['feedback', name],
+    );
+    if (!existing)
+      await unit.connection.query(`ALTER TABLE feedback ADD COLUMN ${name} ${definition}`);
+  }
   await unit.execute(
     'INSERT INTO seed_markers(marker_key,payload,completed_at) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),completed_at=VALUES(completed_at)',
     [key, json({ sha256: source.sha256, status: 'complete' })],

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, RefreshCw, Trash2 } from 'lucide-react';
+import { Copy, RefreshCw, Trash2, Eye, EyeOff, Plus, Pencil } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { feedbackService } from '../services/feedbackService';
 import type { Customer, FeedbackResponse } from '../types';
@@ -16,6 +16,25 @@ import {
 } from '@/components/ui';
 
 type FilterValue = 'all' | 'unread' | 'read';
+type FeedbackEditor = {
+  id?: string;
+  targetType: 'studio' | 'package' | 'concept';
+  targetName: string;
+  rating: number;
+  comment: string;
+  imageUrl: string;
+  isPublished: boolean;
+  displayOrder: number;
+};
+const emptyEditor = (): FeedbackEditor => ({
+  targetType: 'studio',
+  targetName: '',
+  rating: 5,
+  comment: '',
+  imageUrl: '',
+  isPublished: false,
+  displayOrder: 0,
+});
 
 const LIMIT = 20;
 
@@ -38,6 +57,9 @@ const FeedbackPage = () => {
   const [selected, setSelected] = useState<FeedbackResponse | null>(null);
   const [error, setError] = useState('');
   const [linkCopied, setLinkCopied] = useState(false);
+  const [editor, setEditor] = useState<FeedbackEditor | null>(null);
+  const [savingEditor, setSavingEditor] = useState(false);
+  const [uploadingEditorImage, setUploadingEditorImage] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,6 +99,20 @@ const FeedbackPage = () => {
     }
   };
 
+  const togglePublished = async (fb: FeedbackResponse) => {
+    try {
+      const updated = await feedbackService.update(fb._id, { isPublished: !fb.isPublished });
+      setList((prev) =>
+        prev.map((item) =>
+          item._id === fb._id ? { ...item, isPublished: updated.isPublished } : item,
+        ),
+      );
+      toast.success(updated.isPublished ? 'Đã hiển thị trên trang chủ.' : 'Đã ẩn khỏi trang chủ.');
+    } catch {
+      toast.error('Cập nhật xuất bản thất bại.');
+    }
+  };
+
   const doDelete = async () => {
     if (!confirmId) return;
     try {
@@ -97,6 +133,52 @@ const FeedbackPage = () => {
       setTimeout(() => setLinkCopied(false), 2000);
     } catch {
       toast.error('Không thể sao chép.');
+    }
+  };
+
+  const openCreate = () => setEditor(emptyEditor());
+  const openEdit = (fb: FeedbackResponse) =>
+    setEditor({
+      id: fb._id,
+      targetType: fb.targetType || 'studio',
+      targetName: fb.targetName || '',
+      rating: fb.rating || fb.crewFeedback?.rating || fb.albumFeedback?.rating || 5,
+      comment: fb.comment || fb.content || fb.suggestion || '',
+      imageUrl: fb.imageUrl || '',
+      isPublished: !!fb.isPublished,
+      displayOrder: fb.displayOrder || 0,
+    });
+
+  const uploadEditorImage = async (file: File | undefined) => {
+    if (!file || !editor) return;
+    setUploadingEditorImage(true);
+    try {
+      const url = await feedbackService.uploadImage(file);
+      setEditor((current) => (current ? { ...current, imageUrl: url } : current));
+    } catch {
+      toast.error('Không tải được ảnh feedback.');
+    } finally {
+      setUploadingEditorImage(false);
+    }
+  };
+
+  const saveEditor = async () => {
+    if (!editor) return;
+    if (!editor.targetName.trim() || !editor.comment.trim()) {
+      toast.error('Vui lòng nhập tên mục và nội dung feedback.');
+      return;
+    }
+    setSavingEditor(true);
+    try {
+      if (editor.id) await feedbackService.edit(editor.id, editor);
+      else await feedbackService.create(editor);
+      toast.success(editor.id ? 'Đã cập nhật feedback.' : 'Đã thêm feedback.');
+      setEditor(null);
+      await load();
+    } catch {
+      toast.error('Không lưu được feedback.');
+    } finally {
+      setSavingEditor(false);
     }
   };
 
@@ -169,6 +251,24 @@ const FeedbackPage = () => {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Sửa feedback"
+            title="Sửa feedback"
+            onClick={() => openEdit(fb)}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={fb.isPublished ? 'Ẩn khỏi trang chủ' : 'Hiển thị trên trang chủ'}
+            title={fb.isPublished ? 'Ẩn khỏi trang chủ' : 'Hiển thị trên trang chủ'}
+            onClick={() => void togglePublished(fb)}
+          >
+            {fb.isPublished ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label={fb.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}
             title={fb.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}
             onClick={() => void toggleRead(fb)}
@@ -195,10 +295,16 @@ const FeedbackPage = () => {
         title="Phản hồi khách hàng"
         description="Xem và quản lý các đánh giá từ khách hàng."
         action={
-          <Button variant="outline" onClick={copyLink}>
-            <Copy />
-            {linkCopied ? 'Đã sao chép' : 'Sao chép link gửi phản hồi'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="gradient" onClick={openCreate}>
+              <Plus />
+              Thêm feedback
+            </Button>
+            <Button variant="outline" onClick={copyLink}>
+              <Copy />
+              {linkCopied ? 'Đã sao chép' : 'Sao chép link gửi phản hồi'}
+            </Button>
+          </div>
         }
       />
       <div className="staff-toolbar mb-4 flex flex-wrap gap-2 rounded-lg border bg-card p-4">
@@ -262,6 +368,18 @@ const FeedbackPage = () => {
             <p className="text-sm text-muted-foreground">
               {selected.phone} · {formatDateTime(selected.createdAt)}
             </p>
+            {selected.targetName && (
+              <p className="text-sm">
+                Đánh giá cho: <strong>{selected.targetName}</strong>
+              </p>
+            )}
+            {selected.imageUrl && (
+              <img
+                src={selected.imageUrl}
+                alt="Ảnh feedback của khách hàng"
+                className="max-h-96 w-full rounded-lg object-contain"
+              />
+            )}
             <RatingBlock label="Ekip chụp ảnh" item={selected.crewFeedback} />
             <RatingBlock label="Album" item={selected.albumFeedback} />
             {selected.content && (
@@ -277,6 +395,121 @@ const FeedbackPage = () => {
               </div>
             )}
           </div>
+        )}
+      </Modal>
+      <Modal
+        open={!!editor}
+        onOpenChange={(open) => !open && setEditor(null)}
+        title={editor?.id ? 'Sửa feedback' : 'Thêm feedback'}
+        description="Feedback xuất bản sẽ hiển thị trong phần Cảm nhận khách hàng ở trang chủ."
+        size="lg"
+      >
+        {editor && (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveEditor();
+            }}
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium">
+                Loại đánh giá
+                <select
+                  className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                  value={editor.targetType}
+                  onChange={(event) =>
+                    setEditor({ ...editor, targetType: event.target.value as FeedbackEditor['targetType'] })
+                  }
+                >
+                  <option value="studio">Studio</option>
+                  <option value="package">Gói dịch vụ</option>
+                  <option value="concept">Concept</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-sm font-medium">
+                Tên Studio/Gói/Concept
+                <input
+                  className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                  value={editor.targetName}
+                  maxLength={255}
+                  onChange={(event) => setEditor({ ...editor, targetName: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium">
+                Số sao
+                <input
+                  className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={editor.rating}
+                  onChange={(event) =>
+                    setEditor({ ...editor, rating: Math.max(1, Math.min(5, Number(event.target.value))) })
+                  }
+                />
+              </label>
+              <label className="space-y-1 text-sm font-medium">
+                Thứ tự hiển thị
+                <input
+                  className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={editor.displayOrder}
+                  onChange={(event) =>
+                    setEditor({ ...editor, displayOrder: Number(event.target.value) })
+                  }
+                />
+              </label>
+            </div>
+            <label className="block space-y-1 text-sm font-medium">
+              Nội dung feedback
+              <textarea
+                className="mt-1 min-h-28 w-full rounded-md border bg-background px-3 py-2"
+                value={editor.comment}
+                maxLength={4000}
+                onChange={(event) => setEditor({ ...editor, comment: event.target.value })}
+              />
+            </label>
+            <label className="block space-y-1 text-sm font-medium">
+              Ảnh feedback
+              <input
+                className="mt-1 block w-full"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingEditorImage}
+                onChange={(event) => void uploadEditorImage(event.target.files?.[0])}
+              />
+            </label>
+            {editor.imageUrl && (
+              <img
+                src={editor.imageUrl}
+                alt="Ảnh feedback"
+                className="max-h-72 w-full rounded-lg border object-contain"
+              />
+            )}
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={editor.isPublished}
+                onChange={(event) =>
+                  setEditor({ ...editor, isPublished: event.target.checked })
+                }
+              />
+              Xuất bản lên trang chủ
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditor(null)}>
+                Hủy
+              </Button>
+              <Button type="submit" variant="gradient" disabled={savingEditor || uploadingEditorImage}>
+                {savingEditor ? 'Đang lưu...' : 'Lưu feedback'}
+              </Button>
+            </div>
+          </form>
         )}
       </Modal>
       <ConfirmDialog

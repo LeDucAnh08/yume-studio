@@ -24,6 +24,7 @@ import { backgroundRoutes, queuedAlbumRoutes } from '../modules/jobs/jobs.routes
 import { sqlError } from './http';
 import { conceptMediaDirectory, packageMediaDirectory } from '../modules/catalog/packageMedia';
 import { printCatalogMediaDirectory } from '../modules/print/printStorage';
+import { feedbackMediaDirectory } from '../modules/feedback/feedbackMedia';
 import { sqlPrintCatalogRoutes } from '../modules/print/printCatalog.routes';
 import { sqlPrintOrderRoutes } from '../modules/print/printOrders.routes';
 
@@ -74,6 +75,15 @@ export function createSqlApp() {
   app.use(
     '/api/media/print-catalog',
     express.static(printCatalogMediaDirectory(), {
+      dotfiles: 'deny',
+      index: false,
+      maxAge: '1y',
+      immutable: true,
+    }),
+  );
+  app.use(
+    '/api/media/feedback',
+    express.static(feedbackMediaDirectory(), {
       dotfiles: 'deny',
       index: false,
       maxAge: '1y',

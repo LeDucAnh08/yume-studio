@@ -400,6 +400,14 @@ export interface Feedback {
   albumFeedback?: FeedbackItem;
   content?: string;
   suggestion?: string;
+  rating?: number;
+  comment?: string;
+  targetType?: 'studio' | 'package' | 'concept';
+  targetId?: string;
+  targetName?: string;
+  imageUrl?: string;
+  isPublished?: boolean;
+  displayOrder?: number;
   isRead: boolean;
   createdAt: string;
 }

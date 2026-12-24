@@ -40,6 +40,7 @@ const COVER_ASPECT = 1.6;
 const serviceFields = [
   ['price', 'Giá concept (VND)', 1000, 100000000],
   ['durationMinutes', 'Thời lượng (phút)', 30, 600],
+  ['minPeople', 'Số người tối thiểu', 1, 100],
   ['maxPeople', 'Số người tối đa', 1, 100],
   ['retouchQuota', 'Số ảnh chỉnh sửa', 1, 500],
   ['extraPhotoPrice', 'Giá mỗi ảnh thêm (VND)', 1, 100000000],
@@ -59,6 +60,7 @@ const emptyForm = (): ConceptForm => ({
   gallery: [],
   price: 0,
   durationMinutes: 60,
+  minPeople: 1,
   maxPeople: 1,
   retouchQuota: 10,
   extraPhotoPrice: 0,
@@ -245,6 +247,19 @@ export default function ConceptManagePage() {
           return;
         }
       }
+      if (
+        (form.minPeople ?? 1) > (form.maxPeople ?? 1)
+      ) {
+        setError('Số người tối thiểu không được lớn hơn số người tối đa.');
+        setSection('general');
+        return;
+      }
+      const couple = form.name.normalize('NFKC').toLocaleLowerCase('vi').includes('cặp đôi');
+      if (couple && (form.minPeople !== 2 || form.maxPeople !== 2)) {
+        setError('Gói Cặp đôi phải có số người tối thiểu và tối đa đều là 2.');
+        setSection('general');
+        return;
+      }
     }
     saving.current = true;
     setBusy(true);
@@ -309,9 +324,12 @@ export default function ConceptManagePage() {
           },
           {
             key: 'people',
-            header: 'Số người tối đa',
+            header: 'Số người',
             align: 'center',
-            render: (item) => item.maxPeople ?? '—',
+            render: (item) =>
+              item.minPeople && item.maxPeople && item.minPeople !== item.maxPeople
+                ? `${item.minPeople}-${item.maxPeople}`
+                : (item.maxPeople ?? item.minPeople ?? '—'),
           },
           {
             key: 'retouch',
@@ -531,7 +549,15 @@ export default function ConceptManagePage() {
                         required
                         maxLength={120}
                         value={form.name}
-                        onChange={(event) => change('name', event.target.value)}
+                        onChange={(event) => {
+                          const name = event.target.value;
+                          const couple = name.normalize('NFKC').toLocaleLowerCase('vi').includes('cặp đôi');
+                          setForm((current) =>
+                            couple
+                              ? { ...current, name, minPeople: 2, maxPeople: 2 }
+                              : { ...current, name },
+                          );
+                        }}
                       />
                     </label>
                     <label className="concept-manage-field">
