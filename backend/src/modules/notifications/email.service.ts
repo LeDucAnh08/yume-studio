@@ -11,10 +11,12 @@ import {
 import { normalizedEmail } from '../auth/auth.service';
 import { assertSqlRuntime, sqlJobConfig, sqlQueue } from '../jobs/jobs.service';
 import {
+  crewShootReminderPayloadDto,
   orderStateEmailPayloadDto,
   serviceEmailPayloadDto,
   verificationRequestDto,
   verifyEmailPayloadDto,
+  vietnamCalendarDateOffset,
   type OrderNotice,
 } from './email.dto';
 import {
@@ -30,10 +32,13 @@ import {
   findOrderForClient,
   findPendingDispatchEmailIds,
   findScheduleByOrderId,
+  findScheduleCrewWithEmail,
   findScheduleCrewWithUsers,
   findYearbookApprovalSnapshot,
+  findYearbookSchedulesForCrewReminder,
   finishEmailOutboxJob,
   insertEmailOutbox,
+  isCrewShootReminderStillValid,
   isPhotoDeliveryStillCurrent,
   isYearbookApprovalStillValid,
   stampEmailOutboxAttempt,
@@ -332,6 +337,13 @@ export async function processSqlEmail(
           +new Date(user.verification_expires_at) > Date.now()
         );
       if (!user.email_verified_at) return false;
+      if (job.kind === 'crew_shoot_reminder')
+        return isCrewShootReminderStillValid(
+          unit,
+          job.order_id,
+          job.user_id,
+          String(job.payload.shootDate || ''),
+        );
       const order = await findOrderForClient(unit, job.order_id, job.user_id);
       if (!order || order.service_type !== job.payload.service) return false;
       if (['schedule_confirmed', 'order_changed', 'order_cancelled'].includes(job.kind)) {
@@ -418,6 +430,59 @@ export async function processSqlEmail(
     });
     return terminal ? 'handled' : 'retry';
   }
+}
+
+/** Đưa email nhắc lịch chụp kỉ yếu (trước 2 ngày theo ngày lịch Việt Nam) cho ekip thợ vào email_outbox. */
+export async function enqueueYearbookPhotographerReminders(now = new Date()) {
+  const config = sqlEmailConfig();
+  if (!config) return 0;
+  const targetDate = vietnamCalendarDateOffset(now, 2);
+  return transaction(async (unit) => {
+    const schedules = await findYearbookSchedulesForCrewReminder(unit, targetDate);
+    let enqueued = 0;
+    for (const row of schedules) {
+      const crew = await findScheduleCrewWithEmail(unit, String(row.schedule_id));
+      const recipients = crew.filter(
+        (person) => person.is_active && person.email_verified_at && person.email,
+      );
+      if (!recipients.length) continue;
+      const externalOrderId = await unit.external('orders', String(row.order_id), 'bookings');
+      const pkg = readJson<Record<string, any>>(row.package_snapshot, {});
+      for (const person of recipients) {
+        const dto = crewShootReminderPayloadDto({
+          from: config.from,
+          origin: config.origin,
+          fingerprint: sqlIdentity().fingerprint,
+          namespace: config.namespace,
+          orderId: String(row.order_id),
+          externalOrderId,
+          scheduleId: String(row.schedule_id),
+          shootDate: targetDate,
+          startAt: row.start_at,
+          endAt: row.end_at,
+          legacyStartTime: row.legacy_start_time,
+          legacyEndTime: row.legacy_end_time,
+          location: row.location,
+          className: row.class_name,
+          school: row.school,
+          packageName: pkg.name || null,
+          membersCount: row.members_count,
+          photographerId: String(person.user_id),
+          photographerName: person.name || person.username,
+          photographerRole: person.role,
+          to: person.email,
+          crew,
+        });
+        await insertEmailOutbox(unit, {
+          ...dto,
+          mode: config.mode,
+          namespace: config.namespace,
+        });
+        enqueued += 1;
+      }
+    }
+    return enqueued;
+  });
 }
 
 /** Điều phối các email đang chờ trong email_outbox sang queue BullMQ hoặc xử lý trực tiếp ở chế độ legacy. */

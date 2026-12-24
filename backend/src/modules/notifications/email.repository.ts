@@ -229,6 +229,58 @@ export async function stampEmailOutboxAttempt(
   );
 }
 
+/** Tìm các đơn chụp kỉ yếu đã chốt lịch chính thức có ngày chụp đúng bằng `shootDate` (YYYY-MM-DD). */
+export async function findYearbookSchedulesForCrewReminder(unit: SqlUnit, shootDate: string) {
+  return unit.rows(
+    `SELECT o.id AS order_id, s.id AS schedule_id, s.shoot_date, s.start_at, s.end_at,
+            s.legacy_start_time, s.legacy_end_time, s.location,
+            y.class_name, y.school, y.members_count, y.package_snapshot
+     FROM schedules s
+     JOIN orders o ON o.id=s.order_id AND o.service_type='yearbook'
+     JOIN yearbook_orders y ON y.order_id=o.id
+     WHERE s.status='confirmed'
+       AND s.shoot_date=?
+       AND y.intake_status='approved'
+       AND y.lifecycle='confirmed'`,
+    [shootDate],
+  );
+}
+
+/** Lấy danh sách ekip của lịch chụp kèm thông tin email và trạng thái xác minh. */
+export async function findScheduleCrewWithEmail(unit: SqlUnit, scheduleId: string) {
+  return unit.rows(
+    `SELECT c.user_id, c.role, u.name, u.username, u.email, u.email_verified_at, u.is_active
+     FROM schedule_crew c
+     JOIN users u ON u.id=c.user_id
+     WHERE c.schedule_id=?
+     ORDER BY CASE c.role WHEN 'lead' THEN 0 ELSE 1 END, c.user_id`,
+    [scheduleId],
+  );
+}
+
+/** Kiểm tra nhắc lịch chụp kỉ yếu cho thợ vẫn còn hiệu lực trước khi gửi email. */
+export async function isCrewShootReminderStillValid(
+  unit: SqlUnit,
+  orderId: string,
+  photographerId: string,
+  shootDate: string,
+) {
+  return !!(await unit.one(
+    `SELECT s.id
+     FROM schedules s
+     JOIN orders o ON o.id=s.order_id AND o.service_type='yearbook'
+     JOIN yearbook_orders y ON y.order_id=o.id
+     JOIN schedule_crew c ON c.schedule_id=s.id AND c.user_id=?
+     WHERE o.id=?
+       AND s.status='confirmed'
+       AND s.shoot_date=?
+       AND y.intake_status='approved'
+       AND y.lifecycle='confirmed'
+     LIMIT 1`,
+    [photographerId, orderId, shootDate],
+  ));
+}
+
 /** Lấy danh sách ID các bản ghi email_outbox đã đến hạn gửi hoặc quá hạn lease (tối đa 100 dòng). */
 export async function findPendingDispatchEmailIds(unit: SqlUnit, mode: string, namespace: string) {
   return unit.rows(
