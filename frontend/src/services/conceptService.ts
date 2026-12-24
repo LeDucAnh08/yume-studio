@@ -17,6 +17,7 @@ export interface Concept {
   active: boolean;
   price?: number;
   durationMinutes?: number;
+  minPeople?: number;
   maxPeople?: number;
   retouchQuota?: number;
   extraPhotoPrice?: number;
@@ -37,6 +38,7 @@ export interface ConceptPackage {
   decor?: { backdrop?: string; props?: string; layout?: string; included?: string };
   price: number;
   durationMinutes: number;
+  minPeople?: number;
   maxPeople: number;
   retouchQuota: number;
   extraPhotoPrice: number;

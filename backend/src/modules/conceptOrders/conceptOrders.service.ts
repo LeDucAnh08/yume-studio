@@ -636,7 +636,7 @@ export async function checkoutConceptSql(
         'Kiểm tra và đồng ý giá gói hiện tại.',
       );
       const { start, end } = conceptRange(pkg, body.startAt),
-        people = integer(body.people, 'Số người', 1, pkg.maxPeople),
+        people = integer(body.people, 'Số người', pkg.minPeople || 1, pkg.maxPeople),
         phone = text(body.phone, 25);
       assert(/^(?:0\d{9}|\+84\d{9})$/.test(phone), 'Số điện thoại không hợp lệ.', 400);
       assert(

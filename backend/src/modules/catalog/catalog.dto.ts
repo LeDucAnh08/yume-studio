@@ -191,6 +191,7 @@ export async function packageDto(unit: SqlUnit, row: Record<string, any>, detail
 /** Chuyển đổi bản ghi concept sang DTO. */
 export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
   const types = await findConceptCostumeTypeIds(unit, row.id);
+  const contents = readJson<Record<string, any>>(row.content, {});
   return {
     _id: await externalConceptId(unit, row.id),
     name: row.name,
@@ -207,6 +208,7 @@ export async function conceptDto(unit: SqlUnit, row: Record<string, any>) {
     version: row.version,
     price: integer(row.price),
     durationMinutes: row.duration_minutes,
+    minPeople: Number(contents.minPeople) >= 1 ? Number(contents.minPeople) : 1,
     maxPeople: row.max_people,
     retouchQuota: row.retouch_quota,
     extraPhotoPrice: integer(row.extra_photo_price),
@@ -232,6 +234,7 @@ export async function conceptPackageDto(unit: SqlUnit, row: Record<string, any>)
     imageUrl: row.service_image_url || '',
     price: integer(row.price),
     durationMinutes: row.duration_minutes,
+    minPeople: Number(contents.minPeople) >= 1 ? Number(contents.minPeople) : 1,
     maxPeople: row.max_people,
     retouchQuota: row.retouch_quota,
     extraPhotoPrice: integer(row.extra_photo_price),

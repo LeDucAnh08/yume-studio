@@ -137,7 +137,7 @@ export default function ConceptBookingPage() {
     !validateText(draft.contactName, 'Họ tên liên hệ', 100) &&
     !validatePhone(draft.phone) &&
     Number.isInteger(draft.people) &&
-    draft.people >= 1 &&
+    draft.people >= (pkg?.minPeople || 1) &&
     draft.people <= (pkg?.maxPeople || 1);
   const update = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch, key: crypto.randomUUID() }));
@@ -160,18 +160,28 @@ export default function ConceptBookingPage() {
     );
   }, [user?._id]);
   useEffect(() => {
-    if (pkg?.maxPeople !== 1) return;
-    setDraft((current) =>
-      current.people === 1
-        ? current
-        : {
-            ...current,
-            people: 1,
-            wardrobeMeasurements: current.wardrobeMeasurements.slice(0, 1),
-            key: crypto.randomUUID(),
-          },
-    );
-  }, [pkg?.maxPeople]);
+    const fixedPeople = pkg?.minPeople || 1;
+    if (pkg?.maxPeople === fixedPeople) {
+      setDraft((current) =>
+        current.people === fixedPeople
+          ? current
+          : {
+              ...current,
+              people: fixedPeople,
+              wardrobeMeasurements: current.wardrobeMeasurements.slice(0, fixedPeople),
+              key: crypto.randomUUID(),
+            },
+      );
+      return;
+    }
+    if ((pkg?.minPeople || 1) > draft.people) {
+      setDraft((current) => ({
+        ...current,
+        people: pkg?.minPeople || 1,
+        key: crypto.randomUUID(),
+      }));
+    }
+  }, [pkg?.minPeople, pkg?.maxPeople, draft.people]);
   useEffect(() => {
     writeConceptDraft({ ...draft, step });
   }, [draft, step]);
@@ -497,9 +507,9 @@ export default function ConceptBookingPage() {
                       ? `Gói đã bao gồm tối đa ${pkg.costumeCount} bộ trang phục. Studio chuẩn bị theo concept và số đo của bạn.`
                       : 'Gói sử dụng trang phục cá nhân. Bạn chuẩn bị theo gợi ý trong chi tiết gói.'}
                   </p>
-                  {pkg.maxPeople === 1 ? (
+                  {(pkg.minPeople || 1) === pkg.maxPeople ? (
                     <p className="concept-preparation-fixed-people">
-                      Số người tham gia <strong>1 người</strong>
+                      Số người tham gia <strong>{pkg.minPeople || 1} người</strong>
                     </p>
                   ) : (
                     <label className="concept-preparation-people">
@@ -522,9 +532,12 @@ export default function ConceptBookingPage() {
                           });
                         }}
                       >
-                        {Array.from({ length: pkg.maxPeople }, (_, i) => (
-                          <option key={i + 1} value={i + 1}>
-                            {i + 1} người
+                        {Array.from(
+                          { length: pkg.maxPeople - (pkg.minPeople || 1) + 1 },
+                          (_, i) => (pkg.minPeople || 1) + i,
+                        ).map((people) => (
+                          <option key={people} value={people}>
+                            {people} người
                           </option>
                         ))}
                       </CustomerSelect>

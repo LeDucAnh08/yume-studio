@@ -235,6 +235,10 @@ function validateConceptContent(body: Record<string, any>, content: Record<strin
   return content;
 }
 
+function contentsMinPeople(content: Record<string, any>) {
+  return Number.isSafeInteger(Number(content.minPeople)) ? Number(content.minPeople) : 1;
+}
+
 /** Lấy danh sách tất cả loại trang phục. */
 export async function listCostumeTypes() {
   return readSql(costumeTypes);
@@ -506,12 +510,22 @@ export async function saveConceptCatalogItem(
       body,
       old ? readJson<Record<string, any>>(old.content, {}) : {},
     );
+    const maxPeople = integer(merged.maxPeople, 'Số người tối đa', 1, 100);
+    const requestedMin = body.minPeople !== undefined
+      ? integer(body.minPeople, 'Số người tối thiểu', 1, maxPeople)
+      : integer(contentsMinPeople(content), 'Số người tối thiểu', 1, maxPeople);
+    const coupleName = String(merged.name || '').normalize('NFKC').toLowerCase();
+    const isCouple = coupleName.includes('cặp đôi') || coupleName.includes('doi');
+    const minPeople = isCouple ? 2 : requestedMin;
+    if (isCouple && maxPeople !== 2)
+      throw new SqlProblem(400, 'Gói Cặp đôi phải có số người tối đa là 2.');
+    content.minPeople = minPeople;
     if (kind === 'package' && body.name !== undefined) content.serviceName = text(body.name, 120);
     const row: Record<string, unknown> = {
       name: kind === 'package' && old ? old.name : text(merged.name, 120),
       price: integer(merged.price, 'Giá concept', 1000, 100000000),
       duration_minutes: integer(merged.durationMinutes, 'Thời lượng', 30, 600),
-      max_people: integer(merged.maxPeople, 'Số người', 1, 100),
+      max_people: maxPeople,
       retouch_quota: integer(merged.retouchQuota, 'Ảnh chỉnh sửa', 1, 500),
       extra_photo_price: integer(merged.extraPhotoPrice, 'Giá ảnh thêm', 1, 100000000),
       costume_count: integer(merged.costumeCount ?? 0, 'Số trang phục', 0, 100),
