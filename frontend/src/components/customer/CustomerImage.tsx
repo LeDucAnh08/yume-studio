@@ -13,6 +13,16 @@ interface CustomerImageProps {
   className?: string;
 }
 
+const API_ORIGIN = (() => {
+  const raw = import.meta.env.VITE_API_URL;
+  if (!raw || !/^https?:\/\//i.test(raw)) return '';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return '';
+  }
+})();
+
 export function CustomerImage({
   src,
   srcSet,
@@ -23,18 +33,20 @@ export function CustomerImage({
   priority = false,
   className,
 }: CustomerImageProps) {
+  const resolvedSrc = src.startsWith('/api/') && API_ORIGIN ? `${API_ORIGIN}${src}` : src;
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const status = failedSrc === src ? 'error' : loadedSrc === src ? 'loaded' : 'loading';
+  const status =
+    failedSrc === resolvedSrc ? 'error' : loadedSrc === resolvedSrc ? 'loaded' : 'loading';
   const checkCachedImage = useCallback(
     (image: HTMLImageElement | null) => {
       if (!image?.complete) return;
       if (image.naturalWidth > 0) {
-        setLoadedSrc(src);
+        setLoadedSrc(resolvedSrc);
         setFailedSrc(null);
-      } else setFailedSrc(src);
+      } else setFailedSrc(resolvedSrc);
     },
-    [src],
+    [resolvedSrc],
   );
 
   return (
@@ -44,9 +56,9 @@ export function CustomerImage({
       style={{ '--customer-image-ratio': `${width} / ${height}` } as CSSProperties}
     >
       <img
-        key={src}
+        key={resolvedSrc}
         ref={checkCachedImage}
-        src={src}
+        src={resolvedSrc}
         srcSet={srcSet}
         sizes={sizes}
         width={width}
@@ -56,10 +68,10 @@ export function CustomerImage({
         {...{ fetchpriority: priority ? 'high' : 'auto' }}
         decoding="async"
         onLoad={() => {
-          setLoadedSrc(src);
+          setLoadedSrc(resolvedSrc);
           setFailedSrc(null);
         }}
-        onError={() => setFailedSrc(src)}
+        onError={() => setFailedSrc(resolvedSrc)}
       />
       {status !== 'loaded' && (
         <span className="customer-image__placeholder" aria-hidden="true">
