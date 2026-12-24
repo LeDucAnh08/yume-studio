@@ -62,6 +62,9 @@ vi.mock('../config/features', () => ({
 }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('react-toastify', () => ({ toast: mocks.toast }));
+vi.mock('../services/feedbackService', () => ({
+  feedbackService: { uploadImage: vi.fn() },
+}));
 vi.mock('axios', () => ({
   default: { create: () => ({ get: mocks.feedbackGet, post: mocks.feedbackPost }) },
 }));
@@ -235,6 +238,11 @@ describe('Customer form presentation keeps submission contracts', () => {
       albumFeedback: { rating: 5, description: 'Album đẹp' },
       content: undefined,
       suggestion: undefined,
+      comment: undefined,
+      imageUrl: undefined,
+      rating: undefined,
+      targetName: undefined,
+      targetType: 'studio',
     });
     await act(async () => resolvePost?.());
     await screen.findByRole('heading', { name: 'Cảm ơn bạn rất nhiều!' });
