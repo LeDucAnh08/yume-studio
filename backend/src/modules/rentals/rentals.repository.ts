@@ -452,16 +452,16 @@ export async function findRentalOrderIds(
      ORDER BY
        CASE
          WHEN r.status IN ('checked_out','handed_over')
-              AND DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 1 DAY) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+              AND DATE(DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 31 HOUR)) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
            THEN 0
          WHEN r.status = 'confirmed'
-              AND COALESCE(q.receive_date, r.requested_receive_date) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+              AND DATE(DATE_ADD(COALESCE(q.receive_date, r.requested_receive_date), INTERVAL 7 HOUR)) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
            THEN 0
          WHEN r.status IN ('checked_out','handed_over')
-              AND DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 1 DAY) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+              AND DATE(DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 31 HOUR)) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
            THEN 1
          WHEN r.status = 'confirmed'
-              AND COALESCE(q.receive_date, r.requested_receive_date) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+              AND DATE(DATE_ADD(COALESCE(q.receive_date, r.requested_receive_date), INTERVAL 7 HOUR)) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
            THEN 1
          ELSE 2
        END ASC,
