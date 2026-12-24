@@ -61,8 +61,8 @@ export default function PhotographerPortfolio({
           {...photo}
           src={profile.coverUrl}
           alt={`Ảnh bìa portfolio của ${profile.name}`}
-          width={1200}
-          height={350}
+          width={1600}
+          height={700}
           className="photographer-profile-cover"
           priority
         />
@@ -170,7 +170,7 @@ export default function PhotographerPortfolio({
                   src={item.url}
                   alt={item.caption || `Tác phẩm của ${profile.name}`}
                   width={400}
-                  height={300}
+                  height={500}
                 />
                 {item.caption && <figcaption>{item.caption}</figcaption>}
               </figure>
