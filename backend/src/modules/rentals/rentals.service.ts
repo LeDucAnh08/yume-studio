@@ -14,7 +14,7 @@ import { advanceVersion, claimCommand, commandKey, digest } from '../../mysql/co
 import { lockActor } from '../auth/auth.service';
 import { text } from '../catalog/catalog.dto';
 import { enqueueOrderStateEmail } from '../notifications/email.service';
-import { paymentRequestsForOrder } from '../payments/payments.dto';
+import { collectableLimit, paymentRequestsForOrder } from '../payments/payments.dto';
 import { createPaymentRequest, postPayment } from '../payments/payments.service';
 import { isOperator, saleRentalActions } from '../sale/salePolicy';
 import {
@@ -25,6 +25,7 @@ import {
   dayString,
   netRental,
   quoteDto,
+  rentalCashRoundingSurplus,
   rentalCharge,
   rentalDto,
   rentalEvent,
@@ -33,6 +34,7 @@ import {
   rentalPayable,
   rentalPeriod,
   rentalPolicy,
+  rentalSettledCharge,
   rentalViewStatuses,
   settlementDto,
   validateRentalDates,
@@ -102,7 +104,9 @@ const complete = (order: any) => {
   if (
     order.status === 'returned' &&
     order.settlement?.acceptedAt &&
-    netRental(order) === order.settlement.total
+    netRental(order) >= order.settlement.total &&
+    netRental(order) - order.settlement.total <=
+      rentalCashRoundingSurplus(order, order.settlement.total)
   )
     order.status = 'completed';
 };
@@ -845,6 +849,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
     'change.propose': [1],
     'change.accept': [6],
     'change.decline': [1, 6],
+    'overdue.cancel': [1],
     'feedback.submit': [6],
   };
   for (const operation of saleRentalActions) allowed[operation].push(7);
@@ -994,6 +999,34 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
         order.status = 'cancelled';
         order.reservation.status = 'released';
         break;
+      case 'overdue.cancel': {
+        assert(
+          order.status === 'confirmed' && !order.checkedOutAt && !!quote?.acceptedAt,
+          'Chỉ hủy quá hạn giao đồ cho đơn đã xác nhận và chưa giao.',
+        );
+        assert(
+          !['requested', 'proposed'].includes(order.change?.status),
+          'Đơn đang có yêu cầu thay đổi chờ xử lý.',
+        );
+        assert(dayString(quote.receiveDate) < dayString(now), 'Đơn chưa quá hạn giao đồ.');
+        if (order.change) order.changeHistory.push(archive(order.change));
+        const retainedDeposit = integer(Math.min(netRental(order), quote.deposit || 0));
+        const cancelNote =
+          text(body.note, 1000, false) || 'Quá hạn giao đồ; hủy đơn và không hoàn lại tiền cọc.';
+        order.change = {
+          kind: 'cancel',
+          status: 'applied',
+          finalFee: retainedDeposit,
+          terms: ['Hủy đơn do quá hạn giao đồ; tiền cọc không được hoàn lại.'],
+          note: cancelNote,
+          at: now,
+          acceptedAt: now,
+        };
+        order.status = 'cancelled';
+        if (order.reservation) order.reservation.status = 'released';
+        order.reservationIssue = undefined;
+        break;
+      }
       case 'resources.confirm':
         assert(
           order.status === 'ready_to_confirm' &&
@@ -1033,7 +1066,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
             (['cancelled', 'expired', 'payment_review'].includes(order.status) ||
               order.settlement?.acceptedAt ||
               (order.autoCheckout && !order.returnedAt && before > target)) &&
-              amount <= before - target,
+              amount <= Math.max(0, before - target - rentalCashRoundingSurplus(order, target)),
             'Chỉ hoàn số dư sau khi khách đồng ý đối soát/hủy.',
           );
         else {
@@ -1049,10 +1082,15 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
             !order.returnedAt || order.settlement?.acceptedAt,
             'Cần khách đồng ý đối soát trước khi thu phát sinh.',
           );
-          assert(amount <= target - before, 'Khoản thu vượt số còn phải thu.');
+          assert(
+            amount <= collectableLimit(Math.max(0, target - before), method),
+            'Khoản thu vượt số còn phải thu.',
+          );
           if (kind === 'deposit')
             assert(
-              order.status === 'awaiting_deposit' && amount <= quote.deposit - before,
+              order.status === 'awaiting_deposit' &&
+                before < quote.deposit &&
+                amount <= collectableLimit(Math.max(0, quote.deposit - before), method),
               'Khoản cọc vượt số cọc còn thiếu.',
             );
           assert(
@@ -1107,7 +1145,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
           'Chỉ giao trong kỳ thuê đã chốt.',
         );
         assert(
-          netRental(order) === rentalCharge(quote),
+          rentalSettledCharge(order),
           quote.depositKind === 'advance'
             ? 'Cần thanh toán đủ tiền thuê trước khi giao.'
             : 'Cần đủ phí thuê và cọc trước khi giao.',
@@ -1323,6 +1361,7 @@ export async function rentalCommandSql(value: string, by: SqlActor, body: any, k
         'change.propose': 'Studio gửi đề xuất thay đổi.',
         'change.accept': 'Khách đồng ý thay đổi.',
         'change.decline': 'Đã đóng yêu cầu thay đổi.',
+        'overdue.cancel': 'Đã hủy đơn do quá hạn giao đồ; không hoàn lại tiền cọc.',
         'feedback.submit': 'Khách gửi đánh giá.',
       }[action] || 'Đã cập nhật đơn thuê.',
       by,

@@ -666,7 +666,7 @@ export async function executeAlbumCommand(
       if (
         !access.staff ||
         (service === 'yearbook'
-          ? operation !== 'configure'
+          ? !['configure', 'delivery-sync'].includes(operation)
           : !(
               (operation === 'sync' ||
                 (operation === 'deliver' && Array.isArray(b.deliveryPhotoIds))) &&
@@ -674,12 +674,13 @@ export async function executeAlbumCommand(
             ))
       )
         throw new SqlProblem(404, 'Đồng bộ ảnh để tạo album.');
-      a = await ensureAlbum(
-        unit,
-        service,
-        access.orderId,
-        readJson<Record<string, any>>(access.order.snapshot, {}).name || 'Album',
-      );
+      const defaultTitle =
+        service === 'yearbook'
+          ? access.order.class_name ||
+            readJson<Record<string, any>>(access.order.package_snapshot, {}).name ||
+            'Album bàn giao'
+          : readJson<Record<string, any>>(access.order.snapshot, {}).name || 'Album';
+      a = await ensureAlbum(unit, service, access.orderId, defaultTitle);
     }
     await beforeCommit?.(unit);
     if (
@@ -729,6 +730,9 @@ export async function executeAlbumCommand(
         !['editing', 'revision_requested'].includes(access.order.lifecycle)
       )
         throw new SqlProblem(409, 'Chỉ chuẩn bị ảnh bàn giao khi đang hậu kỳ/cần chỉnh sửa.');
+      if (service === 'yearbook' && operation === 'delivery-sync' && a.status === 'draft') {
+        a.status = 'closed';
+      }
       if (service === 'concept' && operation === 'sync') {
         a.title = text(b.title || a.title, 160);
         if (b.limit !== undefined) a.selection_limit = integer(b.limit, 'Giới hạn chọn', 0, 10000);

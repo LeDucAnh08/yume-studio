@@ -832,6 +832,102 @@ describe('automatic paid rental terms', () => {
       ),
     );
   });
+  it('allows rounding odd cash balance due up to the next 1.000 VND', async () => {
+    mocks.auth.user = { _id: 'admin-1', roles: [1] };
+    const record = orderFixture();
+    record.autoCheckout = true;
+    record.status = 'confirmed';
+    record.quote!.fee = 345000;
+    Object.assign(record.quote!, {
+      depositKind: 'advance',
+      depositPercent: 30,
+      deposit: 103500,
+      acceptedAt: receive,
+    });
+    record.payment = { netReceived: 104226, payable: 345000, due: 240774, refundDue: 0 };
+    record.payments = [{ kind: 'deposit', amount: 104226, method: 'cash', at: receive }];
+    record.depositPayment = {
+      provider: 'sepay',
+      mode: 'sandbox',
+      reference: 'RENTABC',
+      bankName: 'TPBank',
+      accountNumber: 'SBSTUDIO001',
+      accountName: 'QA Studio',
+      amount: 0,
+      depositRequired: 103500,
+      expiresAt: '2099-10-10T00:00:00Z',
+      status: 'paid',
+      qrUrl: null,
+      downloadUrl: null,
+    };
+    mocks.action.mockResolvedValue({ ...record, readyForHandover: true });
+    renderDetail(record);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem thanh toán' }));
+    const roundedButton = await screen.findByRole('button', { name: '241.000 đ' });
+    fireEvent.click(roundedButton);
+    const amountInput = screen.getByLabelText('Số tiền thuê (đ)') as HTMLInputElement;
+    expect(amountInput.value).toBe('241.000');
+    expect(amountInput.validity.valid).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận tiền thuê' }));
+    await waitFor(() =>
+      expect(mocks.action).toHaveBeenCalledWith(
+        'rental-1',
+        2,
+        'payment.record',
+        { kind: 'balance', amount: 241000, method: 'cash', reference: '' },
+        'request-1',
+      ),
+    );
+  });
+  it('lets Sale or Admin cancel an overdue confirmed rental without refunding the deposit', async () => {
+    mocks.auth.user = { _id: 'sale-1', roles: [7] };
+    const record = orderFixture();
+    record.autoCheckout = true;
+    record.status = 'confirmed';
+    record.quote!.receiveDate = '2026-11-10';
+    record.quote!.returnDate = '2026-11-12';
+    Object.assign(record.quote!, {
+      depositKind: 'advance',
+      depositPercent: 30,
+      deposit: 90000,
+      acceptedAt: '2026-11-01T00:00:00.000Z',
+    });
+    record.payment = { netReceived: 90000, payable: 300000, due: 210000, refundDue: 0 };
+    mocks.action.mockResolvedValue({ ...record, status: 'cancelled' });
+    renderDetail(record);
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Giao & nhận trả' }), { button: 0 });
+    const cancelHeading = await screen.findByRole('heading', { name: 'Hủy đơn quá hạn giao đồ' });
+    expect(cancelHeading).toBeInTheDocument();
+    expect(screen.getByText(/không hoàn lại tiền cọc \(90\.000 đ\)/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Lý do hủy quá hạn'), {
+      target: { value: 'Khách báo không tới nhận.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy đơn quá hạn giao đồ' }));
+    await waitFor(() =>
+      expect(mocks.action).toHaveBeenCalledWith(
+        'rental-1',
+        2,
+        'overdue.cancel',
+        { note: 'Khách báo không tới nhận.' },
+        'request-1',
+      ),
+    );
+  });
+  it('hides overdue cancellation when receiveDate is in the future', async () => {
+    mocks.auth.user = { _id: 'admin-1', roles: [1] };
+    const record = orderFixture();
+    record.status = 'confirmed';
+    record.quote!.receiveDate = '2099-12-25';
+    record.quote!.returnDate = '2099-12-27';
+    record.quote!.acceptedAt = '2026-11-01T00:00:00.000Z';
+    record.payment = { netReceived: 90000, payable: 300000, due: 210000, refundDue: 0 };
+    renderDetail(record);
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Giao & nhận trả' }), { button: 0 });
+    await screen.findByRole('heading', { name: 'Giao hàng' });
+    expect(
+      screen.queryByRole('heading', { name: 'Hủy đơn quá hạn giao đồ' }),
+    ).not.toBeInTheDocument();
+  });
   it('shows accepted terms and removes customer cancellation/change actions after any payment', async () => {
     const record = orderFixture();
     record.autoCheckout = true;

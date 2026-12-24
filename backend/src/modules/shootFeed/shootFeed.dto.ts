@@ -83,13 +83,28 @@ export async function shootOrderDto(
           conceptNetReceived: concept ? integer(row.net_received) : undefined,
           refundDue: concept ? integer(row.refund_due) : undefined,
           ...(!concept
-            ? {
-                payment: {
-                  netReceived: integer(row.net_received),
-                  totalDue: Math.max(0, integer(row.payable) - integer(row.net_received)),
-                  refundDue: Math.max(0, integer(row.net_received) - integer(row.payable)),
-                },
-              }
+            ? (() => {
+                const netReceived = integer(row.net_received),
+                  payable = integer(row.payable),
+                  rawRefund = Math.max(0, netReceived - payable),
+                  cancelledOrExpired =
+                    row.intake_status === 'cancelled' ||
+                    row.lifecycle === 'cancelled' ||
+                    row.package_reservation_status === 'expired';
+                return {
+                  payment: {
+                    netReceived,
+                    totalDue: Math.max(0, payable - netReceived),
+                    refundDue:
+                      !cancelledOrExpired &&
+                      row.has_manual_cash &&
+                      rawRefund > 0 &&
+                      rawRefund < 1000
+                        ? 0
+                        : rawRefund,
+                  },
+                };
+              })()
             : {}),
         }
       : {}),

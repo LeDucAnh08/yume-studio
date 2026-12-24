@@ -2,6 +2,8 @@ import { forwardRef, type ComponentProps, type SelectHTMLAttributes } from 'reac
 import {
   Button as LegacyButton,
   Input as LegacyInput,
+  MoneyInput,
+  type MoneyInputProps,
   Textarea as LegacyTextarea,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -48,6 +50,12 @@ export const OrderInput = forwardRef<HTMLInputElement, ComponentProps<typeof Leg
     ),
 );
 OrderInput.displayName = 'OrderInput';
+
+export const OrderMoneyInput = forwardRef<
+  HTMLInputElement,
+  Omit<MoneyInputProps, 'inputComponent'>
+>((props, ref) => <MoneyInput {...props} ref={ref} inputComponent={OrderInput} />);
+OrderMoneyInput.displayName = 'OrderMoneyInput';
 
 export const OrderTextarea = forwardRef<HTMLTextAreaElement, ComponentProps<typeof LegacyTextarea>>(
   (props, ref) =>

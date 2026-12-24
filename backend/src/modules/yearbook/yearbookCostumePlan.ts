@@ -113,7 +113,11 @@ export async function computeYearbookCostumePlan(
   }
 
   // Load good inventory for all candidate costumes in 1 batch query
-  const invRows = await unit.rows<{ costume_id: string | number; size: string; quantity: string | number }>(
+  const invRows = await unit.rows<{
+    costume_id: string | number;
+    size: string;
+    quantity: string | number;
+  }>(
     `SELECT costume_id, size, COALESCE(SUM(quantity), 0) AS quantity
      FROM costume_inventory
      WHERE costume_id IN (${costumeSqlIds.map(() => '?').join(',')})
@@ -125,7 +129,9 @@ export async function computeYearbookCostumePlan(
   const totalStockByCostume = new Map<string, number>();
   for (const r of invRows) {
     const cid = String(r.costume_id);
-    const sz = String(r.size || '').trim().toUpperCase();
+    const sz = String(r.size || '')
+      .trim()
+      .toUpperCase();
     const qty = Number(r.quantity || 0);
     stockByKey.set(`${cid}:${sz}`, (stockByKey.get(`${cid}:${sz}`) || 0) + qty);
     totalStockByCostume.set(cid, (totalStockByCostume.get(cid) || 0) + qty);
@@ -142,8 +148,7 @@ export async function computeYearbookCostumePlan(
   for (const list of byType.values()) {
     list.sort(
       (a, b) =>
-        (totalStockByCostume.get(String(b.id)) || 0) -
-        (totalStockByCostume.get(String(a.id)) || 0),
+        (totalStockByCostume.get(String(b.id)) || 0) - (totalStockByCostume.get(String(a.id)) || 0),
     );
   }
 
@@ -181,16 +186,10 @@ export async function computeYearbookCostumePlan(
       // Skip clearly opposite-gender costume types (e.g. Áo dài for male, Vest nam for female)
       const first = candidates[0];
       const typeName = first.type_name || '';
-      if (
-        member.gender === 'male' &&
-        candidates.every((c) => isFemaleOriented(c.name, typeName))
-      ) {
+      if (member.gender === 'male' && candidates.every((c) => isFemaleOriented(c.name, typeName))) {
         continue;
       }
-      if (
-        member.gender === 'female' &&
-        candidates.every((c) => isMaleOriented(c.name, typeName))
-      ) {
+      if (member.gender === 'female' && candidates.every((c) => isMaleOriented(c.name, typeName))) {
         continue;
       }
       const chosen =
@@ -222,7 +221,9 @@ export async function computeYearbookCostumePlan(
       [...costumeSqlIds, row.id, shootDate, shootDate],
     );
     for (const h of holds) {
-      const key = `${h.costume_id}:${String(h.size || '').trim().toUpperCase()}`;
+      const key = `${h.costume_id}:${String(h.size || '')
+        .trim()
+        .toUpperCase()}`;
       usedByKey.set(key, (usedByKey.get(key) || 0) + Number(h.quantity || 0));
     }
   }
@@ -271,14 +272,18 @@ export async function computeYearbookCostumePlan(
   const latestMutationEvent = [...events]
     .reverse()
     .find((e) =>
-      ['members.update', 'members.bulk', 'resources.confirm', 'resources.costumes'].includes(
-        String(e.action || ''),
-      ),
+      [
+        'members.replace',
+        'members.update',
+        'members.bulk',
+        'resources.confirm',
+        'resources.costumes',
+      ].includes(String(e.action || '')),
     );
   const shortageResolved = Boolean(
     resolvedEvent &&
-      (!latestMutationEvent ||
-        +new Date(resolvedEvent.occurred_at) >= +new Date(latestMutationEvent.occurred_at)),
+    (!latestMutationEvent ||
+      +new Date(resolvedEvent.occurred_at) >= +new Date(latestMutationEvent.occurred_at)),
   );
 
   return {

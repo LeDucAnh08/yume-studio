@@ -18,6 +18,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   OrderButton as Button,
   OrderInput as Input,
+  OrderMoneyInput as MoneyInput,
   OrderTextarea as Textarea,
   OrderSelect,
 } from '../components/customer/CustomerOrderControls';
@@ -39,6 +40,7 @@ import {
 import { createWorkflowRequestId } from '../services/bookingWorkflowService';
 import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
 import { rentalDayCount, validateRentalPeriod } from '../utils/rentalPeriod';
+import { maxManualCollectAmount, roundUpThousand } from '@/utils/format';
 import { toast } from 'react-toastify';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -142,6 +144,7 @@ export default function RentalDetailPage() {
   const [deposit, setDeposit] = useState('0');
   const [terms, setTerms] = useState('');
   const [rejectNote, setRejectNote] = useState('');
+  const [overdueCancelNote, setOverdueCancelNote] = useState('');
   const [paymentKind, setPaymentKind] = useState('deposit');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('bank_transfer');
@@ -335,6 +338,25 @@ export default function RentalDetailPage() {
         ? 'cancel'
         : changeKind;
   const canQuote = canManageQuotes && ['requested', 'quoting'].includes(order.status);
+  const rentalDeadline = getRentalDeadline(
+    order.status,
+    quote?.receiveDate ?? order.requestedReceiveDate,
+    quote?.returnDate ?? order.requestedReturnDate,
+  );
+  const canOverdueCancel =
+    admin &&
+    order.status === 'confirmed' &&
+    !order.checkedOutAt &&
+    !changeOpen &&
+    rentalDeadline?.state === 'overdue';
+  const retainedDepositOnOverdueCancel = Math.min(
+    order.payment?.netReceived ?? 0,
+    quote?.deposit ?? 0,
+  );
+  const refundAfterOverdueCancel = Math.max(
+    0,
+    (order.payment?.netReceived ?? 0) - retainedDepositOnOverdueCancel,
+  );
   const kinds = order.payment?.refundDue
     ? ['refund']
     : order.payment?.due &&
@@ -347,6 +369,26 @@ export default function RentalDetailPage() {
   const selectedKind = kinds.includes(paymentKind) ? paymentKind : (kinds[0] ?? 'balance');
   const bankCollection = order.autoCheckout && !!order.depositPayment && selectedKind !== 'refund';
   const selectedMethod = bankCollection && method === 'bank_transfer' ? 'cash' : method;
+  const remainingRentalCollect =
+    selectedKind === 'refund'
+      ? (order.payment?.refundDue ?? 0)
+      : selectedKind === 'deposit'
+        ? Math.min(
+            Math.max(0, (quote?.deposit ?? 0) - (order.payment?.netReceived ?? 0)),
+            order.payment?.due ?? 0,
+          )
+        : (order.payment?.due ?? 0);
+  const maxRentalPaymentAmount =
+    selectedKind === 'refund'
+      ? remainingRentalCollect
+      : maxManualCollectAmount(remainingRentalCollect, selectedMethod);
+  const roundedRentalPaymentHint =
+    selectedKind !== 'refund' &&
+    (selectedMethod === 'cash' || selectedMethod === 'other') &&
+    remainingRentalCollect > 0 &&
+    remainingRentalCollect % 1000 !== 0
+      ? roundUpThousand(remainingRentalCollect)
+      : null;
   const dailyOrder = order.pricingMode === 'daily';
   const dailyQuote = quote?.pricingMode === 'daily';
   const dailyEditor = quote ? dailyQuote : dailyOrder;
@@ -984,16 +1026,32 @@ export default function RentalDetailPage() {
                   </OrderSelect>
                 </Field>
               )}
-              <Field label="Số tiền thuê (đ)">
-                <Input
-                  required
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                />
-              </Field>
+              <div>
+                <Field label="Số tiền thuê (đ)">
+                  <MoneyInput
+                    required
+                    min={1}
+                    max={maxRentalPaymentAmount > 0 ? maxRentalPaymentAmount : undefined}
+                    placeholder="Ví dụ: 242.000"
+                    value={amount}
+                    onValueChange={setAmount}
+                  />
+                </Field>
+                {roundedRentalPaymentHint !== null && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Thu {selectedMethod === 'cash' ? 'tiền mặt' : 'phương thức khác'} được làm tròn
+                    lên{' '}
+                    <button
+                      type="button"
+                      className="font-medium underline"
+                      onClick={() => setAmount(String(roundedRentalPaymentHint))}
+                    >
+                      {money(roundedRentalPaymentHint)}
+                    </button>
+                    .
+                  </p>
+                )}
+              </div>
               <Field label="Phương thức thuê">
                 <OrderSelect
                   className={selectClass}
@@ -1071,6 +1129,39 @@ export default function RentalDetailPage() {
             </Button>
           )}
         </section>
+      )}
+      {canOverdueCancel && (
+        <form
+          className={customer ? 'customer-order-surface' : sectionClass}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act('overdue.cancel', {
+              ...(overdueCancelNote.trim() ? { note: overdueCancelNote.trim() } : {}),
+            }).then((ok) => {
+              if (ok) setOverdueCancelNote('');
+            });
+          }}
+        >
+          <h2 className="text-lg font-semibold">Hủy đơn quá hạn giao đồ</h2>
+          <p className="text-sm text-muted-foreground">
+            Đơn đã qua ngày nhận nhưng chưa giao đồ. Hủy đơn sẽ giải phóng giữ hàng và{' '}
+            <strong>không hoàn lại tiền cọc ({money(retainedDepositOnOverdueCancel)})</strong>
+            {refundAfterOverdueCancel > 0
+              ? `; phần tiền thu vượt cọc (${money(refundAfterOverdueCancel)}) sẽ chuyển sang cần hoàn cho Admin xử lý.`
+              : '.'}
+          </p>
+          <Field label="Lý do hủy quá hạn">
+            <Textarea
+              maxLength={1000}
+              placeholder="Ví dụ: Khách không đến nhận đồ quá hạn."
+              value={overdueCancelNote}
+              onChange={(event) => setOverdueCancelNote(event.target.value)}
+            />
+          </Field>
+          <Button type="submit" variant="destructive" disabled={busy}>
+            Hủy đơn quá hạn giao đồ
+          </Button>
+        </form>
       )}
       {admin && order.status === 'checked_out' && (
         <form

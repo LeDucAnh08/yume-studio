@@ -33,10 +33,17 @@ import {
   findUserMonthlyCounts,
   resolveAnalyticsUserId,
 } from './analytics.repository';
-import { DAY, dayString, netRental, rentalCharge } from '../rentals/rentals.dto';
+import {
+  DAY,
+  dayString,
+  netRental,
+  rentalCashRoundingSurplus,
+  rentalCharge,
+} from '../rentals/rentals.dto';
 import { loadRental } from '../rentals/rentals.service';
 import { shootRows } from '../shootFeed/shootFeed.service';
 import { scheduleDto } from '../staff/staffSchedules.service';
+import { yearbookCashRoundingSurplus } from '../yearbook/yearbook.dto';
 import {
   loadYearbook,
   yearbookChanges,
@@ -108,7 +115,8 @@ async function businessRows(unit: SqlUnit) {
       status: string,
       service: string,
       id: string,
-      cancelled = false;
+      cancelled = false,
+      roundingSurplus = 0;
     if (item.service_type === 'yearbook') {
       const row = await loadYearbook(unit, String(item.id)),
         quote = await yearbookQuote(unit, String(item.id)),
@@ -124,6 +132,13 @@ async function businessRows(unit: SqlUnit) {
       canRefund = change?.status === 'applied';
       status = row.lifecycle;
       cancelled = status === 'cancelled';
+      roundingSurplus = yearbookCashRoundingSurplus({
+        entries: payments.entries,
+        quote: quote.current,
+        quoteHistory: quote.history,
+        payable: target,
+        cancelledOrExpired: cancelled || row.package_reservation_status === 'expired',
+      });
       valueAt = cancelled ? change?.accepted_at : row.accepted_at;
       service = 'photography';
       id = await externalBookingOrderId(unit, item.id);
@@ -142,6 +157,7 @@ async function businessRows(unit: SqlUnit) {
         cancelled || row.returnedAt || row.quote.depositKind === 'advance' ? 0 : row.quote.deposit;
       pending = !!row.returnedAt && !row.settlement?.acceptedAt;
       canRefund = cancelled || !!row.settlement?.acceptedAt;
+      roundingSurplus = rentalCashRoundingSurplus(row, target);
       valueAt = cancelled ? row.change?.acceptedAt : row.settlement?.acceptedAt;
       service = 'rental';
       id = row._id;
@@ -159,6 +175,7 @@ async function businessRows(unit: SqlUnit) {
         canRefund,
         valueAt,
         cancelled,
+        roundingSurplus,
       }),
     );
   }

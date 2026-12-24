@@ -22,4 +22,5 @@ export const saleRentalActions = [
   'handover',
   'return',
   'change.propose',
+  'overdue.cancel',
 ] as const;

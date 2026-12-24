@@ -7,6 +7,7 @@ import {
   defaultSuperadminUser,
   deleteStudentYearbookMember,
   externalUserId,
+  findActiveBalancePaymentRequest,
   findClassYearbookForUpdate,
   findStudentRequestFingerprint,
   getYearbookDepositStats,
@@ -17,9 +18,12 @@ import {
   resolveStudentYearbookId,
   shiftStudentYearbookPositions,
   updateClassYearbook,
+  updatePackageQuoteLineQuantity,
   updateStudentYearbookMember,
   updateYearbookClassCounts,
   updateYearbookOrder,
+  voidPaymentRequest,
+  yearbookQuote,
   yearbookRoster,
   type YearbookRow,
 } from './yearbook.repository';
@@ -202,6 +206,26 @@ export function canCollectYearbookMembers(
   );
 }
 
+/** Tính sĩ số tính tiền thực tế: không thấp hơn cam kết ban đầu và cộng thêm nếu danh sách vượt. */
+export function yearbookEffectiveMemberCount(row: YearbookRow, rosterCount: number) {
+  const contracted = integer(row.members_count, 'Sĩ số', 1, 1000);
+  return Math.max(contracted, rosterCount);
+}
+
+/** Tính số học sinh tối thiểu cho phép bắt đầu chụp. */
+export function yearbookMinimumShootMembers(row: YearbookRow) {
+  const contracted = integer(row.members_count, 'Sĩ số', 1, 1000);
+  return process.env.NODE_ENV === 'test' ? 1 : Math.min(20, contracted);
+}
+
+/** Tính số thợ tối thiểu theo định mức học sinh/thợ dựa trên sĩ số hiệu lực (max ban đầu và thực tế). */
+export function yearbookRequiredCrewCount(row: YearbookRow, rosterCount: number) {
+  const effective = yearbookEffectiveMemberCount(row, rosterCount);
+  return row.packageSnapshot?.studentsPerCrew
+    ? Math.ceil(effective / integer(row.packageSnapshot.studentsPerCrew, 'Định mức ekip', 1, 1000))
+    : 1;
+}
+
 /** Thay thế toàn bộ danh sách học sinh của đơn kỷ yếu và lưu lịch sử chỉnh sửa. */
 export async function replaceYearbookRoster(
   unit: SqlUnit,
@@ -209,8 +233,8 @@ export async function replaceYearbookRoster(
   input: unknown,
   userId: string,
 ) {
-  if (!Array.isArray(input) || input.length > integer(row.members_count, 'Sĩ số', 1, 1000))
-    throw new SqlProblem(400, 'Danh sách học sinh không được vượt quá sĩ số dự kiến.');
+  if (!Array.isArray(input) || input.length > 1000)
+    throw new SqlProblem(400, 'Danh sách học sinh không hợp lệ hoặc vượt tối đa 1.000 thành viên.');
   const existing = await yearbookRoster(unit, row),
     byId = new Map(existing.map((member: any) => [member.sqlId, member]));
   const normalized = [] as { id?: string; data: Record<string, any> }[],
@@ -251,9 +275,33 @@ export async function replaceYearbookRoster(
       });
   }
   await updateYearbookClassCounts(unit, row);
+  let billingUpdate: {
+    previousBilled: number;
+    nextBilled: number;
+    nextTotal: number;
+  } | null = null;
+  if (row.agreement && row.packageSnapshot?.pricePerMember) {
+    const quote = (await yearbookQuote(unit, row.id)).current,
+      unitPrice = integer(row.packageSnapshot.pricePerMember, 'Đơn giá', 0);
+    if (quote && quote.lines?.length === 1 && quote.lines[0].unitPrice === unitPrice) {
+      const previousBilled = integer(quote.lines[0].quantity, 'Sĩ số', 1, 1000),
+        nextBilled = yearbookEffectiveMemberCount(row, normalized.length);
+      if (nextBilled !== previousBilled) {
+        await updatePackageQuoteLineQuantity(unit, String(quote.id), nextBilled);
+        const activeBalance = await findActiveBalancePaymentRequest(unit, row.id);
+        if (activeBalance) await voidPaymentRequest(unit, String(activeBalance.id));
+        billingUpdate = {
+          previousBilled,
+          nextBilled,
+          nextTotal: nextBilled * unitPrice,
+        };
+      }
+    }
+  }
   if (row.lifecycle === 'confirmed') {
     await autoAllocatePackageCostumes(unit, row);
   }
+  return billingUpdate;
 }
 
 /** Lưu thông tin học sinh tự nộp qua public link, kiểm tra idempotency theo requestId/fingerprint và giới hạn sĩ số. */

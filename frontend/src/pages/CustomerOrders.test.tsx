@@ -491,7 +491,7 @@ describe('Customer order presentation preserves workflow contracts', () => {
     const table = await screen.findByRole('table', { name: /Danh sách thành viên lớp/ });
     expect(screen.getAllByRole('table', { name: /Danh sách thành viên lớp/ })).toHaveLength(1);
     expect(within(table).getAllByRole('row')).toHaveLength(26);
-    expect(screen.getByRole('button', { name: 'Thêm thành viên' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Thêm thành viên' })).toBeEnabled();
     fireEvent.change(within(table).getByLabelText('Họ tên học sinh 25'), {
       target: { value: 'Tên đã sửa' },
     });
@@ -516,6 +516,37 @@ describe('Customer order presentation preserves workflow contracts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }));
     expect(within(table).getAllByRole('row')).toHaveLength(26);
     expect(within(table).getByLabelText('Họ tên học sinh 25')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(27);
+    expect(
+      screen.getByText(/Danh sách vượt 1 học sinh so với dự kiến ban đầu/),
+    ).toBeInTheDocument();
+  });
+  it('shows crew shortage alert when student roster exceeds photographer ratio', async () => {
+    mocks.auth.user = { _id: 'sale-1', name: 'Sale', roles: [7] };
+    const record = bookingFixture();
+    record.booking.members = 25;
+    record.booking.studentsPerCrew = 25;
+    record.workflow.requiredPhotographers = 2;
+    record.workflow.assignedPhotographer = { _id: 'photo-1', name: 'Thợ A' };
+    record.booking.packageAgreement = packageAgreement();
+    record.workflow.packageReservation = {
+      status: 'confirmed',
+      expiresAt: new Date().toISOString(),
+      photographers: ['photo-1'],
+    };
+    record.workflow.members = Array.from({ length: 26 }, (_, index) => ({
+      _id: `member-${index}`,
+      studentId: `student-${index}`,
+      name: `Học sinh ${index + 1}`,
+      contact: '0901234567',
+      costumeSizes: [],
+    }));
+    mocks.workflowGet.mockResolvedValue(record);
+    renderBooking();
+    expect(
+      (await screen.findAllByText(/Cần bổ sung thợ chụp \(1\/2 thợ\)/)).length,
+    ).toBeGreaterThan(0);
   });
   it('keeps a single read-only roster table while member entry is open', async () => {
     const record = bookingFixture();

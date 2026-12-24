@@ -357,6 +357,7 @@ export async function queryYearbookFeed(
   const rows = await unit.rows(
     `SELECT o.*,y.*,s.shoot_date,s.start_at AS confirmed_start,s.end_at AS confirmed_end,s.legacy_start_time,s.legacy_end_time,q.proposed_schedule,pkg.details,${params.stageSql} AS stage,
     COALESCE((SELECT SUM(CASE WHEN p.kind='refund' THEN -p.amount ELSE p.amount END) FROM payments p WHERE p.order_id=o.id),0) AS net_received,
+    EXISTS(SELECT 1 FROM payments pm WHERE pm.order_id=o.id AND pm.source='manual' AND pm.method IN ('cash','other') AND pm.kind IN ('deposit','balance')) AS has_manual_cash,
     CASE WHEN y.package_reservation_status='expired' THEN 0 WHEN change_row.status='applied' AND change_row.final_payable IS NOT NULL THEN change_row.final_payable ELSE COALESCE((SELECT SUM(l.quantity*l.unit_price) FROM quote_lines l WHERE l.quote_id=q.id),0) END AS payable
     ${from} ORDER BY o.updated_at DESC,o.id DESC LIMIT ? OFFSET ?`,
     [...params.values, params.limit, (params.page - 1) * params.limit],
@@ -923,6 +924,18 @@ export async function findActiveBalancePaymentRequest(unit: SqlUnit, orderId: st
 /** Đánh dấu payment_requests thành 'void' theo id. */
 export async function voidPaymentRequest(unit: SqlUnit, id: string) {
   await unit.update('payment_requests', 'id', id, { status: 'void' });
+}
+
+/** Cập nhật số lượng trên dòng báo giá gói (position = 0) khi danh sách học sinh vượt sĩ số ban đầu. */
+export async function updatePackageQuoteLineQuantity(
+  unit: SqlUnit,
+  quoteId: string,
+  quantity: number,
+) {
+  await unit.execute('UPDATE quote_lines SET quantity=? WHERE quote_id=? AND position=0', [
+    quantity,
+    quoteId,
+  ]);
 }
 
 /** Tìm mã người dùng của thợ chính được phân công cho đơn. */

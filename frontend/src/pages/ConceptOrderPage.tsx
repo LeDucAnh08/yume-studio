@@ -38,6 +38,7 @@ import { CustomerPrice } from '../components/customer/CustomerPrice';
 import {
   OrderButton as Button,
   OrderInput as Input,
+  OrderMoneyInput as MoneyInput,
   OrderSelect as Select,
   OrderTextarea as Textarea,
 } from '../components/customer/CustomerOrderControls';
@@ -882,13 +883,7 @@ export default function ConceptOrderPage() {
       <p>Thực hiện chuyển khoản trước, sau đó nhập chứng từ hoàn.</p>
       <label>
         Số tiền đã hoàn
-        <Input
-          type="number"
-          min="1"
-          max={order.refundDue}
-          value={refund}
-          onChange={(e) => setRefund(e.target.value)}
-        />
+        <MoneyInput min="1" max={order.refundDue} value={refund} onValueChange={setRefund} />
       </label>
       <label>
         Mã chứng từ
@@ -973,12 +968,11 @@ export default function ConceptOrderPage() {
       </label>
       <label>
         Số tiền phải hoàn
-        <Input
-          type="number"
+        <MoneyInput
           min="0"
           max={order.netReceived}
           value={exceptionRefund}
-          onChange={(e) => setExceptionRefund(e.target.value)}
+          onValueChange={setExceptionRefund}
         />
       </label>
       <Button

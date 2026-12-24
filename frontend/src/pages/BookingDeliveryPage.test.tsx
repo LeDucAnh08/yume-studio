@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomerAppearanceContext } from '@/components/customer/CustomerAppearance';
@@ -274,22 +274,11 @@ describe('Private delivery album and customer feedback', () => {
     };
     mocks.albumGet.mockResolvedValue(album);
     open();
-    await screen.findByText('Đã chỉnh');
+    await screen.findByText('new-filename.png');
     expect(screen.queryByRole('tablist', { name: 'Các phần album' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tất cả (2)' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Xem other.jpg' })).toBeVisible();
-    expect(mocks.albumImage.mock.calls.map(([id]) => id)).toEqual(['other', 'local-corrected']);
-    fireEvent.click(screen.getByRole('button', { name: 'Xem proof.png' }));
-    expect(await screen.findByRole('link', { name: 'Tải ảnh' })).toHaveAttribute(
-      'download',
-      'proof.jpg',
-    );
-    expect(mocks.albumImage).toHaveBeenLastCalledWith(
-      'local-corrected',
-      false,
-      expect.any(AbortSignal),
-    );
-    expect(screen.getByText('Ảnh 2 / 2')).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Phản hồi chung cho toàn album' }),
+    ).toBeInTheDocument();
   });
   it('lets the booking owner send an original-photo edit request before delivery', async () => {
     const workflow = fixture('editing');
@@ -325,59 +314,29 @@ describe('Private delivery album and customer feedback', () => {
       ],
     };
     mocks.albumGet.mockResolvedValue(album);
-    mocks.albumCommand.mockResolvedValue({
-      ...album,
-      version: 3,
-      photos: [{ ...album.photos[0], selected: true }],
-    });
     open();
-    const editRequest = await screen.findByRole('button', { name: 'Yêu cầu chỉnh sửa proof.jpg' });
+    expect(
+      await screen.findByText('Studio chưa bàn giao ảnh. Vui lòng quay lại sau.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('tablist', { name: 'Các phần album' })).not.toBeInTheDocument();
-    expect(mocks.albumClient).toHaveBeenCalledWith(false, 'booking', '', true);
-    expect(screen.queryByLabelText('Thư mục Drive · mỗi link một dòng')).not.toBeInTheDocument();
-    fireEvent.click(editRequest);
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm yêu cầu' }));
-    await waitFor(() =>
-      expect(mocks.albumCommand).toHaveBeenCalledWith(
-        'photo',
-        { photoId: 'proof', selected: true, note: '', expectedVersion: 2 },
-        'delivery-request-key',
-      ),
-    );
-    await screen.findByText('Đã thêm yêu cầu', { exact: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Quay lại album' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi yêu cầu chỉnh sửa' }));
-    mocks.albumCommand.mockResolvedValue({
-      ...album,
-      version: 4,
-      status: 'closed',
-      canSelect: false,
-      finalizedAt: '2026-11-26T01:00:00Z',
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
-    await waitFor(() =>
-      expect(mocks.albumCommand).toHaveBeenLastCalledWith(
-        'finalize',
-        { expectedVersion: 3 },
-        'delivery-request-key',
-      ),
-    );
-    const original = await screen.findByRole('img', { name: 'proof.jpg' });
-    const imageRequests = mocks.albumImage.mock.calls.length;
-    expect(screen.getByRole('img', { name: 'proof.jpg' })).toBe(original);
-    expect(mocks.albumImage).toHaveBeenCalledTimes(imageRequests);
+    expect(
+      screen.queryByRole('button', { name: 'Yêu cầu chỉnh sửa proof.jpg' }),
+    ).not.toBeInTheDocument();
   });
-  it('keeps Drive setup and delivery tools in their respective tabs for studio staff', async () => {
+  it('shows whole-album delivery tools directly without the selection tab for studio staff', async () => {
     const record = fixture('editing');
     record.workflow.progress!.deliveryVersion = 0;
     record.workflow.deliveryHistory = [];
     mocks.user = { _id: 'admin', roles: [0] };
     mocks.get.mockResolvedValue(record);
     open('', false);
-    await screen.findByLabelText('Thư mục Drive · mỗi link một dòng');
-    expect(screen.getByRole('tab', { name: 'Ảnh chọn' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('tab', { name: 'Ảnh đã chỉnh' }));
+    const input = await screen.findByLabelText('Thư mục bản bàn giao · mỗi link một dòng');
+    expect(screen.queryByRole('tab', { name: 'Ảnh chọn' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Thư mục Drive · mỗi link một dòng')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xem bản chuẩn bị giao' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Up & gửi bản bàn giao' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'https://drive.google.com/drive/folders/abc123' } });
+    expect(screen.getByRole('button', { name: 'Up & gửi bản bàn giao' })).toBeEnabled();
     expect(screen.getByText('Tải ảnh trực tiếp lên hệ thống')).toBeInTheDocument();
   });
   it('publishes local uploads from the shared edited-photo tab and selects the latest version', async () => {

@@ -24,6 +24,7 @@ import { toast } from 'react-toastify';
 import {
   OrderButton as Button,
   OrderInput as Input,
+  OrderMoneyInput as MoneyInput,
   OrderTextarea as Textarea,
   OrderSelect,
 } from '../components/customer/CustomerOrderControls';
@@ -40,7 +41,8 @@ import { BookingCostumeDetails } from '../components/customer/BookingCostumeDeta
 import '../styles/customer-orders.css';
 import { useAuth } from '../context/AuthContext';
 import { bookingService, type Booking } from '../services/bookingService';
-import { albumClient, albumError } from '../services/bookingAlbumService';
+import { albumClient, albumError, type BookingAlbum } from '../services/bookingAlbumService';
+import { AlbumImage } from '../components/BookingAlbumImage';
 import {
   bookingWorkflowService,
   bookingOrderStatusLabel,
@@ -57,6 +59,7 @@ import {
 import { AdminYearbookOrder } from '../components/AdminYearbookOrder';
 import { OrderDeadlineBanner } from '../components/OrderDeadlineBanner';
 import { getYearbookDeadline } from '../utils/orderDeadline';
+import { maxManualCollectAmount, roundUpThousand } from '@/utils/format';
 import { PhotographerOrder } from '../components/PhotographerOrder';
 import { PhotographerDeliveryWorkspace } from '../components/PhotographerDeliveryWorkspace';
 import { isPersonalPhotographer } from '../utils/staffRole';
@@ -325,6 +328,10 @@ export default function BookingWorkflowDetailPage({
   const [selectedPhotographerIds, setSelectedPhotographerIds] = useState<string[]>([]);
   const [classShareUrl, setClassShareUrl] = useState('');
   const [sharingAlbum, setSharingAlbum] = useState(false);
+  const [adminAlbum, setAdminAlbum] = useState<BookingAlbum | null>(null);
+  const [adminAlbumLoading, setAdminAlbumLoading] = useState(false);
+  const [showAllAdminAlbumPhotos, setShowAllAdminAlbumPhotos] = useState(false);
+  const adminAlbumClient = useMemo(() => (id ? albumClient(true, id) : null), [id]);
   const [memberIntakeLink, setMemberIntakeLink] = useState('');
   const mutationKeys = useRef(new Map<string, string>());
 
@@ -421,6 +428,30 @@ export default function BookingWorkflowDetailPage({
   const workflow = record?.workflow;
   const payments = workflow?.payments ?? null;
   const depositPayment = workflow?.depositPayment;
+  const hasWorkflowProgress = !!workflow?.progress;
+  const workflowVersion = workflow?.version ?? 0;
+  useEffect(() => {
+    if (!adminAlbumClient || !isAdmin || isSale || customer || !hasWorkflowProgress) {
+      setAdminAlbum(null);
+      return;
+    }
+    let active = true;
+    setAdminAlbumLoading(true);
+    adminAlbumClient
+      .get()
+      .then((data) => {
+        if (active) setAdminAlbum(data ?? null);
+      })
+      .catch(() => {
+        if (active) setAdminAlbum(null);
+      })
+      .finally(() => {
+        if (active) setAdminAlbumLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [adminAlbumClient, isAdmin, isSale, customer, hasWorkflowProgress, workflowVersion]);
   useEffect(() => {
     const payment = depositPayment;
     if (!isClient || !payment || payment.status !== 'pending' || busy) return;
@@ -550,6 +581,26 @@ export default function BookingWorkflowDetailPage({
   const selectedPaymentKind = availablePaymentKinds.includes(paymentKind)
     ? paymentKind
     : (availablePaymentKinds[0] ?? 'deposit');
+  const remainingWorkflowCollect =
+    selectedPaymentKind === 'refund'
+      ? effectivePayment.refundDue
+      : selectedPaymentKind === 'deposit'
+        ? Math.min(
+            Math.max(0, effectivePayment.requiredDeposit - effectivePayment.netReceived),
+            effectivePayment.totalDue,
+          )
+        : effectivePayment.totalDue;
+  const maxWorkflowPaymentAmount =
+    selectedPaymentKind === 'refund'
+      ? remainingWorkflowCollect
+      : maxManualCollectAmount(remainingWorkflowCollect, paymentMethod);
+  const roundedWorkflowPaymentHint =
+    selectedPaymentKind !== 'refund' &&
+    (paymentMethod === 'cash' || paymentMethod === 'other') &&
+    remainingWorkflowCollect > 0 &&
+    remainingWorkflowCollect % 1000 !== 0
+      ? roundUpThousand(remainingWorkflowCollect)
+      : null;
   const canQuote = !!(
     isAdmin &&
     !booking?.packageAgreement &&
@@ -731,10 +782,8 @@ export default function BookingWorkflowDetailPage({
     if (!workflow || !booking) return;
     setMemberError('');
     const valid = memberDraft.every((member) => member.name.trim());
-    if (!valid || memberDraft.length > booking.members) {
-      setMemberError(
-        `Mỗi thành viên cần có họ tên và danh sách không vượt quá ${booking.members} người.`,
-      );
+    if (!valid || memberDraft.length > 1000) {
+      setMemberError('Mỗi thành viên cần có họ tên và danh sách tối đa 1.000 người.');
       return;
     }
     const members: EditableWorkflowMember[] = memberDraft.map((member) => ({
@@ -1075,9 +1124,42 @@ export default function BookingWorkflowDetailPage({
   }
 
   const adminWorkspace = isAdmin && !isClient && !customer;
+  const assignedCrewCount =
+    (workflow?.assignedPhotographer ? 1 : 0) +
+    (workflow?.assignedSupportPhotographers?.length ?? 0);
+  const effectiveStudentCount = Math.max(booking?.members ?? 0, workflow?.members.length ?? 0);
+  const requiredCrewCount =
+    workflow?.requiredPhotographers ??
+    (booking?.studentsPerCrew ? Math.ceil(effectiveStudentCount / booking.studentsPerCrew) : 1);
+  const crewShortageNotice =
+    workflow &&
+    booking?.packageAgreement &&
+    booking.status === 'approved' &&
+    workflow.lifecycle === 'confirmed' &&
+    requiredCrewCount > assignedCrewCount ? (
+      <div
+        className={
+          customer
+            ? 'customer-order-inset rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950'
+            : 'rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950'
+        }
+      >
+        <p className="font-semibold">
+          Cần bổ sung thợ chụp ({assignedCrewCount}/{requiredCrewCount} thợ)
+        </p>
+        <p className="mt-0.5 text-xs">
+          Số học sinh hiệu lực ({effectiveStudentCount} người)
+          {booking?.studentsPerCrew
+            ? ` theo định mức ${booking.studentsPerCrew} học sinh/thợ`
+            : ''}{' '}
+          cần tối thiểu {requiredCrewCount} thợ. Cần phân công đủ thợ trước khi bắt đầu chụp.
+        </p>
+      </div>
+    ) : null;
 
   const crewPanel = (
     <>
+      {crewShortageNotice}
       <BookingPhotographer
         record={record!}
         admin={isAdmin}
@@ -1995,15 +2077,31 @@ export default function BookingWorkflowDetailPage({
                   ))}
                 </OrderSelect>
               </Field>
-              <Field label="Số tiền (đ)">
-                <Input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={paymentAmount}
-                  onChange={(event) => setPaymentAmount(event.target.value)}
-                />
-              </Field>
+              <div>
+                <Field label="Số tiền (đ)">
+                  <MoneyInput
+                    min={1}
+                    max={maxWorkflowPaymentAmount > 0 ? maxWorkflowPaymentAmount : undefined}
+                    placeholder="Ví dụ: 500.000"
+                    value={paymentAmount}
+                    onValueChange={setPaymentAmount}
+                  />
+                </Field>
+                {roundedWorkflowPaymentHint !== null && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Thu {paymentMethod === 'cash' ? 'tiền mặt' : 'phương thức khác'} được làm tròn
+                    lên{' '}
+                    <button
+                      type="button"
+                      className="font-medium underline"
+                      onClick={() => setPaymentAmount(String(roundedWorkflowPaymentHint))}
+                    >
+                      {money(roundedWorkflowPaymentHint)}
+                    </button>
+                    .
+                  </p>
+                )}
+              </div>
               <Field label="Phương thức">
                 <OrderSelect
                   className="min-h-11 w-full rounded-lg border bg-background px-3"
@@ -2069,8 +2167,11 @@ export default function BookingWorkflowDetailPage({
                 Thông tin thành viên lớp
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Đã khai báo {workflow.members.length} / {booking.members} thành viên. Danh sách chỉ
-                hiển thị trong hồ sơ có quyền.
+                Đã khai báo {workflow.members.length} / {booking.members} thành viên
+                {workflow.members.length > booking.members
+                  ? ` (vượt ${workflow.members.length - booking.members} thành viên so với ban đầu)`
+                  : ''}
+                . Danh sách chỉ hiển thị trong hồ sơ có quyền.
               </p>
             </div>
             <span
@@ -2307,12 +2408,37 @@ export default function BookingWorkflowDetailPage({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={memberDraft.length >= booking.members}
+                  disabled={memberDraft.length >= 1000}
                   onClick={() => setMemberDraft((current) => [...current, defaultMemberInput()])}
                 >
                   Thêm thành viên
                 </Button>
               </div>
+              {memberDraft.length > booking.members && booking.packageAgreement && (
+                <p
+                  role="status"
+                  className={
+                    customer
+                      ? 'customer-order-inset text-sm'
+                      : 'rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950'
+                  }
+                >
+                  Danh sách vượt {memberDraft.length - booking.members} học sinh so với dự kiến ban
+                  đầu ({booking.members} người).
+                  {booking.pricePerMember
+                    ? ` Khi lưu, tổng tiền đơn sẽ cộng thêm ${money(
+                        (memberDraft.length - booking.members) * booking.pricePerMember,
+                      )} (thành ${money(memberDraft.length * booking.pricePerMember)}) vào số tiền còn lại.`
+                    : ''}
+                </p>
+              )}
+              {memberDraft.length > 0 && memberDraft.length < booking.members && (
+                <p className={customer ? 'customer-caption' : 'text-xs text-muted-foreground'}>
+                  Đang ít hơn {booking.members - memberDraft.length} học sinh so với ban đầu; vẫn
+                  cho phép chụp nếu đạt mức tối thiểu và tổng tiền giữ nguyên theo cam kết ban đầu.
+                </p>
+              )}
+              {crewShortageNotice}
               {memberDraft.length === 0 && (
                 <p
                   className={
@@ -2772,10 +2898,14 @@ export default function BookingWorkflowDetailPage({
   const missingMembers =
     progressUpdate === 'shooting' &&
     !!workflow.packageReservation &&
-    workflow.members.length !== booking.members;
+    workflow.members.length < Math.min(20, booking.members);
+  const missingCrewForShoot =
+    progressUpdate === 'shooting' &&
+    !!booking.studentsPerCrew &&
+    requiredCrewCount > assignedCrewCount;
   const progressButton = progressUpdate && (
     <Button
-      disabled={busy !== '' || missingMembers}
+      disabled={busy !== '' || missingMembers || missingCrewForShoot}
       onClick={() => void submitProgress(progressUpdate)}
     >
       {progressUpdate === 'shooting' ? 'Bắt đầu buổi chụp' : 'Chuyển sang hậu kỳ'}
@@ -2822,16 +2952,18 @@ export default function BookingWorkflowDetailPage({
                   <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
                 </Button>
               )}
-              {isAdmin && workflow.progress.deliveryVersion > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={sharingAlbum}
-                  onClick={() => void handleCreateClassShareLink()}
-                >
-                  {sharingAlbum ? 'Đang tạo link…' : 'Tạo link xem ảnh cho cả lớp'}
-                </Button>
-              )}
+              {isAdmin &&
+                (workflow.progress.deliveryVersion > 0 ||
+                  (adminAlbum && adminAlbum.status !== 'draft')) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={sharingAlbum}
+                    onClick={() => void handleCreateClassShareLink()}
+                  >
+                    {sharingAlbum ? 'Đang tạo link…' : 'Tạo link xem ảnh cho cả lớp'}
+                  </Button>
+                )}
             </div>
             {isAdmin && classShareUrl && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-3">
@@ -2868,6 +3000,69 @@ export default function BookingWorkflowDetailPage({
               Cập nhật bàn giao lúc {formatDateTime(workflow.progress.deliveredAt)}
             </p>
           )}
+          {isAdmin && !isSale && !customer && adminAlbum && adminAlbum.status !== 'draft' && (
+            <div className="space-y-3 rounded-xl border bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold">
+                    {adminAlbum.title || 'Album ảnh đã xuất bản'}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {adminAlbum.status === 'open' ? 'Đang mở chọn ảnh' : 'Đã chốt chọn ảnh'} ·{' '}
+                    {adminAlbum.photos.length} ảnh
+                    {adminAlbum.photos.some((p) => p.selected)
+                      ? ` · Đã chọn ${adminAlbum.photos.filter((p) => p.selected).length} ảnh`
+                      : ''}
+                    {adminAlbum.latestDeliveryVersion > 0
+                      ? ` · Bản ảnh đã chỉnh v${adminAlbum.latestDeliveryVersion}`
+                      : ''}
+                  </p>
+                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link to={deliveryPath}>Mở toàn bộ album</Link>
+                </Button>
+              </div>
+              {adminAlbumClient && adminAlbum.photos.length > 0 && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                    {(showAllAdminAlbumPhotos
+                      ? adminAlbum.photos
+                      : adminAlbum.photos.slice(0, 12)
+                    ).map((photo) => (
+                      <div key={photo.id} className="overflow-hidden rounded-lg border bg-muted/20">
+                        <div className="aspect-[4/3] overflow-hidden bg-muted">
+                          <AlbumImage client={adminAlbumClient} photo={photo} thumbnail />
+                        </div>
+                        <p className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+                          {photo.name}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  {adminAlbum.photos.length > 12 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowAllAdminAlbumPhotos((prev) => !prev)}
+                    >
+                      {showAllAdminAlbumPhotos
+                        ? 'Thu gọn ảnh'
+                        : `Xem thêm ${adminAlbum.photos.length - 12} ảnh`}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {isAdmin &&
+            !isSale &&
+            !customer &&
+            !adminAlbumLoading &&
+            (!adminAlbum || adminAlbum.status === 'draft') &&
+            workflow.progress.deliveryVersion === 0 && (
+              <p className="text-sm text-muted-foreground">Thợ chưa xuất bản album cho đơn này.</p>
+            )}
           {progressUpdate && (
             <div
               className={

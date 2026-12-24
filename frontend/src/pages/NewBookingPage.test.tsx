@@ -96,7 +96,7 @@ function fillDetails(options: { endDays?: number } = {}) {
     target: { value: 'Khách thử' },
   });
   fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0901234567' } });
-  fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '30' } });
+  fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '30' } });
   fireEvent.change(screen.getByLabelText('Địa điểm mong muốn'), { target: { value: 'Hà Nội' } });
   const startInput = screen.getByLabelText<HTMLInputElement>(/^Ngày.*bắt đầu mong muốn$/);
   fireEvent.change(startInput, {
@@ -392,7 +392,7 @@ describe('NewBookingPage', () => {
     );
     await choosePackage();
     fillDetails();
-    fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '25' } });
     fireEvent.click(screen.getByRole('button', { name: /Nhập thông tin học sinh/ }));
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(26);
@@ -434,7 +434,7 @@ describe('NewBookingPage', () => {
     expect(screen.getByLabelText('Size quần học sinh 1')).toHaveValue('28');
     expect(screen.queryByLabelText('Ghi chú học sinh 1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Quay lại/ }));
-    fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '26' } });
+    fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '26' } });
     fireEvent.click(screen.getByRole('button', { name: /Nhập thông tin học sinh/ }));
     expect(screen.getAllByRole('row')).toHaveLength(27);
     expect(screen.getByLabelText('Họ tên học sinh 1')).toHaveValue('Nguyễn An');
@@ -465,32 +465,32 @@ describe('NewBookingPage', () => {
     );
     await choosePackage();
     fillDetails();
-    fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '21' } });
     fireEvent.click(screen.getByRole('button', { name: /Nhập thông tin học sinh/ }));
-    fireEvent.change(screen.getByLabelText('Chiều cao (cm) học sinh 2'), {
+    fireEvent.change(screen.getByLabelText('Chiều cao (cm) học sinh 21'), {
       target: { value: '251' },
     });
-    fireEvent.change(screen.getByLabelText('Cân nặng (kg) học sinh 2'), {
+    fireEvent.change(screen.getByLabelText('Cân nặng (kg) học sinh 21'), {
       target: { value: '-1' },
     });
-    fireEvent.change(screen.getByLabelText('Số điện thoại học sinh 2'), {
+    fireEvent.change(screen.getByLabelText('Số điện thoại học sinh 21'), {
       target: { value: 'abc' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Xem lại yêu cầu/ }));
     for (const label of ['Họ tên', 'Số điện thoại', 'Chiều cao (cm)', 'Cân nặng (kg)']) {
-      expect(screen.getByLabelText(`${label} học sinh 2`)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByLabelText(`${label} học sinh 21`)).toHaveAttribute('aria-invalid', 'true');
     }
     expect(bookingService.create).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Họ tên học sinh 2'), { target: { value: 'Bạn B' } });
+    fireEvent.change(screen.getByLabelText('Họ tên học sinh 21'), { target: { value: 'Bạn B' } });
     fireEvent.click(screen.getByRole('button', { name: /Quay lại/ }));
-    fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: /Nhập thông tin học sinh/ }));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Các hàng ngoài số lượng mới vẫn có thông tin',
     );
-    fireEvent.change(screen.getByLabelText('Số thành viên dự kiến'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(/^Số thành viên dự kiến/), { target: { value: '21' } });
     fireEvent.click(screen.getByRole('button', { name: /Nhập thông tin học sinh/ }));
-    expect(screen.getByLabelText('Họ tên học sinh 2')).toHaveValue('Bạn B');
+    expect(screen.getByLabelText('Họ tên học sinh 21')).toHaveValue('Bạn B');
   });
 
   it('requires agreement to the published package price and deposit before submission', async () => {
@@ -839,7 +839,7 @@ describe('NewBookingPage', () => {
     );
     await choosePackage();
     fillDetails();
-    const input = screen.getByRole('textbox', { name: 'Số thành viên dự kiến' });
+    const input = screen.getByRole('textbox', { name: /^Số thành viên dự kiến/ });
     fireEvent.change(input, { target: { value: '' } });
     expect(input).toHaveValue('');
     expect(readBookingDraft()?.members).toBe('');
@@ -850,7 +850,7 @@ describe('NewBookingPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: 'Cho Yume biết về lớp mình' });
-    const restored = screen.getByRole('textbox', { name: 'Số thành viên dự kiến' });
+    const restored = screen.getByRole('textbox', { name: /^Số thành viên dự kiến/ });
     expect(restored).toHaveValue('');
     for (const value of ['', '0', '-1', '1.5', '1e2', 'abc', '1001']) {
       fireEvent.change(restored, { target: { value } });
