@@ -32,7 +32,7 @@ describe('assisted preparation lifetime', () => {
   it.each([
     ['yearbook', '/sales/prepare/yearbook'],
     ['concept', '/concept-booking'],
-    ['rental', '/rental/start'],
+    ['rental', '/sales/prepare/rental'],
   ] as const)(
     'discards %s inputs when leaving through another navigation link',
     (service, path) => {
@@ -44,10 +44,7 @@ describe('assisted preparation lifetime', () => {
       expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     },
   );
-  it.each([
-    ['concept', '/concept-booking/packages/1/book/date', 'Chọn thợ'],
-    ['rental', '/rental/start', 'Chọn trang phục'],
-  ] as const)(
+  it.each([['concept', '/concept-booking/packages/1/book/date', 'Chọn thợ']] as const)(
     'keeps %s inputs during steps and tab focus, then discards them on explicit exit',
     (service, path, next) => {
       startSalePreparation(sale, { _id: 'client-1', name: 'An' }, service);

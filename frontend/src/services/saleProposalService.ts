@@ -115,7 +115,7 @@ export function startSalePreparation(
   return serviceType === 'yearbook'
     ? '/sales/prepare/yearbook'
     : serviceType === 'rental'
-      ? '/rental/start'
+      ? '/sales/prepare/rental'
       : '/concept-booking';
 }
 export const stopSalePreparation = () => {

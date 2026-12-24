@@ -57,6 +57,7 @@ import ConceptDeliveryPage from './pages/ConceptDeliveryPage';
 import { GuestConceptAlbumPage } from './pages/ConceptAlbumPanel';
 import { isPersonalPhotographer } from './utils/staffRole';
 import BookingWizardPage from './pages/BookingWizardPage';
+import StaffRentalPreparePage from './pages/StaffRentalPreparePage';
 import { getSalePreparation } from './services/saleProposalService';
 
 function StaffYearbookEntry() {
@@ -66,6 +67,16 @@ function StaffYearbookEntry() {
     <BookingWizardPage staff />
   ) : (
     <Navigate to="/workflow-bookings" replace />
+  );
+}
+
+function StaffRentalEntry() {
+  const { user } = useAuth();
+  const preparation = getSalePreparation();
+  return preparation?.serviceType === 'rental' && preparation.actorId === user?._id ? (
+    <StaffRentalPreparePage />
+  ) : (
+    <Navigate to="/rental-orders" replace />
   );
 }
 
@@ -394,6 +405,14 @@ function App() {
                       element={
                         <ProtectedRoute allowedRoles={[0, 1, 7]}>
                           <StaffYearbookEntry />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="sales/prepare/rental"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                          <StaffRentalEntry />
                         </ProtectedRoute>
                       }
                     />

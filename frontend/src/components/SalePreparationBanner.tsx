@@ -14,8 +14,7 @@ export default function SalePreparationBanner() {
       : context?.serviceType === 'concept'
         ? location.pathname === '/concept-booking' ||
           location.pathname.startsWith('/concept-booking/')
-        : context?.serviceType === 'rental' &&
-          ['/rental/start', '/costumes', '/rental-catalog'].includes(location.pathname);
+        : context?.serviceType === 'rental' && location.pathname === '/sales/prepare/rental';
   useEffect(() => {
     if (context && !inPreparation) stopSalePreparation();
   }, [context, inPreparation]);
@@ -41,7 +40,8 @@ export default function SalePreparationBanner() {
     !context ||
     !inPreparation ||
     !user?.roles.some((role) => [0, 1, 7].includes(role)) ||
-    location.pathname === '/sales/prepare/yearbook'
+    location.pathname === '/sales/prepare/yearbook' ||
+    location.pathname === '/sales/prepare/rental'
   )
     return null;
   return (
