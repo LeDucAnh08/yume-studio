@@ -97,10 +97,13 @@ export default function RentalListPage() {
           order.quote?.receiveDate ?? order.requestedReceiveDate,
           order.quote?.returnDate ?? order.requestedReturnDate,
         );
-        const hideWaitingPickup = order.status === 'confirmed' && deadline?.state === 'overdue';
+        const replaceBaseStatus =
+          (order.status === 'confirmed' && deadline?.state === 'overdue') ||
+          ((order.status === 'handed_over' || order.status === 'checked_out') &&
+            (deadline?.state === 'overdue' || deadline?.state === 'due'));
         return (
           <div className="flex flex-col items-start gap-1">
-            {!hideWaitingPickup && (
+            {!replaceBaseStatus && (
               <Badge
                 variant={
                   ['cancelled', 'rejected', 'expired'].includes(order.status)

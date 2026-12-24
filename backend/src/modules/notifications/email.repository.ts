@@ -281,6 +281,115 @@ export async function isCrewShootReminderStillValid(
   ));
 }
 
+/** Tìm các đơn chụp (kỉ yếu & concept) đã chốt lịch chính thức có ngày chụp đúng bằng `shootDate` để nhắc khách hàng. */
+export async function findShootOrdersForClientReminder(unit: SqlUnit, shootDate: string) {
+  return unit.rows(
+    `SELECT o.id AS order_id, o.service_type, o.client_id,
+            u.name, u.username, u.email,
+            s.id AS schedule_id, s.shoot_date, s.start_at, s.end_at,
+            s.legacy_start_time, s.legacy_end_time, s.location,
+            y.class_name, y.school, c.snapshot AS concept_snapshot
+     FROM schedules s
+     JOIN orders o ON o.id=s.order_id AND o.service_type IN ('yearbook','concept')
+     JOIN users u ON u.id=o.client_id AND u.is_active=1 AND u.email_verified_at IS NOT NULL AND u.email IS NOT NULL
+     LEFT JOIN yearbook_orders y ON y.order_id=o.id
+     LEFT JOIN concept_orders c ON c.order_id=o.id
+     WHERE s.status='confirmed'
+       AND s.shoot_date=?
+       AND (
+         (o.service_type='yearbook' AND y.intake_status='approved' AND y.lifecycle='confirmed')
+         OR (o.service_type='concept' AND c.status='confirmed')
+       )`,
+    [shootDate],
+  );
+}
+
+/** Kiểm tra nhắc lịch chụp cho khách hàng vẫn còn hiệu lực trước khi gửi email. */
+export async function isClientShootReminderStillValid(
+  unit: SqlUnit,
+  orderId: string,
+  clientId: string,
+  service: string,
+  shootDate: string,
+) {
+  if (service === 'yearbook') {
+    return !!(await unit.one(
+      `SELECT s.id
+       FROM schedules s
+       JOIN orders o ON o.id=s.order_id AND o.service_type='yearbook' AND o.client_id=?
+       JOIN yearbook_orders y ON y.order_id=o.id
+       WHERE o.id=?
+         AND s.status='confirmed'
+         AND s.shoot_date=?
+         AND y.intake_status='approved'
+         AND y.lifecycle='confirmed'
+       LIMIT 1`,
+      [clientId, orderId, shootDate],
+    ));
+  }
+  if (service === 'concept') {
+    return !!(await unit.one(
+      `SELECT s.id
+       FROM schedules s
+       JOIN orders o ON o.id=s.order_id AND o.service_type='concept' AND o.client_id=?
+       JOIN concept_orders c ON c.order_id=o.id
+       WHERE o.id=?
+         AND s.status='confirmed'
+         AND s.shoot_date=?
+         AND c.status='confirmed'
+       LIMIT 1`,
+      [clientId, orderId, shootDate],
+    ));
+  }
+  return false;
+}
+
+/** Tìm các đơn thuê trang phục đến lịch nhận đồ (confirmed) hoặc trả đồ (checked_out) đúng ngày `targetDate`. */
+export async function findRentalOrdersForClientReminder(
+  unit: SqlUnit,
+  phase: 'pickup' | 'return',
+  targetDate: string,
+) {
+  const status = phase === 'pickup' ? 'confirmed' : 'checked_out';
+  const dateColumn = phase === 'pickup' ? 'q.receive_date' : 'q.return_date';
+  return unit.rows(
+    `SELECT o.id AS order_id, o.client_id,
+            u.name, u.username, u.email,
+            DATE_FORMAT(q.receive_date,'%Y-%m-%d') AS receive_date,
+            DATE_FORMAT(q.return_date,'%Y-%m-%d') AS return_date
+     FROM rental_orders r
+     JOIN orders o ON o.id=r.order_id AND o.service_type='rental'
+     JOIN users u ON u.id=o.client_id AND u.is_active=1 AND u.email_verified_at IS NOT NULL AND u.email IS NOT NULL
+     JOIN quotes q ON q.order_id=o.id AND q.is_current=1 AND q.accepted_at IS NOT NULL
+     WHERE r.status=?
+       AND ${dateColumn}=?`,
+    [status, targetDate],
+  );
+}
+
+/** Kiểm tra nhắc lịch nhận/trả đồ thuê cho khách hàng vẫn còn hiệu lực trước khi gửi email. */
+export async function isClientRentalReminderStillValid(
+  unit: SqlUnit,
+  orderId: string,
+  clientId: string,
+  phase: 'pickup' | 'return',
+  targetDate: string,
+) {
+  const status = phase === 'pickup' ? 'confirmed' : 'checked_out';
+  const dateColumn = phase === 'pickup' ? 'q.receive_date' : 'q.return_date';
+  return !!(await unit.one(
+    `SELECT r.order_id
+     FROM rental_orders r
+     JOIN orders o ON o.id=r.order_id AND o.service_type='rental' AND o.client_id=?
+     JOIN quotes q ON q.order_id=o.id AND q.is_current=1 AND q.accepted_at IS NOT NULL
+     WHERE o.id=?
+       AND r.status=?
+       AND ${dateColumn}=?
+     LIMIT 1`,
+    [clientId, orderId, status, targetDate],
+  ));
+}
+
 /** Lấy danh sách ID các bản ghi email_outbox đã đến hạn gửi hoặc quá hạn lease (tối đa 100 dòng). */
 export async function findPendingDispatchEmailIds(unit: SqlUnit, mode: string, namespace: string) {
   return unit.rows(

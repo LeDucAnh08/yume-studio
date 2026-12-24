@@ -157,10 +157,15 @@ export async function listOrderDeadlineNotifications(
     for (const r of rentalRows) {
       const targetRaw = r.status === 'confirmed' ? r.receive_date : r.return_date;
       if (!targetRaw) continue;
-      const dueDate =
+      const baseDate =
         typeof targetRaw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(targetRaw)
           ? targetRaw.slice(0, 10)
           : vnDateString(new Date(targetRaw));
+      // Đơn đang thuê (checked_out/handed_over) có 1 ngày sau ngày kết thúc thuê để trả đồ
+      const dueDate =
+        r.status === 'confirmed'
+          ? baseDate
+          : new Date(Date.parse(`${baseDate}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
       if (dueDate > todayVn) continue;
       const days = diffCalendarDays(dueDate, todayVn);
       const id = extMap.get(String(r.order_id)) || String(r.order_id);
@@ -176,7 +181,7 @@ export async function listOrderDeadlineNotifications(
         message:
           days > 0
             ? `[Quá hạn] Đơn thuê đồ ${label} đã quá hạn ${actionLabel} ${days} ngày (hạn ${displayVnDate(dueDate)}).`
-            : `[Đã đến hạn] Đơn thuê đồ ${label} đến hạn ${actionLabel} hôm nay (${displayVnDate(dueDate)}) nhưng chưa chuyển trạng thái.`,
+            : `[${r.status === 'confirmed' ? 'Đã đến hạn' : 'Đến hạn trả đồ'}] Đơn thuê đồ ${label} đến hạn ${actionLabel} hôm nay (${displayVnDate(dueDate)}) nhưng chưa chuyển trạng thái.`,
       });
     }
   }

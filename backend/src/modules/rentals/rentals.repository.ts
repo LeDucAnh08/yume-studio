@@ -435,7 +435,7 @@ export async function countRentals(unit: SqlUnit, where: string, params: unknown
   );
 }
 
-/** Lấy danh sách ID đơn thuê theo trang sắp xếp mới cập nhật trước. */
+/** Lấy danh sách ID đơn thuê theo trang: ưu tiên Quá hạn lên đầu, tiếp theo Đến hạn trả/giao đồ, rồi mới cập nhật. */
 export async function findRentalOrderIds(
   unit: SqlUnit,
   where: string,
@@ -444,7 +444,30 @@ export async function findRentalOrderIds(
   offset: number,
 ) {
   return unit.rows(
-    `SELECT o.id FROM orders o JOIN rental_orders r ON r.order_id=o.id WHERE ${where} ORDER BY o.updated_at DESC,o.id DESC LIMIT ${limit} OFFSET ${offset}`,
+    `SELECT o.id
+     FROM orders o
+     JOIN rental_orders r ON r.order_id=o.id
+     LEFT JOIN quotes q ON q.order_id=o.id AND q.is_current=1
+     WHERE ${where}
+     ORDER BY
+       CASE
+         WHEN r.status IN ('checked_out','handed_over')
+              AND DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 1 DAY) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+           THEN 0
+         WHEN r.status = 'confirmed'
+              AND COALESCE(q.receive_date, r.requested_receive_date) < DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+           THEN 0
+         WHEN r.status IN ('checked_out','handed_over')
+              AND DATE_ADD(COALESCE(q.return_date, r.requested_return_date), INTERVAL 1 DAY) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+           THEN 1
+         WHEN r.status = 'confirmed'
+              AND COALESCE(q.receive_date, r.requested_receive_date) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 HOUR))
+           THEN 1
+         ELSE 2
+       END ASC,
+       o.updated_at DESC,
+       o.id DESC
+     LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
 }

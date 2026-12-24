@@ -72,6 +72,8 @@ const EXTRA_ROUTES: FlatRoute[] = [
   { path: '/account/print/from-album/:sourceType/:sourceOrderId', label: 'Chọn ảnh để in' },
   { path: '/account/print/:id', label: 'Chi tiết đơn in ảnh' },
   { path: '/account/rentals/:id', label: 'Chi tiết đơn thuê' },
+  { path: '/sales/prepare/yearbook', label: 'Tạo đơn chụp kỉ yếu' },
+  { path: '/sales/prepare/rental', label: 'Tạo đơn thuê trang phục' },
   { path: '/rental/start', label: 'Yêu cầu thuê' },
   { path: '/form/:customer', label: 'Thông tin học sinh' },
   { path: '/feedback', label: 'Phản hồi' },

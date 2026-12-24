@@ -58,7 +58,7 @@ function open(path = '/workflow-bookings') {
         <Route path="/rental-orders/:id" element={<p>Chi tiết thuê</p>} />
         <Route path="/sales/order-proposals" element={<OrdersListRedirect />} />
         <Route path="/sales/order-proposals/:id" element={<p>Chi tiết yêu cầu</p>} />
-        <Route path="/rental/start" element={<p>Soạn đơn thuê</p>} />
+        <Route path="/sales/prepare/rental" element={<p>Soạn đơn thuê</p>} />
       </Routes>
     </MemoryRouter>,
   );

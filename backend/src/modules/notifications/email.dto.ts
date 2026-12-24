@@ -274,6 +274,138 @@ export function crewShootReminderPayloadDto(input: {
   };
 }
 
+/** Tạo payload email nhắc lịch chụp (kỉ yếu hoặc concept) cho khách hàng trước 1 ngày. */
+export function clientShootReminderPayloadDto(input: {
+  from: string;
+  origin: string;
+  fingerprint: string;
+  orderId: string;
+  externalOrderId: string;
+  service: 'yearbook' | 'concept';
+  scheduleId: string;
+  shootDate: string;
+  startAt?: Date | string | null;
+  endAt?: Date | string | null;
+  legacyStartTime?: string | null;
+  legacyEndTime?: string | null;
+  location?: string | null;
+  title?: string | null;
+  clientId: string;
+  recipientName: string;
+  to: string;
+  crew: ReadonlyArray<Record<string, any>>;
+}) {
+  const [y, m, d] = input.shootDate.split('-');
+  const displayDate = y && m && d ? `${d}/${m}/${y}` : input.shootDate;
+  const serviceName = input.service === 'yearbook' ? 'chụp kỉ yếu' : 'chụp concept';
+  const route = input.service === 'yearbook' ? 'bookings' : 'concept-orders';
+  const timeText =
+    input.startAt && input.endAt
+      ? `${new Date(input.startAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })} – ${new Date(input.endAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })} ngày ${displayDate} (giờ Việt Nam)`
+      : input.legacyStartTime && input.legacyEndTime
+        ? `${input.legacyStartTime} – ${input.legacyEndTime} ngày ${displayDate} (giờ Việt Nam)`
+        : `ngày ${displayDate} (giờ Việt Nam)`;
+
+  let text = `Xin chào ${input.recipientName},\nBạn có lịch ${serviceName} vào ngày mai (${displayDate}).`;
+  text += `\nMã đơn: ${input.externalOrderId}.`;
+  if (input.title) text += `\nNội dung: ${input.title}.`;
+  text += `\nThời gian: ${timeText}.`;
+  if (input.location) text += `\nĐịa điểm: ${input.location}.`;
+  if (input.crew.length) {
+    text += `\nEkip phụ trách: ${input.crew
+      .map(
+        (person) =>
+          `${person.name || person.username}${person.role === 'lead' ? ' (chính)' : ' (hỗ trợ)'}`,
+      )
+      .join(', ')}.`;
+  }
+  text += '\nVui lòng đến đúng giờ và kiểm tra chi tiết đơn hàng trước buổi chụp.';
+
+  return {
+    kind: 'client_shoot_reminder',
+    userId: input.clientId,
+    orderId: input.orderId,
+    to: input.to,
+    key: `mysql-${input.fingerprint}:client_shoot_reminder:${input.orderId}:${input.shootDate}`,
+    message: emailMessageDto(
+      input.from,
+      input.to,
+      `Nhắc lịch ${serviceName} ngày ${displayDate} — Yume Studio`,
+      text,
+      `${input.origin}/account/${route}/${input.externalOrderId}`,
+      'Xem chi tiết lịch chụp',
+    ),
+    event: {
+      service: input.service,
+      shootDate: input.shootDate,
+      scheduleId: input.scheduleId,
+    },
+  };
+}
+
+/** Tạo payload email nhắc lịch nhận hoặc trả trang phục thuê cho khách hàng trước 1 ngày. */
+export function clientRentalReminderPayloadDto(input: {
+  from: string;
+  origin: string;
+  fingerprint: string;
+  orderId: string;
+  externalOrderId: string;
+  phase: 'pickup' | 'return';
+  receiveDate: string;
+  returnDate: string;
+  clientId: string;
+  recipientName: string;
+  to: string;
+}) {
+  const formatDay = (value: string) => {
+    const clean = String(value).slice(0, 10);
+    const [y, m, d] = clean.split('-');
+    return y && m && d ? `${d}/${m}/${y}` : clean;
+  };
+  const targetDate = (input.phase === 'pickup' ? input.receiveDate : input.returnDate).slice(0, 10);
+  const displayTarget = formatDay(targetDate);
+  const displayReceive = formatDay(input.receiveDate);
+  const displayReturn = formatDay(input.returnDate);
+  const kind = input.phase === 'pickup' ? 'rental_pickup_reminder' : 'rental_return_reminder';
+  const subject =
+    input.phase === 'pickup'
+      ? `Nhắc lịch nhận trang phục thuê ngày ${displayTarget} — Yume Studio`
+      : `Nhắc lịch trả trang phục thuê ngày ${displayTarget} — Yume Studio`;
+
+  let text =
+    input.phase === 'pickup'
+      ? `Xin chào ${input.recipientName},\nBạn có lịch nhận trang phục thuê vào ngày mai (${displayTarget}).`
+      : `Xin chào ${input.recipientName},\nĐơn thuê trang phục của bạn đến hạn trả vào ngày mai (${displayTarget}).`;
+  text += `\nMã đơn: ${input.externalOrderId}.`;
+  text += `\nNgày nhận: ${displayReceive}.`;
+  text += `\nNgày trả: ${displayReturn}.`;
+  text +=
+    input.phase === 'pickup'
+      ? '\nVui lòng thanh toán đầy đủ phần tiền thuê còn lại (nếu có) và đến studio nhận đồ đúng hẹn.'
+      : '\nVui lòng kiểm tra đủ số lượng, phụ kiện và gửi trả trang phục đúng hạn để tránh phát sinh phí trễ.';
+
+  return {
+    kind,
+    userId: input.clientId,
+    orderId: input.orderId,
+    to: input.to,
+    key: `mysql-${input.fingerprint}:${kind}:${input.orderId}:${targetDate}`,
+    message: emailMessageDto(
+      input.from,
+      input.to,
+      subject,
+      text,
+      `${input.origin}/account/rentals/${input.externalOrderId}`,
+      'Xem chi tiết đơn thuê',
+    ),
+    event: {
+      service: 'rental',
+      phase: input.phase,
+      targetDate,
+    },
+  };
+}
+
 /** Tạo DTO phản hồi kết quả yêu cầu gửi email xác minh. */
 export function verificationRequestDto(email: string, testMode: boolean) {
   return { email, emailVerifiedAt: null, testMode };

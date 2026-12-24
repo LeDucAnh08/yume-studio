@@ -21,6 +21,12 @@ function diffDays(earlierIso: string, laterIso: string) {
   return Math.round((b - a) / 86400000);
 }
 
+function addDays(iso: string, days: number) {
+  const ms = Date.parse(`${iso}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return iso;
+  return new Date(ms + days * 86400000).toISOString().slice(0, 10);
+}
+
 function formatVnDate(iso: string) {
   const [y, m, d] = iso.split('-');
   return y && m && d ? `${d}/${m}/${y}` : iso;
@@ -109,7 +115,30 @@ export function getRentalDeadline(
     return evaluateDate(receiveDate, 'giao đồ', nowMs);
   }
   if (status === 'checked_out' || status === 'handed_over') {
-    return evaluateDate(returnDate, 'trả đồ', nowMs);
+    if (!returnDate) return null;
+    const baseReturnDate = vnDateKey(returnDate);
+    const today = vnDateKey(nowMs);
+    if (!baseReturnDate || !today) return null;
+    // Khách có 1 ngày sau khi kết thúc thuê để trả đồ
+    const returnDueDate = addDays(baseReturnDate, 1);
+    if (returnDueDate > today) return null;
+    const days = diffDays(returnDueDate, today);
+    if (days > 0) {
+      return {
+        state: 'overdue',
+        badge: 'Quá hạn',
+        title: `Quá hạn trả đồ (${days} ngày)`,
+        detail: `Đã hết hạn trả đồ (${formatVnDate(returnDueDate)}, sau 1 ngày kể từ ngày kết thúc thuê ${formatVnDate(baseReturnDate)}) nhưng chưa xác nhận đã trả đồ.`,
+        daysOverdue: days,
+      };
+    }
+    return {
+      state: 'due',
+      badge: 'Đến hạn trả đồ',
+      title: 'Đến hạn trả đồ hôm nay',
+      detail: `Hôm nay (${formatVnDate(returnDueDate)}) là hạn cuối trả đồ (1 ngày sau khi kết thúc thuê ${formatVnDate(baseReturnDate)}).`,
+      daysOverdue: 0,
+    };
   }
   return null;
 }
